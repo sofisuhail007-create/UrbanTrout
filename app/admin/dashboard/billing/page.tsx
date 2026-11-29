@@ -85,7 +85,7 @@ export default function POSBillingPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerNotes, setCustomerNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"HdfcUpi" | "CashfreeQR" | "JkBankSoundbox" | "Cash" | "WhatsAppLink">("HdfcUpi");
+  const [paymentMethod, setPaymentMethod] = useState<"HdfcUpi" | "CashfreeQR" | "JkBankSoundbox" | "WhatsAppLink">("HdfcUpi");
   const [upiId, setUpiId] = useState("Vyapar.178760132267@hdfcbank");
   const [soundboxPaid, setSoundboxPaid] = useState(false);
   const [soundboxQrGenerated, setSoundboxQrGenerated] = useState(false);
@@ -906,7 +906,7 @@ export default function POSBillingPage() {
     setCfPaymentDetails(null);
 
     try {
-      const res = await fetch("/api/cashfree/pos-qr", {
+      const res = await adminFetch("/api/cashfree/pos-qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -957,7 +957,7 @@ export default function POSBillingPage() {
       if (!isSubscribed || cfPaid) return;
       try {
         if (isCfQr && cfQrId) {
-          const res = await fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`);
+          const res = await adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`);
           if (!res.ok) return;
           const data = await res.json();
           if (data.success && data.paid && data.payment && isSubscribed) {
@@ -987,7 +987,7 @@ export default function POSBillingPage() {
             }).catch(() => {});
           }
         } else if (isWpLink && cfLinkData?.id) {
-          const res = await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`);
+          const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`);
           if (!res.ok) return;
           const data = await res.json();
           if (data.success && data.paid && isSubscribed) {
@@ -1077,7 +1077,7 @@ export default function POSBillingPage() {
       ? "PAID (FINAL SETTLEMENT)"
       : balanceStatus === "pending"
       ? (paidAmount > 0 ? "PARTIALLY PAID" : "PAYMENT DUE")
-      : (isCfPaid || isSoundbox || isHdfc || paymentMethod === "Cash" || soundboxPaid || hdfcPaid) ? "PAID" : "PAYMENT DUE";
+      : (isCfPaid || isSoundbox || isHdfc || soundboxPaid || hdfcPaid) ? "PAID" : "PAYMENT DUE";
 
     const paymentMethodLabel = isHdfc
       ? "HDFC Bank (SmartHub Vyapar)"
@@ -1087,9 +1087,7 @@ export default function POSBillingPage() {
       ? (paymentMethod === "WhatsAppLink" ? "Cashfree Link (Verified)" : "Cashfree UPI (Verified)")
       : paymentMethod === "CashfreeQR"
       ? "Cashfree 1-Tap Link"
-      : paymentMethod === "WhatsAppLink"
-      ? "Cashfree Link (Home Delivery)"
-      : "Cash";
+      : "Cashfree Link (Home Delivery)";
 
     const finalNotes = balanceStatus === "waived_final"
       ? (customerNotes ? `${customerNotes} | Agreed cash settlement as final payment (₹${grandTotal - paidAmount} waived)` : `Agreed cash settlement as final payment (₹${grandTotal - paidAmount} waived)`)
@@ -1343,7 +1341,7 @@ Naseem Bagh / Malabagh, Srinagar`;
     if (generatedInvoice.paymentStatus !== "PAID" && generatedInvoice.grandTotal > 0) {
       try {
         const cleanPhone = customerPhone.replace(/\D/g, "").slice(-10);
-        const plRes = await fetch("/api/cashfree/payment-link", {
+        const plRes = await adminFetch("/api/cashfree/payment-link", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1435,7 +1433,7 @@ Naseem Bagh / Malabagh, Srinagar`;
         .map((b) => (isCustomAmountMode ? b.name : `${b.weightKg} Kg ${b.name}`))
         .join(", ");
 
-      const res = await fetch("/api/cashfree/payment-link", {
+      const res = await adminFetch("/api/cashfree/payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1516,11 +1514,11 @@ Naseem Bagh / Malabagh, Srinagar`;
   const handleReset = () => {
     // If an active dynamic QR was on screen, expire/close it so nobody can pay for an abandoned bill
     if (cfQrId) {
-      fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`, { method: "DELETE" }).catch(() => {});
+      adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`, { method: "DELETE" }).catch(() => {});
     }
     // If an active WhatsApp link was on screen, cancel/expire it
     if (cfLinkData?.id) {
-      fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`, { method: "DELETE" }).catch(() => {});
+      adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`, { method: "DELETE" }).catch(() => {});
     }
 
     setCustomerName("");
@@ -1572,7 +1570,7 @@ Naseem Bagh / Malabagh, Srinagar`;
   const handleCancelActiveQr = async () => {
     if (!cfQrId) return;
     try {
-      await fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`, { method: "DELETE" });
+      await adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`, { method: "DELETE" });
     } catch (_) {}
     setCfQrId(null);
     setCfQrImageUrl(null);
@@ -1588,7 +1586,7 @@ Naseem Bagh / Malabagh, Srinagar`;
     if (!cfLinkData) return;
     try {
       if (cfLinkData.id) {
-        await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`, { method: "DELETE" });
+        await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(cfLinkData.id)}`, { method: "DELETE" });
       }
       if (cfLinkData.orderRef) {
         await adminFetch(`/api/invoice?id=${encodeURIComponent(cfLinkData.orderRef)}`, { method: "DELETE" });
@@ -1738,7 +1736,7 @@ Naseem Bagh / Malabagh, Srinagar`;
 
     setCheckingOrderId(order.id);
     try {
-      const res = await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(linkId)}`);
+      const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(linkId)}`);
       const data = await res.json();
       if (!data?.success) {
         alert(`Status check failed: ${data?.error || "Unknown error"}`);
@@ -2156,7 +2154,7 @@ Helpline: +91 84910 06127`;
 
       // 2. If Cashfree is needed ("cashfree" or "both" mode), create Cashfree payment link
       if (newRemotePaymentMode === "cashfree" || newRemotePaymentMode === "both") {
-        const res = await fetch("/api/cashfree/payment-link", {
+        const res = await adminFetch("/api/cashfree/payment-link", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2918,17 +2916,16 @@ Helpline: +91 84910 06127`;
                       <div className="text-right">
                         <span className="text-[9px] text-zinc-400 block">{isCustomAmountMode ? "Direct QR" : `${totalWeight.toFixed(2)} Kg Trout`}</span>
                         <span className="text-[10px] text-emerald-400 font-bold">
-                          {paymentMethod === "HdfcUpi" ? "HDFC SmartHub (Default)" : paymentMethod === "CashfreeQR" ? "Cashfree 1-Tap Link" : paymentMethod === "JkBankSoundbox" ? "J&K Bank Soundbox" : "Cash"}
+                          {paymentMethod === "HdfcUpi" ? "HDFC SmartHub (Default)" : paymentMethod === "CashfreeQR" ? "Cashfree 1-Tap Link" : paymentMethod === "JkBankSoundbox" ? "J&K Bank Soundbox" : "WhatsApp Link"}
                         </span>
                       </div>
                     </div>
                     {/* 1-Tap Channel Pills for iPhone / Mobile */}
-                    <div className="grid grid-cols-4 gap-1 pt-1 border-t border-[#222222]">
+                    <div className="grid grid-cols-3 gap-1 pt-1 border-t border-[#222222]">
                       {[
                         { id: "HdfcUpi", label: "HDFC", sub: "SmartHub" },
                         { id: "CashfreeQR", label: "Cashfree", sub: "Auto" },
                         { id: "JkBankSoundbox", label: "J&K Bank", sub: "Soundbox" },
-                        { id: "Cash", label: "Cash", sub: "Counter" },
                       ].map((ch) => (
                         <button
                           key={ch.id}
@@ -2940,9 +2937,7 @@ Helpline: +91 84910 06127`;
                                 ? "bg-emerald-500/25 border-emerald-400 text-emerald-300 font-bold"
                                 : ch.id === "CashfreeQR"
                                 ? "bg-cyan-500/25 border-cyan-400 text-cyan-300 font-bold"
-                                : ch.id === "JkBankSoundbox"
-                                ? "bg-blue-500/25 border-blue-400 text-blue-300 font-bold"
-                                : "bg-teal-500/25 border-teal-400 text-teal-300 font-bold"
+                                : "bg-blue-500/25 border-blue-400 text-blue-300 font-bold"
                               : "bg-[#111111] text-zinc-400 border-[#222222]"
                           }`}
                         >
@@ -3067,29 +3062,6 @@ Helpline: +91 84910 06127`;
                 </div>
               </div>
             )}
-          </div>
-
-          {/* Card 2: Customer Information */}
-          <div className="bg-[#0a0a0a] border border-[#222222] rounded-xl p-3 sm:p-4 space-y-2.5">
-            <h2 className="text-xs sm:text-sm font-semibold text-zinc-200 flex items-center gap-1.5 font-['Space_Grotesk']">
-              <span className="material-symbols-outlined text-zinc-400 text-base">person</span>
-              2. Customer Details (WhatsApp Bill &amp; Invoice)
-            </h2>
-
-            <CustomerAutocompleteInput
-              customerName={customerName}
-              customerPhone={customerPhone}
-              customerNotes={customerNotes}
-              onNameChange={setCustomerName}
-              onPhoneChange={setCustomerPhone}
-              onNotesChange={setCustomerNotes}
-              customers={dbCustomers}
-              loadingCustomers={loadingDbCustomers}
-              showNotesField={true}
-              notesLabel="Packaging / Delivery Notes (Optional)"
-              notesPlaceholder="e.g. Extra iced, clean & cut into steaks."
-              theme="cyan"
-            />
           </div>
         </div>
 
@@ -3219,12 +3191,11 @@ Helpline: +91 84910 06127`;
             </div>
 
             {/* Payment Channel Selector */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
+            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
               {[
                 { id: "HdfcUpi", label: "HDFC Bank", sub: "SmartHub Vyapar • Default" },
                 { id: "CashfreeQR", label: "Cashfree Link", sub: "1-Tap Auto-Detect" },
                 { id: "JkBankSoundbox", label: "J&K Bank", sub: "Soundbox • Voice" },
-                { id: "Cash", label: "Cash", sub: "Counter" },
               ].map((channel) => {
                 const isSel = paymentMethod === channel.id;
                 return (
@@ -3238,9 +3209,7 @@ Helpline: +91 84910 06127`;
                           ? "bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold shadow-md shadow-emerald-500/10"
                           : channel.id === "CashfreeQR"
                           ? "bg-cyan-500/20 border-cyan-400 text-cyan-200 font-bold shadow-md shadow-cyan-500/10"
-                          : channel.id === "JkBankSoundbox"
-                          ? "bg-blue-500/20 border-blue-400 text-blue-200 font-bold shadow-md shadow-blue-500/10"
-                          : "bg-teal-500/20 border-teal-400 text-teal-200 font-bold shadow-md shadow-teal-500/10"
+                          : "bg-blue-500/20 border-blue-400 text-blue-200 font-bold shadow-md shadow-blue-500/10"
                         : "bg-black text-zinc-400 border-[#222222] hover:border-[#333333] hover:text-zinc-200"
                     }`}
                   >
@@ -3873,20 +3842,6 @@ Helpline: +91 84910 06127`;
               </div>
             )}
 
-            {/* 4. Cash Payment Panel */}
-            {paymentMethod === "Cash" && (
-              <div className="p-4 rounded-xl bg-[#000000] border border-[#222222] text-center space-y-2">
-                <span className="material-symbols-outlined text-2xl text-zinc-400 block">payments</span>
-                <h4 className="text-sm font-semibold text-white font-['Space_Grotesk']">
-                  Cash Payment Selected
-                </h4>
-                <p className="text-xs text-zinc-400">
-                  Collect <strong className="text-white font-mono tabular-nums">₹{grandTotal.toLocaleString("en-IN")}</strong> in cash from customer at counter.
-                </p>
-                <p className="text-[10px] text-zinc-500 font-mono">Invoice will be recorded with &quot;Cash&quot; status.</p>
-              </div>
-            )}
-
             {/* Primary Action Button */}
             <div className="pt-1">
               {paymentMethod === "WhatsAppLink" && !cfPaid ? (
@@ -3931,7 +3886,7 @@ Helpline: +91 84910 06127`;
                 <span>{isCustomAmountMode ? "Direct QR" : `${totalWeight.toFixed(2)} Kg`}</span>
                 <span>•</span>
                 <span className="text-zinc-300 font-medium truncate">
-                  {paymentMethod === "HdfcUpi" ? "HDFC Bank (SmartHub)" : paymentMethod === "CashfreeQR" ? "Cashfree Link" : paymentMethod === "JkBankSoundbox" ? "J&K Bank" : paymentMethod === "WhatsAppLink" ? "WhatsApp" : "Cash"}
+                  {paymentMethod === "HdfcUpi" ? "HDFC Bank (SmartHub)" : paymentMethod === "CashfreeQR" ? "Cashfree Link" : paymentMethod === "JkBankSoundbox" ? "J&K Bank" : "WhatsApp"}
                 </span>
               </div>
               <div className="text-base sm:text-lg font-bold text-white font-mono tabular-nums leading-tight">
@@ -3975,7 +3930,7 @@ Helpline: +91 84910 06127`;
                     className="py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-95 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer font-['Space_Grotesk']"
                   >
                     <span className="material-symbols-outlined text-base">qr_code_scanner</span>
-                    <span>{paymentMethod === "Cash" ? "Cash Bill" : "Generate QR"}</span>
+                    <span>Generate QR</span>
                   </button>
 
                   {/* Compact Quick Invoice Button */}

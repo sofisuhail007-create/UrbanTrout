@@ -123,21 +123,21 @@ export const CORE_IN_ZONE_AREAS: Array<{ pattern: RegExp; name: string; dist: nu
   { pattern: /\b(?:saraf\s*kadal|sarafkadal)\b/i, name: "Saraf Kadal", dist: 6.5 },
   { pattern: /\b(?:bohri\s*kadal|bohrikadal|bhori\s*kadal|bhorikadal)\b/i, name: "Bohri Kadal", dist: 6.8 },
 
-  // ── Zone 3: Central & City Srinagar (7–11.5 km, Included on 3 kg) ──
-  { pattern: /\b(?:zaina\s*kadal|zainakadal|zaina\s*kadel|new\s*zaina\s*kadal)\b/i, name: "Zaina Kadal", dist: 7.8, minKg: 3 },
-  { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 3 },
-  { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 3 },
-  { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 3 },
-  { pattern: /\b(?:lal\s*chowk|lalchowk)\b/i, name: "Lal Chowk", dist: 8.0, minKg: 3 },
-  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 7.5, minKg: 3 },
-  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 7.2, minKg: 3 },
-  { pattern: /\b(?:khyber\s*hospital|khyber)\b/i, name: "Khayam", dist: 7.2, minKg: 3 },
-  { pattern: /\b(?:sonwar|sonawar|sona\s*war)\b/i, name: "Sonwar", dist: 8.0, minKg: 3 },
-  { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 3 },
-  { pattern: /\b(?:habba\s*kadal|habbakadal)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 3 },
-  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.0, minKg: 3 },
-  { pattern: /\b(?:brein|brain)\b/i, name: "Brein/Nishat", dist: 11.0, minKg: 3 },
-  { pattern: /\b(?:harwan|harwan\s*garden)\b/i, name: "Harwan", dist: 9.5, minKg: 3 },
+  // ── Zone 3: Central & City Srinagar (7–11.5 km, Included on 4 kg) ──
+  { pattern: /\b(?:zaina\s*kadal|zainakadal|zaina\s*kadel|new\s*zaina\s*kadal)\b/i, name: "Zaina Kadal", dist: 7.8, minKg: 4 },
+  { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 4 },
+  { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 4 },
+  { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
+  { pattern: /\b(?:lal\s*chowk|lalchowk)\b/i, name: "Lal Chowk", dist: 8.0, minKg: 4 },
+  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 7.5, minKg: 4 },
+  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 7.2, minKg: 4 },
+  { pattern: /\b(?:khyber\s*hospital|khyber)\b/i, name: "Khayam", dist: 7.2, minKg: 4 },
+  { pattern: /\b(?:sonwar|sonawar|sona\s*war)\b/i, name: "Sonwar", dist: 8.0, minKg: 4 },
+  { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:habba\s*kadal|habbakadal)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
+  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.0, minKg: 4 },
+  { pattern: /\b(?:brein|brain)\b/i, name: "Brein/Nishat", dist: 11.0, minKg: 4 },
+  { pattern: /\b(?:harwan|harwan\s*garden)\b/i, name: "Harwan", dist: 9.5, minKg: 4 },
 
   // ── Zone 4: South Corridor, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam (11.5–16 km, Included on 5 kg) ──
   { pattern: /\b(?:batamaloo|batmaloo)\b/i, name: "Batamaloo", dist: 11.8, minKg: 5 },
@@ -352,8 +352,8 @@ export function buildResult(name: string, dist: number, source: GeocodeResult["s
       message: `Zone 2 (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included ✓" : `₹${fee} Express Delivery Fee (Included from ${minKg} kg)`}`
     };
   } else if (dist <= 11.5) {
-    const minKg = 3;
-    const fee = weightKg >= 3 ? 0 : (weightKg >= 2 ? 89 : 130);
+    const minKg = 4;
+    const fee = weightKg >= 4 ? 0 : (weightKg >= 3 ? 69 : (weightKg >= 2 ? 89 : 130));
     return {
       status: "IN_ZONE",
       name,

@@ -123,7 +123,7 @@ export default function BalanceReminderModal({
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
+        const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
         const data = await res.json();
         if (data?.success) {
           if (data.paid || data.status === "paid") {
@@ -165,7 +165,7 @@ export default function BalanceReminderModal({
     setErrorMessage(null);
     try {
       const cleanPhone = (rec.customer_phone || "").replace(/\D/g, "").slice(-10);
-      const res = await fetch("/api/cashfree/payment-link", {
+      const res = await adminFetch("/api/cashfree/payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -289,7 +289,7 @@ Helpline: +91 84910 06127`;
     setCheckingStatus(true);
     setErrorMessage(null);
     try {
-      const res = await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
+      const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
       const data = await res.json();
       if (!data?.success) {
         setErrorMessage(data?.error || "Status check failed");
@@ -335,7 +335,7 @@ Helpline: +91 84910 06127`;
 
     setExpiringLink(true);
     try {
-      await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
+      await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
         method: "DELETE",
       });
 
@@ -384,7 +384,7 @@ Helpline: +91 84910 06127`;
         playSuccessChime();
         if (paymentLinkId) {
           try {
-            await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
+            await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
               method: "DELETE",
             });
           } catch (_) {}
@@ -440,7 +440,7 @@ Helpline: +91 84910 06127`;
         // If paid in full or final settlement with concession, expire online link
         if (isFinal && paymentLinkId) {
           try {
-            await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
+            await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
               method: "DELETE",
             });
           } catch (_) {}
@@ -502,7 +502,7 @@ Helpline: +91 84910 06127`;
         // Expire active payment link on Cashfree
         if (paymentLinkId) {
           try {
-            await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
+            await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
               method: "DELETE",
             });
           } catch (_) {}

@@ -2929,7 +2929,7 @@ export default function CheckoutPage() {
                               </div>
                               <p className="text-slate-300 text-[11px] m-0">
                                 {currentZoneEvaluation.tier === "zone3" ? (
-                                  <>💡 <strong>Family Pack Recommendation:</strong> Order <strong>3+ kg</strong> for express farm delivery included, or proceed with ₹{deliveryFee} delivery fee.</>
+                                  <>💡 <strong>Family Pack Recommendation:</strong> Order <strong>4+ kg</strong> for express farm delivery included, or proceed with ₹{deliveryFee} delivery fee.</>
                                 ) : (
                                   <>💡 <strong>Savings Tip:</strong> Add <strong>+{Math.max(1, currentZoneEvaluation.minKgFree - totalWeightKg)} kg</strong> more trout to your cart to unlock <strong>Express Farm Delivery</strong> and save ₹{deliveryFee}!</>
                                 )}

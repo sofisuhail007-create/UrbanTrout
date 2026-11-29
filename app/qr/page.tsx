@@ -9,8 +9,9 @@ function QuickQrContent() {
   const urlAm = searchParams.get("am") || searchParams.get("amount") || "";
   const urlOrd = searchParams.get("ord") || searchParams.get("order") || "";
   const urlMode = searchParams.get("gateway") || searchParams.get("mode") || "jk_bank";
+  const urlLocked = searchParams.get("locked") === "1" || searchParams.get("lock") === "1";
 
-  const [amount, setAmount] = useState<string>(urlAm || "1160");
+  const [amount, setAmount] = useState<string>(urlAm || (urlOrd ? "" : "1160"));
   const [orderRef, setOrderRef] = useState<string>(urlOrd);
   const [gateway, setGateway] = useState<"jk_bank" | "cashfree">(urlMode === "cashfree" || urlMode === "razorpay" ? "cashfree" : "jk_bank");
   const [copied, setCopied] = useState<boolean>(false);
@@ -19,11 +20,16 @@ function QuickQrContent() {
   const [cfQrData, setCfQrData] = useState<{ qr_id: string; image_url: string; pay_url?: string; amount: number } | null>(null);
 
   useEffect(() => {
-    if (urlAm) setAmount(urlAm);
+    if (urlAm) {
+      setAmount(urlAm);
+    } else if (urlOrd) {
+      setAmount("");
+    }
     if (urlOrd) setOrderRef(urlOrd);
   }, [urlAm, urlOrd]);
 
   const numAmount = parseFloat(amount) || 0;
+  const isLockedOrderView = Boolean(urlLocked && urlAm && numAmount > 0);
   const upiId = "Vyapar.178760132267@hdfcbank";
   const noteText = orderRef ? `Order ${orderRef}` : "Urban Trout Fresh Fish";
   const upiUri = numAmount > 0
@@ -134,7 +140,11 @@ function QuickQrContent() {
           <div>
             <h1 className="text-base font-black tracking-tight text-white leading-none">URBAN TROUT</h1>
             <p className="text-[10px] text-cyan-400 font-bold uppercase tracking-wider mt-0.5">
-              {gateway === "cashfree" ? "Rider 1-Tap Cashfree Link" : "Rider Instant Locked QR"}
+              {isLockedOrderView
+                ? `Order #${orderRef} Locked Pay`
+                : gateway === "cashfree"
+                ? "Rider 1-Tap Cashfree Link"
+                : "Rider Instant Locked QR"}
             </p>
           </div>
         </div>
@@ -144,39 +154,46 @@ function QuickQrContent() {
       </div>
 
       {/* Gateway Selector Tabs */}
-      <div className="w-full grid grid-cols-2 gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-2xl mt-2">
-        <button
-          type="button"
-          onClick={() => {
-            setGateway("jk_bank");
-            setPaidCelebration(false);
-          }}
-          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-            gateway === "jk_bank"
-              ? "bg-emerald-500 text-slate-950 shadow-md font-black"
-              : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <span>🏦 HDFC Bank (0% Fee)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setGateway("cashfree");
-            setPaidCelebration(false);
-          }}
-          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-            gateway === "cashfree"
-              ? "bg-cyan-500 text-slate-950 shadow-md font-black"
-              : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <span>⚡ Cashfree + Telegram</span>
-        </button>
-      </div>
+      {!isLockedOrderView && (
+        <div className="w-full grid grid-cols-2 gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-2xl mt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setGateway("jk_bank");
+              setPaidCelebration(false);
+            }}
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              gateway === "jk_bank"
+                ? "bg-emerald-500 text-slate-950 shadow-md font-black"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <span>🏦 HDFC Bank (0% Fee)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setGateway("cashfree");
+              setPaidCelebration(false);
+            }}
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              gateway === "cashfree"
+                ? "bg-cyan-500 text-slate-950 shadow-md font-black"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <span>⚡ Cashfree + Telegram</span>
+          </button>
+        </div>
+      )}
 
       {/* Amount Input & Quick Chips */}
       <div className="w-full my-2 space-y-2">
+        {urlOrd && !urlAm && (
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 text-xs text-amber-200 font-medium">
+            ⚠️ No locked amount attached for <span className="font-mono font-bold">#{orderRef}</span>. Please confirm the exact payable amount before scanning.
+          </div>
+        )}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between shadow-xl">
           <div className="flex-1">
             <span className="text-[11px] text-slate-400 uppercase tracking-widest font-bold block mb-0.5">
@@ -190,17 +207,19 @@ function QuickQrContent() {
                 step="1"
                 min="1"
                 value={amount}
+                readOnly={isLockedOrderView}
                 onChange={(e) => {
+                  if (isLockedOrderView) return;
                   setAmount(e.target.value);
                   setPaidCelebration(false);
                 }}
                 placeholder="0"
                 className="w-full bg-transparent text-3xl font-black font-mono text-white focus:outline-none placeholder-slate-600"
-                autoFocus
+                autoFocus={!isLockedOrderView}
               />
             </div>
           </div>
-          {amount && (
+          {amount && !isLockedOrderView && (
             <button
               type="button"
               onClick={() => setAmount("")}
@@ -212,28 +231,30 @@ function QuickQrContent() {
         </div>
 
         {/* Quick Amount Chips (Multiples of Trout Weight) */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {[
-            { label: "1 Kg", amt: 580 },
-            { label: "1.5 Kg", amt: 870 },
-            { label: "2 Kg", amt: 1160 },
-            { label: "3 Kg", amt: 1740 },
-          ].map((chip) => (
-            <button
-              key={chip.amt}
-              type="button"
-              onClick={() => handleQuickAmount(chip.amt)}
-              className={`py-1.5 px-1 rounded-xl text-center border transition-all cursor-pointer ${
-                numAmount === chip.amt
-                  ? "bg-cyan-500 text-slate-950 font-black border-cyan-400 shadow-lg shadow-cyan-500/20 scale-[1.02]"
-                  : "bg-slate-900 border-slate-800 text-slate-300 font-semibold hover:bg-slate-800 text-xs"
-              }`}
-            >
-              <div className="text-[10px] opacity-75">{chip.label}</div>
-              <div className="text-xs font-mono font-bold">₹{chip.amt}</div>
-            </button>
-          ))}
-        </div>
+        {!isLockedOrderView && (
+          <div className="grid grid-cols-4 gap-1.5">
+            {[
+              { label: "1 Kg", amt: 580 },
+              { label: "1.5 Kg", amt: 870 },
+              { label: "2 Kg", amt: 1160 },
+              { label: "3 Kg", amt: 1740 },
+            ].map((chip) => (
+              <button
+                key={chip.amt}
+                type="button"
+                onClick={() => handleQuickAmount(chip.amt)}
+                className={`py-1.5 px-1 rounded-xl text-center border transition-all cursor-pointer ${
+                  numAmount === chip.amt
+                    ? "bg-cyan-500 text-slate-950 font-black border-cyan-400 shadow-lg shadow-cyan-500/20 scale-[1.02]"
+                    : "bg-slate-900 border-slate-800 text-slate-300 font-semibold hover:bg-slate-800 text-xs"
+                }`}
+              >
+                <div className="text-[10px] opacity-75">{chip.label}</div>
+                <div className="text-xs font-mono font-bold">₹{chip.amt}</div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* QR Code Presentation Box */}
@@ -335,7 +356,7 @@ function QuickQrContent() {
 
       {/* Action Buttons */}
       <div className="w-full mt-3 space-y-2">
-        {numAmount > 0 && !paidCelebration && (
+        {numAmount > 0 && !paidCelebration && !isLockedOrderView && (
           <button
             type="button"
             onClick={triggerPaidChime}
@@ -346,27 +367,48 @@ function QuickQrContent() {
           </button>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={handleShareWhatsApp}
-            disabled={numAmount <= 0}
-            className="py-2.5 px-3 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-sm">send</span>
-            <span>WhatsApp Link</span>
-          </button>
+        {isLockedOrderView ? (
+          upiUri && (
+            <div className="space-y-2">
+              <a
+                href={upiUri}
+                className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black rounded-2xl text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95"
+              >
+                <span>Pay ₹{numAmount.toLocaleString("en-IN")} via UPI App ↗</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="w-full py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-sm">{copied ? "check" : "content_copy"}</span>
+                <span>{copied ? "Copied!" : "Copy UPI Link"}</span>
+              </button>
+            </div>
+          )
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              disabled={numAmount <= 0}
+              className="py-2.5 px-3 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <span className="material-symbols-outlined text-sm">send</span>
+              <span>WhatsApp Link</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            disabled={numAmount <= 0}
-            className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-sm">{copied ? "check" : "content_copy"}</span>
-            <span>{copied ? "Copied!" : "Copy UPI Link"}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              disabled={numAmount <= 0}
+              className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <span className="material-symbols-outlined text-sm">{copied ? "check" : "content_copy"}</span>
+              <span>{copied ? "Copied!" : "Copy UPI Link"}</span>
+            </button>
+          </div>
+        )}
       </div>
     </main>
   );

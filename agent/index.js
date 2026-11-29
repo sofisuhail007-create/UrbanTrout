@@ -27,10 +27,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.4";
-const BOT_LAST_UPDATED = "27-Nov-2026, 07:05 PM IST";
-const BOT_RELEASE_TITLE = "Friday-to-Saturday Flow Fix, Area Switch Recalculation & Multi-Turn QR History";
-const BOT_RELEASE_NOTES = "1. Exempted tomorrow/kal/payment-transfer/area-update turns from generic Friday closed wall-of-text (fixes Qamar & Saba scenarios). 2. Enforced Friday closure disclosure on Friday location/kg quotes + auto-recalculates pending link when customer changes locality (e.g. Hawal -> 90 Feet). 3. Saved user turns & Saturday slots inside quick QR/link dispatch and filtered empty protocol debounce noise.";
+const BOT_VERSION = "3.7.5";
+const BOT_LAST_UPDATED = "29-Nov-2026, 07:30 PM IST";
+const BOT_RELEASE_TITLE = "Hotfix: detectedLocalityName Crash, Meta Ad Auto-Greeting Pause, Zone 3 4kg MOQ & Baghat/Munawarabad Fixes";
+const BOT_RELEASE_NOTES = "1. Fixed ReferenceError crash (detectedLocalityName) on general greetings & area-pending chats (fixes unanswered +91 99061 33986, +91 60065 87483, +91 99066 66455, and owner 'Hello' test). 2. Ignored WhatsApp Business Meta/IG Ad 'Automated greeting' (fromMe) so ads don't trigger 30m Human Entry AI pause. 3. Updated Zone 3 (7-11.5 km) to 4kg MOQ + historical MOQ explanation + OSRM Baghat pin reconciliation + 15s Gemini timeout.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -658,14 +658,18 @@ ${weatherPolicy.buildWetWeatherOutOfZoneMessage(displayArea, distKm)}
 ======================================================`;
 }
 
-function calculateDistance(lat1, lon1, lat2, lon2) {
+function calculateAerialDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371; // Earth radius in km
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
   const a =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) * Math.sin(dLon / 2) ** 2;
-  const aerial = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calculateDistance(lat1, lon1, lat2, lon2) {
+  const aerial = calculateAerialDistanceKm(lat1, lon1, lat2, lon2);
 
   // Srinagar Road Winding & Water Barrier Calibration (Google Maps / Rapido traveling road distance):
   // 1. Dal Lake / Boulevard / Cheshmashahi / Tulip Garden corridor (South-East of Dal Lake):
@@ -683,6 +687,131 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
 }
 
 const liveRoadDistanceCache = new Map();
+const reverseGeocodeCache = new Map();
+
+// Fast reverse geocode via OSM Nominatim to verify whether a borderline GPS pin sits inside Srinagar or an out-zone town
+async function reverseGeocodeWithNominatim(lat, lng) {
+  const latNum = Number(lat);
+  const lngNum = Number(lng);
+  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return null;
+  const key = `${latNum.toFixed(4)},${lngNum.toFixed(4)}`;
+  if (reverseGeocodeCache.has(key)) return reverseGeocodeCache.get(key);
+
+  return new Promise((resolve) => {
+    const url = `https://nominatim.openstreetmap.org/reverse?lat=${latNum}&lon=${lngNum}&format=json`;
+    const req = https.get(url, { headers: { "User-Agent": "UrbanTroutDeliveryBot/1.0" }, timeout: 1500 }, (res) => {
+      if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
+        res.resume();
+        return resolve(null);
+      }
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try {
+          const json = JSON.parse(data);
+          const display = typeof json?.display_name === "string" ? json.display_name.trim() : null;
+          if (display) {
+            if (reverseGeocodeCache.size >= 500) {
+              const oldest = reverseGeocodeCache.keys().next().value;
+              if (oldest !== undefined) reverseGeocodeCache.delete(oldest);
+            }
+            reverseGeocodeCache.set(key, display);
+            return resolve(display);
+          }
+        } catch (_) {}
+        resolve(null);
+      });
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+  });
+}
+
+// Reconcile OSRM 4-wheeler car routing against calibrated Srinagar distance & confirmed locality so
+// South Srinagar neighborhoods (e.g. Baghat, Parraypora, Sanat Nagar, Hyderpora) are not falsely rejected at 16.1–20 km.
+async function reconcileGpsPinDistance({
+  lat,
+  lng,
+  liveRoadDist = null,
+  rawLocText = "",
+  statedLoc = null,
+  reverseText = undefined
+} = {}) {
+  const latNum = Number(lat);
+  const lngNum = Number(lng);
+  const aerialKm = parseFloat(calculateAerialDistanceKm(FARM_LAT, FARM_LNG, latNum, lngNum).toFixed(1));
+  const calcDistKm = parseFloat(calculateDistance(FARM_LAT, FARM_LNG, latNum, lngNum).toFixed(1));
+  const rawDistKm = (liveRoadDist != null && Number.isFinite(Number(liveRoadDist)))
+    ? parseFloat(Number(liveRoadDist).toFixed(1))
+    : calcDistKm;
+
+  if (rawDistKm <= 16.0 || rawDistKm > 24.0 || aerialKm > 16.5) {
+    return {
+      distKm: rawDistKm,
+      aerialKm,
+      calcDistKm,
+      osrmDistKm: rawDistKm,
+      revLoc: null,
+      revDisplayName: null,
+      outZoneMatched: null,
+      adjustedFromOsrm: false
+    };
+  }
+
+  const directLoc = rawLocText ? detectSrinagarLocality(rawLocText, { skipPincode: true }) : null;
+  const revDisplayName = reverseText !== undefined
+    ? reverseText
+    : await reverseGeocodeWithNominatim(latNum, lngNum);
+  const revLoc = revDisplayName ? detectSrinagarLocality(revDisplayName, { skipPincode: true }) : null;
+
+  // Always respect explicit out-of-zone towns (Lawaypora, Budgam, Narbal, Pampore, Chadoora, Safapora, etc.)
+  if (directLoc?.status === "OUT_ZONE" || revLoc?.status === "OUT_ZONE") {
+    return {
+      distKm: rawDistKm,
+      aerialKm,
+      calcDistKm,
+      osrmDistKm: rawDistKm,
+      revLoc,
+      revDisplayName,
+      outZoneMatched: directLoc?.status === "OUT_ZONE" ? directLoc : revLoc,
+      adjustedFromOsrm: false
+    };
+  }
+
+  const inZoneRev = Boolean(revLoc && revLoc.status === "IN_ZONE" && revLoc.dist <= 16.0);
+  const inZoneStated = Boolean(statedLoc && statedLoc.status === "IN_ZONE" && statedLoc.dist <= 16.0 && rawDistKm <= 21.5);
+  const inCalibratedPerimeter = calcDistKm <= 16.0;
+
+  if (aerialKm <= 15.8 && (inCalibratedPerimeter || inZoneRev || inZoneStated)) {
+    const effectiveDistKm = inCalibratedPerimeter
+      ? calcDistKm
+      : inZoneRev
+      ? parseFloat(Math.min(15.9, Math.max(11.6, revLoc.dist)).toFixed(1))
+      : parseFloat(Math.min(15.9, Math.max(11.6, statedLoc.dist || 14.5)).toFixed(1));
+
+    return {
+      distKm: effectiveDistKm,
+      aerialKm,
+      calcDistKm,
+      osrmDistKm: rawDistKm,
+      revLoc,
+      revDisplayName,
+      outZoneMatched: null,
+      adjustedFromOsrm: true
+    };
+  }
+
+  return {
+    distKm: rawDistKm,
+    aerialKm,
+    calcDistKm,
+    osrmDistKm: rawDistKm,
+    revLoc,
+    revDisplayName,
+    outZoneMatched: null,
+    adjustedFromOsrm: false
+  };
+}
 
 // Real-time road traveling distance calculator (Google Maps / Rapido road network via OSRM with geographic fallback)
 async function fetchLiveRoadDistance(lat, lng) {
@@ -744,6 +873,88 @@ function getInnerMessage(msg) {
     cur = next;
   }
   return cur;
+}
+
+// Extract visible text or interactive button selection across standard and Click-to-WhatsApp Ad containers
+function extractMessageText(innerMsg) {
+  if (!innerMsg) return "";
+  let nativeFlowText = "";
+  const paramsJson = innerMsg.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+  if (typeof paramsJson === "string" && paramsJson.trim()) {
+    try {
+      const parsed = JSON.parse(paramsJson);
+      nativeFlowText = parsed.body || parsed.display_text || parsed.id || "";
+    } catch (_) {}
+  }
+  return String(
+    innerMsg.conversation ||
+    innerMsg.extendedTextMessage?.text ||
+    innerMsg.imageMessage?.caption ||
+    innerMsg.documentMessage?.caption ||
+    innerMsg.videoMessage?.caption ||
+    innerMsg.buttonsResponseMessage?.selectedDisplayText ||
+    innerMsg.templateButtonReplyMessage?.selectedDisplayText ||
+    innerMsg.listResponseMessage?.title ||
+    innerMsg.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    innerMsg.buttonsMessage?.contentText ||
+    innerMsg.templateMessage?.hydratedTemplate?.hydratedContentText ||
+    innerMsg.templateMessage?.hydratedFourRowTemplate?.hydratedContentText ||
+    innerMsg.interactiveMessage?.body?.text ||
+    nativeFlowText ||
+    ""
+  ).trim();
+}
+
+// Detect WhatsApp Business automated away replies and Click-to-WhatsApp Ad automated greetings (both directions)
+function isAutomatedBusinessAutoReply(text = "") {
+  const trimmed = String(text || "").trim();
+  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("$")) return false;
+  return /\b(?:we(?:'re| are)\s+(?:currently\s+)?unavailable\s+right\s+now|will\s+respond\s+as\s+soon\s+as\s+possible|auto(?:mated)?\s+reply|out\s+of\s+office|thanks\s+for\s+contacting\s+us[.,\s]+we('ll| will)\s+get\s+back|we\s+are\s+away\s+right\s+now|thank\s+you\s+for\s+reaching\s+out[.,\s]+we'll\s+get\s+back|this\s+is\s+an\s+automated\s+(?:message|response)|automated\s+greeting|hello[!,.]?\s+welcome\s+to\s+urban\s+trout[.!]?\s+we\s+are\s+ready\s+to\s+assist\s+you|(?:welcome\s+to\s+urban\s+trout|thank(?:s|\s+you)\s+for\s+(?:contacting|messaging|reaching\s+out\s+to)\s+urban\s+trout)[.!,\s]+(?:we(?:'re| are)\s+ready\s+to\s+assist|please\s+let\s+us\s+know\s+how\s+we\s+can\s+help|we(?:'ll| will)\s+get\s+back\s+to\s+you))\b/i.test(trimmed) ||
+    /^thank(?:s|\s+you)\s+for\s+contacting\s+[^.!?\n]{1,40}[.!]\s*please\s+let\s+us\s+know\s+how\s+we\s+can\s+help\s+you[.!]?$/i.test(trimmed);
+}
+
+// Extract text/caption from a WhatsApp swipe-reply quotedMessage (e.g. customer replying to an older saved quote)
+function extractQuotedMessageText(innerMsg) {
+  const ctx =
+    innerMsg?.extendedTextMessage?.contextInfo ||
+    innerMsg?.imageMessage?.contextInfo ||
+    innerMsg?.documentMessage?.contextInfo ||
+    null;
+  const q = ctx?.quotedMessage;
+  if (!q) return "";
+  return normalizeCustomerText(
+    q.conversation ||
+    q.extendedTextMessage?.text ||
+    q.imageMessage?.caption ||
+    q.documentMessage?.caption ||
+    ""
+  );
+}
+
+// Detect when a customer references an older quote, past order without delivery fee, or saved message about previous MOQs
+function isDeliveryPolicyChangeQuestion(userText = "", quotedText = "") {
+  const combined = normalizeCustomerText(`${userText || ""}\n${quotedText || ""}`).toLowerCase();
+  const userNorm = normalizeCustomerText(userText || "").toLowerCase();
+  const quotedNorm = normalizeCustomerText(quotedText || "").toLowerCase();
+  if (!combined) return false;
+
+  const hasDirectDispute =
+    /\b(?:previous(?:ly)?\s*(?:paid|charge|charged|rate|fee|less|ordered|free|moq|said|told|had)|last\s*time\s*(?:i\s*(?:paid|ordered|got)|it\s*was|there\s*was\s*no|no\s*delivery|without\s*delivery|free|charged|less)|pichli\s*baar\s*(?:kam|diya|tha|free|bina\s*delivery|no\s*delivery|charge\s*nahi)|pe?hle\s*(?:kam\s*tha|to\s*kam|rate\s*kam|free\s*th[ai]|bina\s*(?:fee|charge|delivery)|no\s*(?:delivery|fee|charge)|moq|\d+\s*kg\s*(?:par|pe)\s*free)|(?:you|u)\s*(?:had\s*)?(?:told|said|sent|mentioned|promised|wrote)\s*(?:me\s*)?(?:before|earlier|previously|last\s*time|that)?[^.\n]{0,40}\b(?:free|delivery|moq|\d+\s*kg)|aapne\s*(?:khud\s*)?(?:kaha|bataya|likha|bola|bheja)\s*tha|(?:moq|minimum\s*order)\s*(?:was|tha|pehle|changed|increased|badh)|(?:why|how\s*come)\s*(?:delivery\s*(?:fee|charge|charges)?|moq|\d+\s*kg)\s*(?:now|today|changed|increased|more|high|extra)|without\s*(?:any\s*)?delivery\s*(?:fee|charge|charges)|ordered\s*earlier\s*(?:for\s*)?(?:free|without)|(?:old|earlier|saved|purana)\s*(?:message|chat|quote)|delivery\s*(?:fee|charge|charges)\s*(?:kyun|why)\s*(?:ab|now)|ab\s*(?:4|5)\s*kg\s*kyun)\b/i.test(userNorm);
+
+  if (hasDirectDispute) return true;
+
+  // Detect forwarded/pasted older Urban Trout MOQ/free-delivery quote or swipe-reply to an older saved bot quote
+  const hasQuotedOldOffer = Boolean(quotedNorm) &&
+    /(?:100%\s*free|free\s*express\s*delivery|minimum\s*order|we\s*deliver\s*express|free\s*on\s*\d+\s*kg)/i.test(quotedNorm) &&
+    /\b(?:see|look|check|why|but|earlier|before|you|u|aap|aapne|free|moq|fee|charge|minimum|last\s*time|previously|pehle|kyun|3\s*kg|2\s*kg|same|\?)\b/i.test(userNorm);
+
+  if (hasQuotedOldOffer) return true;
+
+  const hasForwardedOldQuote =
+    /(?:100%\s*free\s*on\s*[23]\s*kg|minimum\s*order\s*(?:is\s*)?[23]\s*kg|free\s*delivery\s*on\s*[23]\s*kg)/i.test(userNorm) &&
+    /\b(?:earlier|before|previously|last\s*time|you\s*(?:said|told|sent)|aapne|pehle|pichli\s*baar|purana|saved|but|why|kyun|now|ab|see|look)\b/i.test(userNorm);
+
+  return hasForwardedOldQuote;
 }
 
 function isAllowedGoogleMapsUrl(rawUrl) {
@@ -948,7 +1159,8 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:hawal)\b/i, name: "Hawal", dist: 4.6 },
   { pattern: /\b(?:pandach|pandath|pandacha)\b/i, name: "Pandach", dist: 4.6 },
   { pattern: /\b(?:alusteng|alustang|aloo\s*steng)\b/i, name: "Alusteng", dist: 4.6 },
-  { pattern: /\b(?:eidgah|idgah|eid\s*gah|aali\s*masjid)\b/i, name: "Eidgah", dist: 4.6 },
+  { pattern: /\b(?:eidgah|idgah|eid\s*gah|idd\s*gah|id\s*gah|eedgah|eed\s*gah|aali\s*masjid)\b/i, name: "Eidgah", dist: 4.6 },
+  { pattern: /\b(?:narwara|nar\s*wara|narvarah|narvara)\b/i, name: "Narwara", dist: 5.0 },
   { pattern: /\b(?:bakura)\b/i, name: "Bakura", dist: 4.8 },
   { pattern: /\b(?:gojwara|goj\s*wara)\b/i, name: "Gojwara", dist: 5.0 },
   { pattern: /\b(?:g(?:h)?ulab\s*bagh|g(?:h)?ulabbagh|g(?:h)?ulab\s*garden)\b/i, name: "Gulab Bagh", dist: 5.0 },
@@ -966,22 +1178,23 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:saraf\s*kadal|sarafkadal)\b/i, name: "Saraf Kadal", dist: 6.5 },
   { pattern: /\b(?:bohri\s*kadal|bohrikadal|bhori\s*kadal|bhorikadal)\b/i, name: "Bohri Kadal", dist: 6.8 },
   { pattern: /\b(?:khalamul)\b/i, name: "Khalamul", dist: 5.9 },
-  // ── Zone 3: Central & City Srinagar (7.0 to 11.5 km, Free Delivery on 3 kg+, 2 kg +₹89 fee / 1 kg +₹130 fee) ──
-  { pattern: /\b(?:zaina\s*kadal|zainakadal|zaina\s*kadel|new\s*zaina\s*kadal)\b/i, name: "Zaina Kadal", dist: 7.8, minKg: 3 },
-  { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 3 },
-  { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 3 },
-  { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 3 },
-  { pattern: /\b(?:karan\s*nagar|karannagar)\b/i, name: "Karan Nagar", dist: 9.5, minKg: 3 },
-  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 9.5, minKg: 3 },
-  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 8.5, minKg: 3 },
-  { pattern: /\b(?:khyber\s*(?:hospital|medical|institute)|hospital\s*khyber)\b/i, name: "Khayam", dist: 8.5, minKg: 3 },
-  { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 3 },
-  { pattern: /\b(?:balgarden|bal\s*garden)\b/i, name: "Balgarden", dist: 9.8, minKg: 3 },
-  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.4, minKg: 3 },
-  { pattern: /\b(?:brein(?:\s*nishat)?|brain\s*nishat)\b/i, name: "Brein (Nishat)", dist: 11.2, minKg: 3 },
-  { pattern: /\b(?:beehama|bihama|bee\s*hama)\b/i, name: "Beehama (Ganderbal)", dist: 10.9, minKg: 3 },
-  { pattern: /\b(?:qamaria|qamaria\s*ground|qamaria\s*park)\b/i, name: "Qamaria (Ganderbal)", dist: 11.0, minKg: 3 },
-  { pattern: /\b(?:parimpora(?:\s*fruit\s*mandi)?|parim\s*pora(?:\s*fruit\s*mandi)?|fruit\s*mandi(?:\s*parimpora)?)\b/i, name: "Parimpora", dist: 11.4, minKg: 3 },
+  // ── Zone 3: Central & City Srinagar (7.0 to 11.5 km, Free Delivery on 4 kg+, 3 kg +₹69 / 2 kg +₹89 / 1 kg +₹130 fee) ──
+  { pattern: /\b(?:zaina\s*kadal|zainakadal|zaina\s*kadel|new\s*zaina\s*kadal)\b/i, name: "Zaina Kadal", dist: 7.8, minKg: 4 },
+  { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 4 },
+  { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 4 },
+  { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
+  { pattern: /\b(?:karan\s*nagar|karannagar)\b/i, name: "Karan Nagar", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
+  { pattern: /\b(?:munawar\s*abad|munawarabad|munvar\s*abad|munvarabad|munwar\s*abad|munwarabad|munavar\s*abad|munavarabad|ma\s*link\s*road)\b/i, name: "Munawarabad", dist: 8.5, minKg: 4 },
+  { pattern: /\b(?:khyber\s*(?:hospital|medical|institute)|hospital\s*khyber)\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
+  { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:balgarden|bal\s*garden)\b/i, name: "Balgarden", dist: 9.8, minKg: 4 },
+  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.4, minKg: 4 },
+  { pattern: /\b(?:brein(?:\s*nishat)?|brain\s*nishat)\b/i, name: "Brein (Nishat)", dist: 11.2, minKg: 4 },
+  { pattern: /\b(?:beehama|bihama|bee\s*hama)\b/i, name: "Beehama (Ganderbal)", dist: 10.9, minKg: 4 },
+  { pattern: /\b(?:qamaria|qamaria\s*ground|qamaria\s*park)\b/i, name: "Qamaria (Ganderbal)", dist: 11.0, minKg: 4 },
+  { pattern: /\b(?:parimpora(?:\s*fruit\s*mandi)?|parim\s*pora(?:\s*fruit\s*mandi)?|fruit\s*mandi(?:\s*parimpora)?)\b/i, name: "Parimpora", dist: 11.4, minKg: 4 },
 
   // ── Zone 4: South Srinagar, Outer Corridor & In-Range Ganderbal (11.5 to 16.0 km, Free Delivery on 5 kg+, 2–4 kg 70/30 Split, 1 kg Full Fee ₹190) ──
   { pattern: /\b(?:wayil|wayil\s*bridge|wail\s*bridge)\b/i, name: "Wayil (Ganderbal)", dist: 11.8, minKg: 5 },
@@ -992,7 +1205,8 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:barsoo|barsoo\s*ganderbal)\b/i, name: "Barsoo (Ganderbal)", dist: 15.5, minKg: 5 },
   { pattern: /\b(?:ganderbal|ganderbal\s*town|ganderbal\s*chowk|dc\s*office\s*ganderbal|ganderbal\s*market)\b/i, name: "Ganderbal Town", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:tulip\s*garden|cheshmashahi|chashmashahi|chashma\s*shahi|botanical\s*garden)\b/i, name: "Tulip Garden", dist: 13.5, minKg: 5 },
-  { pattern: /\b(?:baghat\s*barzulla|baghat)\b/i, name: "Baghat Barzulla", dist: 15.0, minKg: 5 },
+  { pattern: /\b(?:bh?aga+t(?:[- ]?e?[- ]?barzulla)?|bagh?at\s*(?:chowk|colony|barzulla)?)\b(?!\s*(?:kanipora|shoora|i[- ]?kanipora))/i, name: "Baghat Barzulla", dist: 15.0, minKg: 5 },
+  { pattern: /\b(?:parr?ay\s*pora|parr?ypora|parey\s*pora)\b/i, name: "Parraypora (Baghat)", dist: 15.0, minKg: 5 },
   { pattern: /\b(?:barzulla|old\s*barzulla)\b/i, name: "Barzulla", dist: 14.2, minKg: 5 },
   { pattern: /\b(?:solina|rambagh|ram\s*bagh)\b/i, name: "Rambagh/Solina", dist: 14.3, minKg: 5 },
   { pattern: /\b(?:gogji\s*bagh|gogjibagh)\b/i, name: "Gogji Bagh", dist: 13.6, minKg: 5 },
@@ -1044,7 +1258,7 @@ const KNOWN_OUT_ZONE_AREAS = [
   { pattern: /\b(?:narbal|soibugh|magam|beerwah)\b/i, name: "Narbal/Magam" },
   { pattern: /\b(?:baramulla)\b/i, name: "Baramulla" },
   { pattern: /\b(?:anantnag|pulwama|awantipora|sopore|kulgam|shopian)\b/i, name: "Outer Kashmir Districts" },
-  { pattern: /\b(?:jammu)\b/i, name: "Jammu" }
+  { pattern: /\bjammu\b(?!\s*(?:&|and)\s*kashmir\b)/i, name: "Jammu" }
 ];
 
 // ── Multi-Tier Geolocation Intelligence: Local DBs + Google Maps API ──
@@ -1105,7 +1319,7 @@ function matchPlaceNameBoundary(name, cleanText) {
   return new RegExp(`${startBoundary}${esc}${endBoundary}`, "i").test(cleanText);
 }
 
-function detectSrinagarLocality(text) {
+function detectSrinagarLocality(text, { skipPincode = false } = {}) {
   if (!text) return null;
   const cleanText = normalizeCustomerText(text);
   const ignoreMalabaghStore = isMalabaghStoreReference(cleanText);
@@ -1114,7 +1328,7 @@ function detectSrinagarLocality(text) {
   for (const item of KNOWN_IN_ZONE_AREAS) {
     if (ignoreMalabaghStore && /^malabagh$/i.test(item.name)) continue;
     if (item.pattern.test(cleanText)) {
-      const minKg = item.minKg || (item.dist <= 4.0 ? 2 : item.dist <= 11.5 ? 3 : 5);
+      const minKg = item.minKg || getMinKgForDistance(item.dist);
       const tier = item.dist <= 4.0 ? "0-4km" : item.dist <= 7.0 ? "4-7km" : item.dist <= 11.5 ? "7-11.5km" : "11.5-16km";
       return { status: "IN_ZONE", name: item.name, dist: item.dist, minKg, tier };
     }
@@ -1127,7 +1341,7 @@ function detectSrinagarLocality(text) {
     if (GENERIC_LANDMARK_NAME_RE.test(cName.trim())) continue;
     if (matchPlaceNameBoundary(cName, cleanText)) {
       const dist = cData.dist;
-      const minKg = dist <= 4.0 ? 2 : dist <= 11.5 ? 3 : 5;
+      const minKg = getMinKgForDistance(dist);
       const tier = dist <= 4.0 ? "0-4km" : dist <= 7.0 ? "4-7km" : dist <= 11.5 ? "7-11.5km" : dist <= 16.0 ? "11.5-16km" : "Beyond-16km";
       const status = dist <= 16.0 ? "IN_ZONE" : "OUT_ZONE";
       return { status, name: cName, dist, minKg, tier };
@@ -1154,7 +1368,7 @@ function detectSrinagarLocality(text) {
           : (place.lat != null && place.lon != null)
             ? parseFloat(calculateDistance(FARM_LAT, FARM_LNG, place.lat, place.lon).toFixed(1))
             : parseFloat(place.distance_km.toFixed(1));
-        const minKg = dist <= 4.0 ? 2 : dist <= 11.5 ? 3 : 5;
+        const minKg = getMinKgForDistance(dist);
         const tier = dist <= 4.0 ? "0-4km" : dist <= 7.0 ? "4-7km" : dist <= 11.5 ? "7-11.5km" : dist <= 16.0 ? "11.5-16km" : "Beyond-16km";
         const status = dist <= 16.0 ? "IN_ZONE" : "OUT_ZONE";
         return { status, name: place.name, dist, minKg, tier };
@@ -1163,7 +1377,7 @@ function detectSrinagarLocality(text) {
   }
 
   // 5. Srinagar & Ganderbal PIN code fallback (checked only when no named locality matched)
-  const pinMatch = cleanText.match(/\b(190\d{3}|191[12]01|191121|191131)\b/);
+  const pinMatch = !skipPincode ? cleanText.match(/\b(190\d{3}|191[12]01|191121|191131)\b/) : null;
   if (pinMatch) {
     const SRINAGAR_PINCODE_MAP = {
       "190001": "Lal Chowk",
@@ -1316,7 +1530,7 @@ async function resolveUnknownLocalityWithApi(text) {
     const liveRoadDist = await fetchLiveRoadDistance(geo.lat, geo.lng);
     const dist = (liveRoadDist != null && !isNaN(liveRoadDist)) ? liveRoadDist : calculateDistance(FARM_LAT, FARM_LNG, geo.lat, geo.lng);
     const distRounded = parseFloat(dist.toFixed(1));
-    const minKg = distRounded <= 4.0 ? 2 : distRounded <= 11.5 ? 3 : 5;
+    const minKg = getMinKgForDistance(distRounded);
     const tier = distRounded <= 4.0 ? "0-4km" : distRounded <= 7.0 ? "4-7km" : distRounded <= 11.5 ? "7-11.5km" : distRounded <= 16.0 ? "11.5-16km" : "Beyond-16km";
     const status = distRounded <= 16.0 ? "IN_ZONE" : "OUT_ZONE";
     const locResult = { status, name: geo.name || candidate, dist: distRounded, minKg, tier, source: geo.source };
@@ -1852,9 +2066,11 @@ async function generatePaymentWithWaterfall({
 // Strip redundant inline order summary cards or pricing bullet lists authored by Gemini before injecting an authoritative card
 function stripInlineOrderSummaries(text = "") {
   return String(text || "")
-    .replace(/(?:^|\n)\s*(?:🧾\s*)?\*?(?:URBAN TROUT\s*[•·-]\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*(?:\n(?![ \t]*(?:\[PAY_LINK:|⚡))[^\n]*)*?(?=\n\s*\n\s*(?![•\-\*📷🕒📍])|\n\[PAY_LINK:|$)/gi, "")
+    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*)?\*?(?:URBAN TROUT\s*[•·-]\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*(?:\n(?![ \t]*(?:\[PAY_LINK:|\[HDFC_QR:|⚡))[^\n]*)*?(?=\n\s*\n\s*(?![•\-\*📷🕒📍])|\n\[(?:PAY_LINK|HDFC_QR):|$)/gi, "")
     .replace(/(?:^|\n)\s*[•\-\*]\s*(?:\*)?(?:Order|Item|Rate|Fish Price|Fish Amount|Doorstep Delivery|Cold-Chain Delivery|Express Delivery|Express Delivery Fee|Delivery|Delivery Fee|Express Courier|Packaging|Total Payable):(?:\*)?[^\n]*/gi, "")
+    .replace(/(?:^|\n)\s*[•\-\*]\s*\*?\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\s+(?:Cleaned|Whole|Sabut|Rainbow|Fresh|Trout)[^\n]*₹[\d,]+[^\n]*/gi, "")
     .replace(/(?:^|\n)\s*[•\-\*]?\s*(?:\*)?Total Payable:(?:\*)?\s*\*?₹[\d,]+\*?/gi, "")
+    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*:\s*(?=\n\s*\n|$)/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -3247,7 +3463,7 @@ function getSystemPrompt() {
   } catch (e) {
     console.error("Error reading KNOWLEDGE_BASE.md:", e);
   }
-  return "You are Suhail, sales manager at Urban Trout Aquaculture, Malabagh, Srinagar. Strictly 16km radius delivery across Srinagar (Tiered MOQ: 2kg/3kg/5kg).";
+  return "You are Suhail, sales manager at Urban Trout Aquaculture, Malabagh, Srinagar. Strictly 16km radius delivery across Srinagar (Tiered MOQ: 2kg/3kg/4kg/5kg).";
 }
 
 // Extract clean, human customer name (ignoring internal CRM tags, numbers, and localities)
@@ -3276,6 +3492,15 @@ function isCurrentEveningSurge() {
   return hour >= 16 && hour < 20;
 }
 
+// Single source of truth for free-delivery MOQ threshold per distance band
+function getMinKgForDistance(distKm) {
+  const dist = Number.isFinite(Number(distKm)) ? Number(distKm) : 2.0;
+  if (dist <= 4.0) return 2;
+  if (dist <= 7.0) return 3;
+  if (dist <= 11.5) return 4;
+  return 5;
+}
+
 // Single source of truth for Srinagar 4-Tier Delivery Fees
 function getDeliveryFeeForDistance(distKm, weightKg, isSurgeOverride) {
   const hasDist =
@@ -3298,8 +3523,9 @@ function getDeliveryFeeForDistance(distKm, weightKg, isSurgeOverride) {
     if (w >= 2) return 55 + surgeAdd;
     return 75 + surgeAdd;
   } else if (dist <= 11.5) {
-    // Tier 3 (7-11.5 km): Free on 3kg+, 2kg = ₹89, 1kg = ₹130 (+₹40 evening)
-    if (w >= 3) return 0;
+    // Tier 3 (7-11.5 km): Free on 4kg+, 3kg = ₹69, 2kg = ₹89, 1kg = ₹130 (+₹40 evening)
+    if (w >= 4) return 0;
+    if (w >= 3) return 69 + surgeAdd;
     if (w >= 2) return 89 + surgeAdd;
     return 130 + surgeAdd;
   } else {
@@ -3391,8 +3617,8 @@ function buildLocationRateQuote({ name, dist, status }) {
     freeMinKg = 3;
     belowWeights = [2, 1];
   } else if (d <= 11.5) {
-    freeMinKg = 3;
-    belowWeights = [2, 1];
+    freeMinKg = 4;
+    belowWeights = [3, 2, 1];
   } else {
     freeMinKg = 5;
     belowWeights = [4, 3, 2, 1];
@@ -3819,13 +4045,66 @@ function findActiveCustomerOrder(ordersMap, phoneNum, jid) {
   return null;
 }
 
+// Resolves whether an active verified GPS pin on file takes precedence over text centroid distance
+function resolveAuthoritativeGpsContext({ chatHist = [], savedMeta = null, windowHours = 6 } = {}) {
+  const meta = savedMeta || {};
+  const hasValidGps = meta.latitude != null && meta.longitude != null && meta.distanceKm != null && Number(meta.distanceKm) <= 16.0;
+  let lastPinIdx = -1;
+  let lastTextLocIdx = -1;
+  let lastTextLoc = null;
+
+  if (Array.isArray(chatHist)) {
+    for (let i = 0; i < chatHist.length; i++) {
+      const m = chatHist[i];
+      if (!m || m.role !== "user") continue;
+      const t = String(m.text || "");
+      if (/^\[Customer shared location\s*-\s*Verified distance:/i.test(t.trim())) {
+        lastPinIdx = i;
+        continue;
+      }
+      if (isSyntheticSystemNote(t)) continue;
+      const locMatch = detectSrinagarLocality(t, { skipPincode: true });
+      if (locMatch && locMatch.status === "IN_ZONE") {
+        lastTextLocIdx = i;
+        lastTextLoc = locMatch;
+      }
+    }
+  }
+
+  const isRecentMetaPin = Boolean(
+    meta.locationUpdatedAt &&
+    (Date.now() - new Date(meta.locationUpdatedAt).getTime()) < windowHours * 3600 * 1000
+  );
+  const preferGpsDistance = Boolean(
+    hasValidGps &&
+    (lastPinIdx >= lastTextLocIdx || (lastPinIdx === -1 && isRecentMetaPin))
+  );
+
+  return {
+    hasValidGps,
+    preferGpsDistance,
+    distanceKm: hasValidGps ? Number(meta.distanceKm) : null,
+    localityName: (meta.localityName && !/^(?:srinagar|kashmir|malabagh)$/i.test(meta.localityName.trim())) ? meta.localityName : null,
+    lastPinIdx,
+    lastTextLocIdx,
+    lastTextLoc
+  };
+}
+
 // STRICT LOCATION-FIRST VERIFICATION:
 // Resolves whether a customer has a confirmed delivery locality or GPS coordinates in Srinagar (plus distance & name)
 function resolveConfirmedCustomerLocationDetails({ remoteJid, cleanPhone, chatHist = [], targetOrder = null }) {
   const currentMeta = (typeof chatMetadata !== "undefined" && chatMetadata) ? chatMetadata : {};
   const meta = (remoteJid && currentMeta[remoteJid]) || (cleanPhone && currentMeta[cleanPhone]) || {};
+  const gpsCtx = resolveAuthoritativeGpsContext({ chatHist, savedMeta: meta });
 
-  // 1. Check recent user messages in chat history for any newly stated Srinagar locality (active conversation wins over stale history!)
+  // 1. Check active session GPS coordinates first when verified pin is newer/current (preserves exact 8.6 km over rough centroid)
+  if (gpsCtx.preferGpsDistance) {
+    const label = gpsCtx.lastTextLoc?.name || gpsCtx.localityName || null;
+    return { confirmed: true, distanceKm: gpsCtx.distanceKm, localityName: label };
+  }
+
+  // 2. Check recent user messages in chat history for any newly stated Srinagar locality (active conversation wins over stale history!)
   if (Array.isArray(chatHist)) {
     for (let i = chatHist.length - 1; i >= Math.max(0, chatHist.length - 6); i--) {
       if (chatHist[i].role !== "user") continue;
@@ -3838,7 +4117,7 @@ function resolveConfirmedCustomerLocationDetails({ remoteJid, cleanPhone, chatHi
     }
   }
 
-  // 2. Check chatMetadata for verified GPS coordinates or recognized locality (if updated recently or verified)
+  // 3. Check chatMetadata for verified GPS coordinates or recognized locality (if updated recently or verified)
   if (meta.latitude != null && meta.longitude != null && meta.distanceKm != null && meta.distanceKm <= 16.0) {
     return { confirmed: true, distanceKm: Number(meta.distanceKm), localityName: meta.localityName || null };
   }
@@ -3975,7 +4254,8 @@ function lookupCustomerVipProfile(chatId, customerPhone) {
   }
 
   let distanceKm = meta.distanceKm != null ? Number(meta.distanceKm) : null;
-  if (locality && !/^(?:srinagar|kashmir)$/i.test(locality.trim())) {
+  const hasVerifiedGpsMeta = meta.latitude != null && meta.longitude != null && distanceKm != null && distanceKm <= 16.0;
+  if (!hasVerifiedGpsMeta && locality && !/^(?:srinagar|kashmir)$/i.test(locality.trim())) {
     const locMatch = detectSrinagarLocality(locality);
     if (locMatch && locMatch.status === "IN_ZONE") {
       distanceKm = locMatch.dist;
@@ -4126,7 +4406,7 @@ async function generateGeminiReply(chatId, userMessage, customerPhone, customerN
 
   // VIP Fast Path 1: 1-Tap Reorder (Affirmative or Direct Quantity Request)
   let fastReorderReply = null;
-  if (vipProfile && !existingOrder && !todayOrderForCustomer && !isFridayToday && !isThuForFriRequest && !isExplicitCodInsistence(userMessage)) {
+  if (vipProfile && !existingOrder && !todayOrderForCustomer && !isFridayToday && !isThuForFriRequest && !isExplicitCodInsistence(userMessage) && !isDeliveryPolicyChangeQuestion(userMessage, options?.quotedText || "")) {
     if (isReorderAffirmative) {
       const isVipLocConfirmed = vipProfile.locality && !/^(?:srinagar|kashmir)$/i.test(vipProfile.locality.trim());
       if (!isVipLocConfirmed || vipProfile.distanceKm == null) {
@@ -4170,12 +4450,17 @@ async function generateGeminiReply(chatId, userMessage, customerPhone, customerN
           }
         }
 
+        const savedMetaFast = chatMetadata[chatId] || (cleanPhone ? chatMetadata[cleanPhone] : null) || {};
+        const gpsCtxFast = resolveAuthoritativeGpsContext({ chatHist: historyList, savedMeta: savedMetaFast });
+
         const targetLocality = (parsedQuantity.localityName && !/^(?:srinagar|kashmir)$/i.test(parsedQuantity.localityName.trim()))
           ? parsedQuantity.localityName
-          : (recentChatLoc ? recentChatLoc.name : (vipProfile.locality || "Srinagar"));
+          : (recentChatLoc ? recentChatLoc.name : (gpsCtxFast.localityName || vipProfile.locality || "Srinagar"));
         let targetDist = vipProfile.distanceKm;
         if (parsedQuantity.localityName && !/^(?:srinagar|kashmir)$/i.test(parsedQuantity.localityName.trim())) {
           targetDist = parsedQuantity.localityDist != null ? parsedQuantity.localityDist : vipProfile.distanceKm;
+        } else if (gpsCtxFast.preferGpsDistance) {
+          targetDist = gpsCtxFast.distanceKm;
         } else if (recentChatLoc) {
           targetDist = recentChatLoc.dist;
         }
@@ -4314,9 +4599,17 @@ CRITICAL VIP REORDERING & GREETING INSTRUCTIONS:
   let localityContext = "";
   if (detectedLoc) {
     if (detectedLoc.status === "IN_ZONE") {
-      // Save detected location in chat metadata so future turns remember it!
+      // Save detected location in chat metadata ONLY when an active session GPS pin isn't already authoritative!
       const prevMeta = chatMetadata[chatId];
-      if (!prevMeta || prevMeta.distanceKm !== detectedLoc.dist || prevMeta.localityName !== detectedLoc.name) {
+      const promptGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: prevMeta });
+      if (promptGpsCtx.preferGpsDistance) {
+        detectedLoc = {
+          ...detectedLoc,
+          dist: promptGpsCtx.distanceKm,
+          minKg: getMinKgForDistance(promptGpsCtx.distanceKm),
+          tier: promptGpsCtx.distanceKm <= 4.0 ? "0-4km" : promptGpsCtx.distanceKm <= 7.0 ? "4-7km" : promptGpsCtx.distanceKm <= 11.5 ? "7-11.5km" : "11.5-16km"
+        };
+      } else if (!prevMeta || prevMeta.distanceKm !== detectedLoc.dist || prevMeta.localityName !== detectedLoc.name) {
         const updateIso = new Date().toISOString();
         if (!chatMetadata[chatId]) chatMetadata[chatId] = {};
         chatMetadata[chatId].distanceKm = detectedLoc.dist;
@@ -4389,18 +4682,23 @@ Ask for a WhatsApp location pin or Google Maps link for pin-point delivery (neve
         localityContext = `\n======================================================
 📍 SMART LOCALITY DETECTED: Customer mentioned "${detectedLoc.name}" (~${detectedLoc.dist} km from Malabagh).
 ⚠️ STRICT MANDATE: NEVER MENTION "Zone 3", ZONE NUMBERS, "doorstep", "cold-chain", "cold chain", "chilled", "subsidized", "70%", "30%", "biodegradable", "polythene", OR "Rapido"! Speak naturally: "We deliver express to ${detectedLoc.name} within 2 hours!".
-CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR (4:00 PM – 8:00 PM IST) — +₹40 evening rush fee surcharge applies to orders below 3 kg. 3 kg+ is 100% FREE!" : ""}
-• Express Delivery: 100% FREE on 3 kg or more!
+CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR (4:00 PM – 8:00 PM IST) — +₹40 evening rush fee surcharge applies to orders below 4 kg. 4 kg+ is 100% FREE!" : ""}
+• Express Delivery: 100% FREE on 4 kg or more!
+• 3 kg Order: Available with a nominal express delivery fee of only *₹${69 + surgeAdd}* (₹1,740 + ₹${69 + surgeAdd} = *₹${1809 + surgeAdd} total* for Cleaned & Gutted).
 • 2 kg Order: Available with a nominal express delivery fee of only *₹${89 + surgeAdd}* (₹1,160 + ₹${89 + surgeAdd} = *₹${1249 + surgeAdd} total* for Cleaned & Gutted).
 • 1 kg Starter Pack: Available with express delivery fee of *₹${130 + surgeAdd}* (₹580 + ₹${130 + surgeAdd} = *₹${710 + surgeAdd} total*).
+• ABSOLUTELY NEVER SAY OR WRITE "free delivery on 3 kg" OR "upgrade to 3 kg for free delivery" TO THIS CUSTOMER — free delivery requires 4 kg+!
 • Rate: Cleaned, Gutted & Pan-Ready Pieces = ₹580/kg (Delivery is Cleaned & Gutted only; Whole Trout ₹540/kg is Malabagh counter self-pickup only)
 • Pitch for ${detectedLoc.name}:
-  "Great! We deliver express to ${detectedLoc.name}! Delivery to your shared location is 100% FREE on 3 kg (gives 6–7 fresh trout at ₹1,740 total). Or we can send 2 kg with an express delivery fee of ₹${89 + surgeAdd} (₹${1249 + surgeAdd} total). How many Kgs would you like, and kindly share your WhatsApp location pin or Google Maps link?"
+  "Great! We deliver express to ${detectedLoc.name}! Delivery to your shared location is 100% FREE on 4 kg (gives 8–10 fresh trout at ₹2,320 total). Or we can send 3 kg with an express delivery fee of ₹${69 + surgeAdd} (₹${1809 + surgeAdd} total) or 2 kg with a ₹${89 + surgeAdd} fee (₹${1249 + surgeAdd} total). How many Kgs would you like, and kindly share your WhatsApp location pin or Google Maps link?"
+• IF CUSTOMER ASKS FOR 3 KG:
+  Gladly confirm! "Sure! 3 kg to ${detectedLoc.name} is ₹1,740 fish + ₹${69 + surgeAdd} express delivery fee = ₹${1809 + surgeAdd} total (or upgrade to 4 kg at ₹2,320 for 100% FREE delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery — shall I send your payment link?"
 • IF CUSTOMER ASKS FOR 2 KG:
   Gladly confirm! "Sure, let's do it! We'd be happy to send 2 kg to ${detectedLoc.name}. It comes to ₹1,160 fish + ₹${89 + surgeAdd} express delivery fee = ₹${1249 + surgeAdd} total. Please share your WhatsApp location pin or Google Maps link for pin-point delivery — shall I send your payment link?"
 • IF CUSTOMER ASKS FOR 1 KG:
-  "Express delivery is 100% FREE on 3 kg (or ₹${89 + surgeAdd} on 2 kg). If you'd prefer just 1 kg starter pack to taste today, we can dispatch it express for ₹580 + ₹${130 + surgeAdd} delivery fee (₹${710 + surgeAdd} total). Which works best for you?"
-• When customer confirms 3 kg Cleaned & Gutted: output [PAY_LINK: 1740 : 3 kg Cleaned & Gutted]
+  "Express delivery is 100% FREE on 4 kg (or ₹${69 + surgeAdd} on 3 kg / ₹${89 + surgeAdd} on 2 kg). If you'd prefer just 1 kg starter pack to taste today, we can dispatch it express for ₹580 + ₹${130 + surgeAdd} delivery fee (₹${710 + surgeAdd} total). Which works best for you?"
+• When customer confirms 4 kg Cleaned & Gutted: output [PAY_LINK: 2320 : 4 kg Cleaned & Gutted]
+• When customer confirms 3 kg Cleaned & Gutted: output [PAY_LINK: ${1809 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)]
 • When customer confirms 2 kg Cleaned & Gutted: output [PAY_LINK: ${1249 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]
 • When customer confirms 1 kg Cleaned & Gutted: output [PAY_LINK: ${710 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
 Ask for a WhatsApp location pin or Google Maps link for pin-point delivery (never house numbers).
@@ -4493,12 +4791,15 @@ CRITICAL INSTRUCTION: Inform them politely that express delivery is restricted t
 ======================================================`;
         } else if (sDist <= 11.5) {
         localityContext = `\n======================================================
-📍 CUSTOMER DISTANCE ON FILE: ~${sDist} km (Central/City Srinagar: 7–11.5 km).${isEveningSurge ? "\n⚡ EVENING RUSH HOUR (4–8 PM): +₹40 evening rush fee applies below 3 kg. 3 kg+ is 100% FREE!" : ""}
+📍 CUSTOMER DISTANCE ON FILE: ~${sDist} km (Central/City Srinagar: 7–11.5 km).${isEveningSurge ? "\n⚡ EVENING RUSH HOUR (4–8 PM): +₹40 evening rush fee applies below 4 kg. 4 kg+ is 100% FREE!" : ""}
 ⚠️ STRICT MANDATE: NEVER SAY "GREATER SRINAGAR", "ZONE 3", "ZONE", "doorstep", "cold-chain", "chilled", "subsidized", "70%", "30%", OR "Rapido" TO CUSTOMER! Refer directly to the customer's locality or simply say "in Srinagar".
-• Express Delivery: 100% FREE on 3 kg or more (Cleaned & Gutted ₹1,740).
+• Express Delivery: 100% FREE on 4 kg or more (Cleaned & Gutted ₹2,320).
+• 3 kg: ₹1,740 + ₹${69 + surgeAdd} express delivery fee = ₹${1809 + surgeAdd} total.
 • 2 kg: ₹1,160 + ₹${89 + surgeAdd} express delivery fee = ₹${1249 + surgeAdd} total.
 • 1 kg: ₹580 + ₹${130 + surgeAdd} express delivery fee = ₹${710 + surgeAdd} total.
-• If confirmed 3 kg: [PAY_LINK: 1740 : 3 kg Cleaned & Gutted]
+• ABSOLUTELY NEVER SAY "free delivery on 3 kg" — 4 kg is required for free delivery here!
+• If confirmed 4 kg: [PAY_LINK: 2320 : 4 kg Cleaned & Gutted]
+• If confirmed 3 kg: [PAY_LINK: ${1809 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)]
 • If confirmed 2 kg: [PAY_LINK: ${1249 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]
 • If confirmed 1 kg: [PAY_LINK: ${710 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
 ======================================================`;
@@ -4558,7 +4859,7 @@ INSTRUCTION: If the customer is inquiring about delivery, or asked for fish/pric
 CRITICAL INSTRUCTION: Answer ONLY what is required (keep it brief and organized):
 • Cleaned & Gutted: *₹580/kg* (Pan-ready pieces, descaled & cleaned)
 
-🛵 *Express delivery is 100% FREE* on eligible orders across Srinagar (min 2 kg for nearby areas like Malabagh, Soura, Hazratbal, Lal Bazar; 3 kg for Central Srinagar; 5 kg for South Srinagar corridor; standard delivery fee on smaller orders)!
+🛵 *Express delivery is 100% FREE* on eligible orders across Srinagar (min 2 kg for nearby areas like Malabagh, Soura, Hazratbal, Lal Bazar; 3 kg for mid-city; 4 kg for Central Srinagar; 5 kg for South Srinagar corridor; standard delivery fee on smaller orders)!
 
 Which area in Srinagar would you like delivery to (or drop your WhatsApp location pin / Google Maps link), or would you like to visit our Live Vending Center in Malabagh?
 ======================================================`;
@@ -4577,23 +4878,34 @@ CRITICAL DIRECTIVE ON NON-NEGOTIABLE GENUINE PRICING + ZERO-FEE PIVOTS:
 "We completely understand! Our fish and standard express rider charges are fixed and genuine across Srinagar. Every trout is swimming live in our cold-water tanks until ordered and harvested fresh with *0% ice* and zero preservatives.
 
 To save the delivery fee completely, you have two easy options:
-• *100% FREE Express Delivery:* Order our zone minimum pack (2 kg nearby, 3 kg in central Srinagar, or 5 kg in South Srinagar corridor — great for splitting with family or neighbours!).
+• *100% FREE Express Delivery:* Order our zone minimum pack (2 kg nearby, 3 kg in mid-city, 4 kg in central Srinagar, or 5 kg in South Srinagar corridor — great for splitting with family or neighbours!).
 • *Zero-Fee Counter Pickup:* Visit our Live Vending Center at *Malabagh* (Near R. P. School Girls Wing, open Sat–Thu 8:00 AM – 8:00 PM — https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9) and pay ₹0 delivery!
 
 Would you like to go ahead with delivery, upgrade to the free-delivery pack, or pick up from Malabagh?"
 ======================================================`;
   } else if (
-    /\b(?:previous(?:ly)?\s*(?:paid|charge|charged|rate|fee|less)|last\s*time\s*(?:i\s*paid|it\s*was|charged|less)|pichli\s*baar\s*(?:kam|diya|tha)|pehle\s*(?:kam\s*tha|to\s*kam|rate\s*kam)|why\s*(?:delivery|charge|rate)\s*(?:increased|more|high|extra)|delivery\s*zyada\s*kyun|rates\s*badh\s*gaye)\b/i.test(trimmedLower)
+    isDeliveryPolicyChangeQuestion(userMessage, options?.quotedText || "")
   ) {
+    const policyDist = detectedLoc?.dist ?? (chatMetadata[chatId]?.distanceKm ?? null);
+    const policyLocName = detectedLoc?.name ?? (chatMetadata[chatId]?.localityName ?? null);
+    const currentMoqKg = policyDist != null ? getMinKgForDistance(policyDist) : null;
+    const areaMoqLine = (currentMoqKg && policyLocName && !/^(?:srinagar|kashmir)$/i.test(policyLocName))
+      ? `For *${policyLocName}*, our current minimum order for *100% FREE* express delivery is *${currentMoqKg} kg* (smaller orders can still be delivered with the standard transit fee, or collected with ₹0 fee from our Live Vending Center in Malabagh).`
+      : `Depending on your area in Srinagar, our current minimum order for *100% FREE* express delivery is *2 kg* (nearby areas), *3 kg–4 kg* (mid/central Srinagar), or *5 kg* (South Srinagar corridor), while smaller orders carry the standard transit fee or ₹0 counter pickup at Malabagh.`;
+    const quotedCtxNote = options?.quotedText
+      ? `\n• Customer referenced/replied to an earlier message: "${String(options.quotedText).slice(0, 220)}"`
+      : "";
     intentContext = `\n======================================================
-💡 QUERY INTENT DECODED: Customer mentions paying less previously or asks about revised delivery rates ("${userMessage.trim()}").
-CRITICAL DIRECTIVE ON REVISED DELIVERY RATES (BE COURTEOUS, PROFESSIONAL & REASSURING):
-• Do NOT be blunt or defensive! Explain politely and warmly:
-"We truly appreciate your continued trust in Urban Trout! To maintain our dedicated live-harvest express delivery economics and ensure our riders navigate directly to your shared GPS location within 90–120 minutes with 0% ice packaging, our delivery rates across Srinagar have been updated to standard actual transit costs.
+💡 QUERY INTENT DECODED: Customer says they ordered earlier without delivery fee, or sent/replied to an older saved message with a previous MOQ / rate ("${userMessage.trim()}").${quotedCtxNote}
+CRITICAL DIRECTIVE ON UPDATED DELIVERY & MOQ POLICIES (BE WARM, RESPECTFUL & CLEAR):
+• NEVER argue, sound blunt, or honor an outdated saved MOQ for a new order today! Policy updates override historical quotes/past orders.
+• NEVER mention Zone numbers ("Zone 1/2/3/4"), "Rapido", "third-party", "70%", "30%", or "subsidized"!
+• Politely explain why our delivery pricing and MOQs were updated (keep it 3–4 warm, scannable lines max):
+  "We truly appreciate your continued support with Urban Trout! 🙏 We keep updating our delivery policies and minimum order quantities from time to time so that our live-harvest express delivery stays economical for our farm and in compliance with our delivery partner's transit rates.
 
-You can also enjoy 100% FREE express delivery by ordering our zone MOQ (2 kg for nearby areas, 3 kg for Central Srinagar, 5 kg for South Srinagar corridor), which completely waives the delivery fee!
+  ${areaMoqLine}
 
-Would you like us to schedule your fresh live-harvest delivery today?"
+  Would you like us to proceed with your fresh live-harvest order today? 🐟"
 ======================================================`;
   } else if (
     /\b(?:who\s*are\s*you|are\s*you\s*(?:a\s*)?(?:human|bot|ai|robot|machine|real\s*person)|kon\s*ho|tum\s*kon\s*ho|aap\s*kon\s*ho|bot\s*ho\s*ya|insaan\s*ho|ai\s*ho|digital\s*agent|computer\s*ho|kya\s*aap\s*ai\s*ho|what\s*are\s*you)\b/i.test(trimmedLower)
@@ -4634,11 +4946,13 @@ ${kgWeatherPolicy.weatherIcon} WEATHER HOLD OVERRIDE FOR 1 KG (${locName}, ~${lo
       intentContext += `\n======================================================
 💡 QUERY INTENT DECODED: Customer inquired about 1 kg for ${locName} (~${locDist} km from farm).
 ⚠️ STRICT MANDATE: NEVER MENTION "ZONE 3", ZONE LABELS, "doorstep", "cold-chain", "chilled", "subsidized", "70%", "30%", OR "Rapido"!
-• Express delivery is 100% FREE on 3 kg (₹1,740 total).
+• Express delivery is 100% FREE on 4 kg (₹2,320 total).
 • If customer wants 1 kg starter pack: ₹580 + ₹${130 + surgeAdd} delivery fee = *₹${710 + surgeAdd} total*.
 • If customer wants 2 kg: ₹1,160 + ₹${89 + surgeAdd} delivery fee = *₹${1249 + surgeAdd} total*.
+• If customer wants 3 kg: ₹1,740 + ₹${69 + surgeAdd} delivery fee = *₹${1809 + surgeAdd} total*.
 • When customer confirms 1 kg: output [PAY_LINK: ${710 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
 • When customer confirms 2 kg: output [PAY_LINK: ${1249 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]
+• When customer confirms 3 kg: output [PAY_LINK: ${1809 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)]
 ======================================================`;
     } else if (locDist !== null && locDist > 4.0 && locDist <= 7.0) {
       intentContext += `\n======================================================
@@ -5181,7 +5495,7 @@ Which slot today works best for you, and how many Kgs would you like for your fa
 - We start taking fresh live-harvest orders from 8:00 AM every single day${isFridayOpen ? " (including Friday by special override)" : " (except Friday)"}!
 - We are currently open and actively taking orders for TODAY (${todayDayName}) right now!
 - Live-harvested Rainbow Trout delivered across Srinagar within 2 hours (or at their preferred scheduled time slot today up to 8:00 PM).
-- Minimum order for FREE delivery: 2 kg for 0–4 km, 3 kg for 4–11.5 km, 5 kg for 11.5–16 km (Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam, Hyderpora, etc.); standard express delivery fee on smaller orders.
+- Minimum order for FREE delivery: 2 kg for 0–4 km, 3 kg for 4–7 km, 4 kg for 7–11.5 km, 5 kg for 11.5–16 km (Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam, Hyderpora, etc.); standard express delivery fee on smaller orders.
 - ABSOLUTELY NEVER say "deliveries wrapped up" or "book for tomorrow" during daytime (8:00 AM - 8:00 PM)! Offer live delivery TODAY within 2 hours!${thuNote}`;
   } else if (isNightAfter9PM) {
     if (isThursdayToday && !isFridayOpen) {
@@ -5346,7 +5660,7 @@ CRITICAL READABILITY & MAXIMUM BREVITY MANDATE (ANSWER ONLY WHAT IS REQUIRED):
        • Express Courier Fee: ₹[Fee] (Single 1 kg trip)
        • Total Payable: *₹[Total]*
        
-       💡 Tip: Upgrading to our free-delivery MOQ ([3 kg / 5 kg]) unlocks 100% FREE express delivery, saving you the delivery fee completely!"
+       💡 Tip: Upgrading to our free-delivery MOQ ([3 kg / 4 kg / 5 kg]) unlocks 100% FREE express delivery, saving you the delivery fee completely!"
    • NEVER volunteer 1 kg or delivery fee tables upfront before knowing the customer's area!
    • If customer asks "price of 1 kg?" WITHOUT naming their area: quote ₹580/kg Cleaned & Gutted and ask which area in Srinagar they are in (3 short lines max — NEVER dump ₹45–₹230 ranges or 3–5 kg walls!).
    • Once their area IS known and they explicitly asked for 1 kg: state their exact 1 kg total and briefly mention their area's free-delivery quantity (2–3 short lines max). When they confirm 1 kg, generate the payment link immediately.
@@ -5354,7 +5668,7 @@ CRITICAL READABILITY & MAXIMUM BREVITY MANDATE (ANSWER ONLY WHAT IS REQUIRED):
      When a customer asks for 1 kg to a distant/outer area (e.g. Jawahar Nagar, Rajbagh, Hyderpora, Chanapora, Natipora, South Srinagar):
      - Frame the ₹580 ad price and courier cost transparently without sticker shock:
        "Our Meta ad features our direct farm rate of ₹580/kg for Cleaned & Gutted trout. For [Area], our express courier partner charges a ₹[Fee] courier fee for a single 1 kg trip (Total ₹[Total]).
-       💡 However, ordering our zone free-delivery MOQ (3 kg for Central Srinagar up to 11.5 km, or 5 kg for South Srinagar / distant corridor) qualifies for 100% FREE express delivery! For South Srinagar (Jawahar Nagar, Rajbagh, Sanat Nagar, Hyderpora, etc.), free delivery strictly requires 5 kg!
+       💡 However, ordering our zone free-delivery MOQ (3 kg for mid-city 4–7 km, 4 kg for Central Srinagar 7–11.5 km, or 5 kg for South Srinagar / distant corridor) qualifies for 100% FREE express delivery! For South Srinagar (Jawahar Nagar, Rajbagh, Sanat Nagar, Hyderpora, etc.), free delivery strictly requires 5 kg!
        Alternatively, you can pick up 1 kg directly from our Live Vending Center in Malabagh at the flat ₹580 rate with zero delivery fee. Which would you prefer?"
 
 10. EXACT PORTIONING & PIECE COUNT LAW ("1 KG MEIN KITNE PIECES?"):
@@ -5379,8 +5693,8 @@ CRITICAL READABILITY & MAXIMUM BREVITY MANDATE (ANSWER ONLY WHAT IS REQUIRED):
      Always answer with 100% transparency: Live harvest is weighed whole (1.0 kg); expert gutting/descaling has a natural 15-20% visceral loss (yielding ~800-850g net steaks). If they want 1 kg of net meat on their scale, offer a 1.25 kg live harvest (₹725).
 
 11. PRICE-LOCK & PIN-POINT LOCATION POLICY:
-   • Once an order price or delivery fee has been quoted to a customer for their area (e.g. "2 kg Batamaloo = ₹1,299"), that quote is 100% LOCKED IN for that order!
-   • When the customer shares their WhatsApp location pin or Google Maps link, NEVER recalculate or increase the quoted delivery fee!
+   • Within an *active order discussion today*, once you quote a price or delivery fee for a customer's confirmed area (e.g. "2 kg Batamaloo = ₹1,299"), keep that active quote consistent — HOWEVER, historical quotes, older saved messages, or past orders from before a delivery fee or MOQ policy update do NOT lock in outdated MOQs (if a customer brings up an older message/past free-delivery order, politely explain we keep updating our delivery policies to keep our farm economical and in compliance with our delivery partner, and share the current MOQ).
+   • When the customer shares their WhatsApp location pin or Google Maps link during an active order, NEVER add unexpected extra fees on top of the current zone schedule!
    • Always explain pin-point delivery expectations clearly when confirming / scheduling delivery:
      - Ask customers to share their *Google Maps link or WhatsApp Location Pin* for accurate pin-point delivery.
      - Explain our fresh packaging accurately if asked: packed fresh in *100% food-grade biodegradable polythene (two polythenes) with 0% ice* (NEVER say cold-chain or chilled).
@@ -5391,7 +5705,7 @@ CONVERSATION FLOW & GREETING RULE:
 ${stageInstruction}
 
 SPECIAL SYSTEM CAPABILITY (CASHFREE PAYMENT LINK GENERATOR):
-4-TIER DELIVERY DISTANCES & EXPRESS FEE PRICING:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR ACTIVE (4:00 PM – 8:00 PM IST) — +₹40 evening rush surcharge is included in all delivery tags below. Eligible free delivery packs (2 kg / 3 kg / 5 kg) remain 100% FREE!" : ""}
+4-TIER DELIVERY DISTANCES & EXPRESS FEE PRICING:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR ACTIVE (4:00 PM – 8:00 PM IST) — +₹40 evening rush surcharge is included in all delivery tags below. Eligible free delivery packs (2 kg / 3 kg / 4 kg / 5 kg) remain 100% FREE!" : ""}
 1. NEARBY AREAS (0 to 4.0 km from Malabagh — Core Area: Malabagh, Soura, Hazratbal, Lal Bazar, Zakura):
    - Free Delivery MOQ: 2 KG or more
    - Cleaned & Gutted: 2 kg = ₹1,160 | 3 kg = ₹1,740 | 4 kg = ₹2,320 | 5 kg = ₹2,900 (100% FREE delivery)
@@ -5399,7 +5713,7 @@ SPECIAL SYSTEM CAPABILITY (CASHFREE PAYMENT LINK GENERATOR):
      [PAY_LINK: ${625 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
    - Confirmed 2 kg: [PAY_LINK: 1160 : 2 kg Cleaned & Gutted]
 
-2. MID SRINAGAR (4.0 to 7.0 km from Malabagh — Hawal, Khanyar, Rainawari, Nowhatta, Eidgah):
+2. MID SRINAGAR (4.0 to 7.0 km from Malabagh — Hawal, Khanyar, Rainawari, Nowhatta, Eidgah, Narwara):
    - Free Delivery MOQ: 3 KG or more (3 kg Gutted = ₹1,740 total)
    - 2 KG Order: Express delivery fee of only ₹${55 + surgeAdd} (₹1,160 + ₹${55 + surgeAdd} = ₹${1215 + surgeAdd} total):
      [PAY_LINK: ${1215 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]
@@ -5407,13 +5721,15 @@ SPECIAL SYSTEM CAPABILITY (CASHFREE PAYMENT LINK GENERATOR):
      [PAY_LINK: ${655 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
    - Confirmed 3 kg: [PAY_LINK: 1740 : 3 kg Cleaned & Gutted]
 
-3. CENTRAL & CITY SRINAGAR (7.0 to 11.5 km from Malabagh — Karan Nagar, Dalgate, Khayam, Qamarwari, Nishat, Brein, Balgarden, Parimpora):
-   - Free Delivery MOQ: 3 KG or more (3 kg Gutted = ₹1,740 total)
+3. CENTRAL & CITY SRINAGAR (7.0 to 11.5 km from Malabagh — Karan Nagar, Dalgate, Khayam, Munawarabad, Qamarwari, Nishat, Brein, Balgarden, Parimpora):
+   - Free Delivery MOQ: 4 KG or more (4 kg Gutted = ₹2,320 total):
+     [PAY_LINK: 2320 : 4 kg Cleaned & Gutted]
+   - 3 KG Order: Express delivery fee of only ₹${69 + surgeAdd} (₹1,740 + ₹${69 + surgeAdd} = ₹${1809 + surgeAdd} total):
+     [PAY_LINK: ${1809 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)]
    - 2 KG Order: Express delivery fee of only ₹${89 + surgeAdd} (₹1,160 + ₹${89 + surgeAdd} = ₹${1249 + surgeAdd} total):
      [PAY_LINK: ${1249 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]
    - 1 KG Starter Pack: ₹580 + ₹${130 + surgeAdd} delivery fee = ₹${710 + surgeAdd} total:
      [PAY_LINK: ${710 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
-   - Confirmed 3 kg: [PAY_LINK: 1740 : 3 kg Cleaned & Gutted]
 
 4. SOUTH SRINAGAR & CROSS-CITY CORRIDOR (11.5 to 16.0 km from Malabagh — Lal Chowk, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road/Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat, Rambagh, Chanapora, Natipora, Sonwar, Bemina, HMT, Zainakote, Shalteng, Gogji Bagh, Wazir Bagh, Pantha Chowk, Lasjan, Alochi Bagh):
    - Free Delivery MOQ: 5 KG family bulk pack (5 kg Gutted = ₹2,900 total):
@@ -5500,9 +5816,9 @@ ${fridayOperatingNote}
    - TIER 1 (0 to 4.0 km): 100% FREE on 2 kg+ (Cleaned & Gutted ₹1,160). 1 kg express delivery = ₹625 (₹45 fee).
      Confirmed areas: Malabagh, Mirza Bagh, Naseem Bagh, Hazratbal, Habak, Zakura, Batapora, Buchpora, Soura, Ahmad Nagar, 90 Feet Road, Illahi Bagh, Nowshera, Bagh Ali Mardan Khan, Lal Bazar, Botakadal, Saderbal, Kanitar, Nigeen, Ashaie Bagh, Umer Colony, Usman Colony, Bilal Colony, Zoonimar, Tailbal.
    - TIER 2 (4.0 to 7.0 km): 100% FREE on 3 kg+ (Cleaned & Gutted ₹1,740). 2 kg = ₹1,215 (₹55 fee). 1 kg = ₹655 (₹75 fee).
-     Confirmed areas: Gulab Bagh, Zadibal, Pandach, Hawal, Badamwari, Madin Sahib, Alamgari Bazar, Saida Kadal, Nagbal, Kathi Darwaza, Mirak Shah Colony, Rainawari, Khanyar, Nowhatta, Gojwara, Shalimar, Gassu (~5.8–6.5km), Eidgah, Safakadal, Ali Kadal, Bakura, Shuhama, Sangam.
-   - TIER 3 (7.0 to 11.5 km): 100% FREE on 3 kg+ (Cleaned & Gutted ₹1,740). 2 kg = ₹1,249 (₹89 fee). 1 kg = ₹710 (₹130 fee).
-     Confirmed areas: Karan Nagar, Khayam, Dalgate, Qamarwari, Nishat, Brein, Balgarden, Parimpora, Beehama (Ganderbal, ~10.9km), Qamaria (Ganderbal, ~11.0km).
+     Confirmed areas: Gulab Bagh, Zadibal, Pandach, Hawal, Badamwari, Madin Sahib, Alamgari Bazar, Saida Kadal, Nagbal, Kathi Darwaza, Mirak Shah Colony, Rainawari, Khanyar, Nowhatta, Gojwara, Shalimar, Gassu (~5.8–6.5km), Eidgah, Narwara, Safakadal, Ali Kadal, Bakura, Shuhama, Sangam.
+   - TIER 3 (7.0 to 11.5 km): 100% FREE on 4 kg+ (Cleaned & Gutted ₹2,320). 3 kg = ₹1,809 (₹69 fee). 2 kg = ₹1,249 (₹89 fee). 1 kg = ₹710 (₹130 fee).
+     Confirmed areas: Karan Nagar, Khayam, Munawarabad, Dalgate, Qamarwari, Nishat, Brein, Balgarden, Parimpora, Beehama (Ganderbal, ~10.9km), Qamaria (Ganderbal, ~11.0km).
    - TIER 4 (11.5 to 16.0 km — South Srinagar, Outer Corridor & In-Range Ganderbal): 100% FREE on 5 kg family bulk pack (Cleaned & Gutted ₹2,900). 4 kg = ₹2,429 (₹109 fee). 3 kg = ₹1,869 (₹129 fee). 2 kg = ₹1,299 (₹139 fee). 1 kg = ₹770 (₹190 fee).
      Confirmed areas: Tulip Garden (~13.5km), Cheshmashahi (~12.4km), Botanical Garden (~13.8km), Ganderbal Town (~11.8km), Wayil (~11.8km), Manigam (~11.8km), Duderhama (~12.3km), Saloora (~13.3km), Kurhama (~14.1km), Barsoo (~15.5km), Lal Chowk (~11.8km), Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road / Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat Barzulla, Rambagh, Solina, Gogji Bagh, Wazir Bagh, Tulsi Bagh, Hazuri Bagh, Iqbal Park, Sonwar, Bemina, Alochi Bagh, Magarmal Bagh, Chanapora, Natipora, Bagh-e-Mehtab, Kralpora, Rangreth, Lasjan, Padshahi Bagh, Pantha Chowk, Soiteng, Pandrathan, Athwajan, Pohru, Mochu, HMT, Zainakote, Umerabad.
    - CONFIRMED OUT-ZONE AREAS (> 16 km & OUTER DISTRICTS): Outer Ganderbal / Kangan (>16 km: Kangan, Safapora, Manasbal, Tullamulla, Nunar, Gund, Sonamarg, etc.), Bagati Kanipora (BK Pora), Pampore, Chadoora, Lawaypora, Narbal, Harwan, Budgam, Ompora, Baramulla, Anantnag, Jammu.
@@ -5771,6 +6087,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
         );
       } else {
         const savedLoc = chatMetadata[chatId] || (customerPhone ? chatMetadata[customerPhone] : null);
+        const vipGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: savedLoc });
         // Respect any new locality mentioned in current turn or recent customer messages over old VIP locality
         let vipTurnLoc = detectSrinagarLocality(userMessage);
         if (!vipTurnLoc || vipTurnLoc.status !== "IN_ZONE") {
@@ -5786,7 +6103,9 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
         const activeVipAreaName = (vipTurnLoc && vipTurnLoc.status === "IN_ZONE")
           ? vipTurnLoc.name
           : ((vipProfile?.locality && !/^(?:srinagar|kashmir)$/i.test(vipProfile.locality.trim())) ? vipProfile.locality : (savedLoc?.localityName || "Srinagar"));
-        const custDist = (vipTurnLoc && vipTurnLoc.status === "IN_ZONE")
+        const custDist = vipGpsCtx.preferGpsDistance
+          ? vipGpsCtx.distanceKm
+          : (vipTurnLoc && vipTurnLoc.status === "IN_ZONE")
           ? vipTurnLoc.dist
           : ((vipProfile && vipProfile.distanceKm != null) ? vipProfile.distanceKm : (savedLoc?.distanceKm != null ? savedLoc.distanceKm : 2.0));
 
@@ -5941,7 +6260,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                 "Content-Type": "application/json",
                 "Content-Length": Buffer.byteLength(payload)
               },
-              timeout: 7000
+              timeout: 15000
             }, (res) => {
               let data = "";
               res.on("data", chunk => data += chunk);
@@ -5997,6 +6316,41 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
           return rawReply;
         }
         lastActiveGeminiModel = model;
+
+        // Guard against hallucinated or stale mismatched payment URLs emitted directly by Gemini without [PAY_LINK:] / [HDFC_QR:]
+        if (!/\[(PAY_LINK|HDFC_QR):\s*\d+\s*:[^\]]+\]/i.test(rawReply)) {
+          const rawUrlMatches = rawReply.match(/https?:\/\/(?:urbantrout\.in\/p(?:ay)?\/[A-Za-z0-9_-]+|payments\.cashfree\.com\/[^\s)\]]+|rzp\.io\/[^\s)\]]+)/gi);
+          if (rawUrlMatches && rawUrlMatches.length > 0) {
+            const knownPayUrls = new Set([todayOrderForCustomer?.payUrl, existingOrder?.payUrl].filter(Boolean));
+            const locConfirmHalluc = resolveConfirmedCustomerLocationDetails({
+              remoteJid: chatId,
+              cleanPhone: cleanPhone || customerPhone,
+              chatHist: [...history, { role: "user", text: userMessage }],
+              targetOrder: todayOrderForCustomer || existingOrder
+            });
+            const weightMatchReply = rawReply.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?|kgs)\b/i);
+            const inferredW = parsedQuantity?.weightKg || (weightMatchReply ? parseFloat(weightMatchReply[1]) : null);
+            const expectedPricingHalluc = (locConfirmHalluc.confirmed && locConfirmHalluc.distanceKm != null && inferredW >= 1 && inferredW <= 50)
+              ? calculateReorderPricing(inferredW, "Cleaned & Gutted", locConfirmHalluc.distanceKm, isEveningSurge)
+              : null;
+            const todayOrderAmtMatch = todayOrderForCustomer?.amount ? String(todayOrderForCustomer.amount).replace(/,/g, "").match(/(\d+)/) : null;
+            const todayOrderAmt = todayOrderAmtMatch ? parseInt(todayOrderAmtMatch[1], 10) : null;
+            const hasFakeOrMismatchedUrl = rawUrlMatches.some(u => !knownPayUrls.has(u)) ||
+              (expectedPricingHalluc && todayOrderAmt != null && Math.abs(todayOrderAmt - expectedPricingHalluc.amount) > 2);
+
+            if (hasFakeOrMismatchedUrl) {
+              console.warn(`🚨 [Hallucinated/Stale Link Intercepted] Replacing unbacked URL (${rawUrlMatches.join(", ")}) for ${chatId}.`);
+              rawReply = stripInlineOrderSummaries(
+                rawReply
+                  .replace(/https?:\/\/(?:urbantrout\.in\/p(?:ay)?\/[A-Za-z0-9_-]+|payments\.cashfree\.com\/[^\s)\]]+|rzp\.io\/[^\s)\]]+)/gi, "")
+                  .replace(/(?:^|\n)[^\n]*(?:Secure 1-Tap Payment Link|Instant Payment Link|Tap (?:Secure 1-Tap )?Link to Pay)[^\n]*/gi, "")
+              ).trim();
+              if (expectedPricingHalluc) {
+                rawReply = `${rawReply ? rawReply + "\n\n" : ""}[PAY_LINK: ${expectedPricingHalluc.amount} : ${expectedPricingHalluc.tagDesc}]`;
+              }
+            }
+          }
+        }
 
         // Check for [PAY_LINK: amount : desc] or [HDFC_QR: amount : desc] tag in reply
         const rawPayMatch = rawReply.match(/\[(PAY_LINK|HDFC_QR):\s*(\d+)\s*:\s*([^\]]+)\]/i);
@@ -6069,10 +6423,16 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                 }
               }
 
-              // ACTIVE CONVERSATION OVERRIDES STALE SAVED LOCATION!
+              // ACTIVE GPS PIN OR CONVERSATION OVERRIDES STALE SAVED LOCATION!
+              const payGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: savedLoc });
               let custDist = null;
               let activeLocalityName = null;
-              if (detectedLocMatch && detectedLocMatch.status === "IN_ZONE") {
+              if (payGpsCtx.preferGpsDistance) {
+                custDist = payGpsCtx.distanceKm;
+                activeLocalityName = (detectedLocMatch && detectedLocMatch.status === "IN_ZONE")
+                  ? detectedLocMatch.name
+                  : (payGpsCtx.localityName || null);
+              } else if (detectedLocMatch && detectedLocMatch.status === "IN_ZONE") {
                 custDist = detectedLocMatch.dist;
                 activeLocalityName = detectedLocMatch.name;
                 // Update metadata with the new locality from this conversation
@@ -6169,8 +6529,14 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
               if (custDist === null) {
                 console.log(`[Link Guard] Blocked payment link for ${chatId} - location is UNVERIFIED. Asking for area name or pin.`);
                 rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
-                const locPrompt = `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
-                rawReply = rawReply ? `${rawReply}\n\n${locPrompt}` : locPrompt;
+                const alreadyAsksPin = /(?:whatsapp\s+location\s+pin|google\s*maps\s*link|which\s+area(?:\s+in\s+srinagar)?\s+should\s+we\s+deliver)/i.test(rawReply);
+                if (!alreadyAsksPin) {
+                  const knownHint = activeLocalityName || savedLoc?.localityName;
+                  const locPrompt = knownHint && !/^(?:srinagar|kashmir)$/i.test(knownHint)
+                    ? `📍 *To confirm your express delivery to ${knownHint}:* Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`
+                    : `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
+                  rawReply = rawReply ? `${rawReply}\n\n${locPrompt}` : locPrompt;
+                }
               } else if (custDist !== null ? custDist > 16.0 : isFarOutZone) {
                 console.log(`[Link Guard] Blocked payment link for ${chatId} - location ${custDist}km is OUTSIDE delivery perimeter (>16km).`);
                 rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
@@ -6193,13 +6559,25 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                   payMatch[0],
                   `🛵 *Delivery Note (South & Cross-City Srinagar):*\nYour location is ~${custDist ? custDist.toFixed(1) : "12–16"} km from our Recirculatory Aquaculture System at Malabagh. Express delivery is 100% FREE for our *5 kg* family pack (₹2,900 Cleaned & Gutted).\n\nSmaller orders are also gladly delivered via our Express Dispatch Partner:\n• 4 kg: ₹${2429 + sGuard} total (₹${109 + sGuard} delivery fee)\n• 3 kg: ₹${1869 + sGuard} total (₹${129 + sGuard} delivery fee)\n• 2 kg: ₹${1299 + sGuard} total (₹${139 + sGuard} delivery fee)\n• 1 kg: ₹${770 + sGuard} total (₹${190 + sGuard} delivery fee)\n\nWhich option would you like? 🐟`
                 );
-              } else if (!includesCourierFee && expectedFee > 0 && amount <= baseFishOnly + 5 && custDist > 4.0 && custDist <= 11.5 && orderWeight < 2.95) {
-                console.log(`[Link Guard] Blocked <3kg free-delivery payment link for ${chatId} - zone 2/3 requires 3kg MOQ for free delivery.`);
+              } else if (!includesCourierFee && expectedFee > 0 && amount <= baseFishOnly + 5 && custDist > 7.0 && custDist <= 11.5 && orderWeight < 3.95) {
+                console.log(`[Link Guard] Blocked <4kg free-delivery payment link for ${chatId} - zone 3 requires 4kg MOQ for free delivery.`);
                 const sGuard = isSlotEvening ? 40 : 0;
-                const isZone2 = custDist <= 7.0;
-                const fee2kg = (isZone2 ? 55 : 89) + sGuard;
+                const fee3kg = 69 + sGuard;
+                const tot3kg = 1740 + fee3kg;
+                const fee2kg = 89 + sGuard;
                 const tot2kg = 1160 + fee2kg;
-                const fee1kg = (isZone2 ? 75 : 130) + sGuard;
+                const fee1kg = 130 + sGuard;
+                const tot1kg = 580 + fee1kg;
+                rawReply = rawReply.replace(
+                  payMatch[0],
+                  `🛵 *Delivery Note:*\nYour location is ~${custDist.toFixed(1)} km from our Recirculatory Aquaculture System at Malabagh. For 100% FREE express delivery, our minimum order is *4 kg* (₹2,320 Cleaned & Gutted).\n\nSmaller orders are also gladly delivered express:\n• 3 kg: ₹${tot3kg} total (₹${fee3kg} delivery fee)\n• 2 kg: ₹${tot2kg} total (₹${fee2kg} delivery fee)\n• 1 kg: ₹${tot1kg} total (₹${fee1kg} delivery fee)\n\nWhich option would you prefer? 🐟`
+                );
+              } else if (!includesCourierFee && expectedFee > 0 && amount <= baseFishOnly + 5 && custDist > 4.0 && custDist <= 7.0 && orderWeight < 2.95) {
+                console.log(`[Link Guard] Blocked <3kg free-delivery payment link for ${chatId} - zone 2 requires 3kg MOQ for free delivery.`);
+                const sGuard = isSlotEvening ? 40 : 0;
+                const fee2kg = 55 + sGuard;
+                const tot2kg = 1160 + fee2kg;
+                const fee1kg = 75 + sGuard;
                 const tot1kg = 580 + fee1kg;
                 rawReply = rawReply.replace(
                   payMatch[0],
@@ -6220,7 +6598,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                   `⚠️ *Friday Closure Notice:*\nOur Recirculatory Aquaculture System at Malabagh and express deliveries are strictly closed on Fridays for weekly filtration bio-security maintenance. We cannot harvest or deliver on Friday.\n\nWe would be delighted to schedule fresh delivery for *Saturday* (Morning 8:00 AM – 11:00 AM, Afternoon 12:00 PM – 3:00 PM, or Evening 4:00 PM – 7:00 PM)${isThursdayToday ? " or *today (Thursday)* within 2 hours" : ""}.\n\nPlease let us know if Saturday works, and we will immediately provide your payment link! 🐟`
                 );
               } else {
-                if (expectedPricing && (amount < expectedPricing.amount - 5 || (!isSlotEvening && Math.abs(amount - (expectedPricing.amount + 40)) <= 2))) {
+                if (expectedPricing && Math.abs(amount - expectedPricing.amount) > 2) {
                   console.warn(`🛡️ [Fee Guard] Corrected ${desc} from ₹${amount} to ₹${expectedPricing.amount} for ${custDist} km (Evening: ${isSlotEvening}).`);
                   amount = expectedPricing.amount;
                   desc = expectedPricing.tagDesc;
@@ -6538,8 +6916,11 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
             rawReply = stripInlineOrderSummaries(rawReply).trim();
             rawReply = rawReply.replace(/(?:^|\n)\s*[•\-\*]?\s*Total Payable:\s*₹[\d,]+/gi, "");
             rawReply = rawReply.replace(/\n{3,}/g, "\n\n").trim();
-            const locAsk = `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
-            rawReply = rawReply ? `${rawReply}\n\n${locAsk}` : locAsk;
+            const alreadyAsksLocation = /(?:whatsapp\s+location\s+pin|google\s*maps\s*link|which\s+area(?:\s+in\s+srinagar)?\s+should\s+we\s+deliver)/i.test(rawReply);
+            if (!alreadyAsksLocation) {
+              const locAsk = `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
+              rawReply = rawReply ? `${rawReply}\n\n${locAsk}` : locAsk;
+            }
           }
         }
 
@@ -6681,6 +7062,38 @@ function isChatManuallyPaused(jid, phone = null) {
   return false;
 }
 
+/** Evaluates whether a conversation should be excluded from an automated follow-up nudge. */
+function evaluateInactiveFollowUpSkip(meta = {}, history = []) {
+  const allHistoryText = (history || []).map(h => h?.text || "").join(" ");
+  const genuineUserMsgs = (history || []).filter(h => h && h.role === "user" && !isSyntheticSystemNote(h.text));
+  const userHistoryText = genuineUserMsgs.map(h => h.text || "").join(" ");
+  const lastUserText = String(genuineUserMsgs[genuineUserMsgs.length - 1]?.text || "").trim();
+  const lastModelText = String((history || []).filter(h => h && h.role === "model").pop()?.text || "");
+
+  const isRefusedOutside =
+    (meta.distanceKm !== null && meta.distanceKm !== undefined && meta.distanceKm > 16.0) ||
+    /(?:outside\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|delivery\s*(?:perimeter|zone))|beyond\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|express\s+delivery|delivery\s*(?:perimeter|zone|range|area))|not\s+available\s+for\s+your\s+location|limited\s+to\s+16\s*km|do\s+not\s+deliver\s+outside|cannot\s+deliver\s+(?:outside|to\s+(?:jammu|anantnag|baramulla|sopore|pulwama|shopian|kulgam|kupwara|pampore))|strictly\s+within\s+srinagar)/i.test(allHistoryText);
+  if (isRefusedOutside) return { skip: true, reason: "outside_zone" };
+
+  const lastBotOfferedWalkinCounter = /(?:visit\s+our\s+Live\s+Vending\s+Center|look\s+forward\s+to\s+welcoming\s+you\s+to\s+our\s+Live\s+Vending\s+Center)/i.test(lastModelText);
+  const isDeclined =
+    meta.declined === true ||
+    meta.autoResponder === true ||
+    /\b(?:no\s*need|no\s*thanks?|not\s*now|cancel\s*(?:it|order)?|nahi\s*chahiye|na\s*bhejo|mat\s*bhejo|expensive|mehenga|khareed\s*liya|already\s*(?:bought|ordered|taken)|don'?t\s*send|rehne\s*do|nahi\s*lena)\b/i.test(userHistoryText) ||
+    genuineUserMsgs.some(m => /^(?:no|nope|nah|nahi)[!.,\s]*$/i.test(String(m.text || "").trim())) ||
+    (/^(?:ok|okay|sure|haan|hanji|thanks?|thank\s*you)[!.,\s🙏👍]*$/i.test(lastUserText) && lastBotOfferedWalkinCounter) ||
+    /look\s+forward\s+to\s+welcoming\s+you\s+to\s+our\s+Live\s+Vending\s+Center/i.test(lastModelText);
+  if (isDeclined) return { skip: true, reason: "declined_or_walkin" };
+
+  const isNonDeliveryInfoOnly =
+    genuineUserMsgs.length <= 1 &&
+    !/\b(?:\d+\s*kg|kilo|order|deliver|delivery|price|rate|km|location|send)\b/i.test(lastUserText) &&
+    /(?:where\s+is\s+(?:the\s+|your\s+)?(?:farm|shop|store|counter|vending)|https?:\/\/(?:www\.)?(?:facebook|fb|instagram|youtu))/i.test(lastUserText);
+  if (isNonDeliveryInfoOnly) return { skip: true, reason: "info_only" };
+
+  return { skip: false, reason: null };
+}
+
 // Automatic 60-90 Minute Gentle Follow-Up for Inactive Leads (STRICTLY ONE MESSAGE EVER)
 let isCheckingFollowUps = false;
 async function checkInactiveLeadsFollowUp(sock) {
@@ -6749,30 +7162,10 @@ async function checkInactiveLeadsFollowUp(sock) {
           continue;
         }
 
-        // Skip if customer conversation was an explicit outside-zone refusal (>16km) or declined
+        // Skip if customer conversation was an explicit outside-zone refusal (>16km), declined, or non-delivery query
         const history = chatHistories.get(chatId) || [];
-        const allHistoryText = history.map(h => h.text || "").join(" ");
-        const userHistoryText = history
-          .filter(h => h && h.role === "user" && !isSyntheticSystemNote(h.text))
-          .map(h => h.text || "")
-          .join(" ");
-
-        const isRefusedOutside =
-          (meta.distanceKm !== null && meta.distanceKm !== undefined && meta.distanceKm > 16.0) ||
-          /(?:outside\s+(?:our\s+)?(?:5|6|8|16)\s*km|outside\s+delivery\s+perimeter|outside\s+delivery\s+zone|not\s+available\s+for\s+your\s+location|limited\s+to\s+16\s*km)/i.test(allHistoryText);
-
-        if (isRefusedOutside) {
-          meta.followUpSent = true;
-          saveChatMetadata();
-          continue;
-        }
-
-        const isDeclined =
-          meta.declined === true ||
-          meta.autoResponder === true ||
-          /\b(?:no\s*need|no\s*thanks?|not\s*now|cancel\s*(?:it|order)?|nahi\s*chahiye|na\s*bhejo|mat\s*bhejo|expensive|mehenga|khareed\s*liya|already\s*(?:bought|ordered|taken)|don'?t\s*send|rehne\s*do|nahi\s*lena)\b/i.test(userHistoryText);
-
-        if (isDeclined) {
+        const followUpSkip = evaluateInactiveFollowUpSkip(meta, history);
+        if (followUpSkip.skip) {
           meta.followUpSent = true;
           saveChatMetadata();
           continue;
@@ -6818,6 +7211,14 @@ async function checkInactiveLeadsFollowUp(sock) {
           history.push({ role: "model", text: followUpText });
           chatHistories.set(chatId, history);
           saveChatHistories();
+          appendDailyChatLog({
+            jid: chatId,
+            phone: cleanPhone || resolvedPhone,
+            name: meta.pushName || "Customer",
+            role: "ai_bot",
+            text: followUpText,
+            meta: { automatedFollowUp: true }
+          });
 
           const istDateStr = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
           const istTimeStr = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
@@ -6944,11 +7345,11 @@ function isCustomerRequestingQr(userText, chatHist = []) {
   if (directRegex.test(clean)) return true;
 
   // 2. Affirmative reply ("Yes", "Sure", "Bhejo", "Ok", etc.) after bot offered unpaid scanner or order summary
-  const affirmativeRegex = /^(?:yes|yep|yeah|sure|ok|okay|please|haan|han|hanji|bhejo|send|send\s*it|karo|bhej\s*do|bhej|send\s*please|plz|yes\s*please|done)\b/i;
+  const affirmativeRegex = /^(?:yes|yep|yeah|sure|ok|okay|please|plz|haan|han|hanji|done|(?:(?:yes|ok(?:ay)?|haan|han|hanji|plz|please)\s+)?(?:bhejo|bhej\s*do|bhej|send(?:\s+it)?|send\s*please|send\s*karo|karo)|yes\s*please|ok\s*please)[!.,?\s🙏👍👌✅🐟]*$/i;
   if (affirmativeRegex.test(clean) && Array.isArray(chatHist) && chatHist.length > 0) {
     const lastBotMsg = chatHist.filter(m => m.role === "model").pop();
     if (lastBotMsg && lastBotMsg.text) {
-      const isConfirmationReceipt = /\b(?:Payment\s+Received|Order\s+Confirmed|OUT\s+FOR\s+DELIVERY|successfully\s+delivered)\b/i.test(lastBotMsg.text);
+      const isConfirmationReceipt = /\b(?:Payment\s+Received|Order\s+Confirmed|OUT\s+FOR\s+DELIVERY|successfully\s+delivered|received\s+your\s+(?:screenshot|payment\s+receipt)|reviewing\s+it\s+right\s+now)\b/i.test(lastBotMsg.text);
       const offeredPayment = !isConfirmationReceipt && /\b(?:scanner|qr|qr\s*code|payments\.cashfree\.com|urbantrout\.in\/p(?:ay)?|order\s*summary|total\s*payable|payment\s*link)\b/i.test(lastBotMsg.text);
       if (offeredPayment) return true;
     }
@@ -7414,7 +7815,7 @@ async function startBot() {
       }
     } else if (connection === "open") {
       console.log("\n✅ URBAN TROUT SALES AGENT IS LIVE & CONNECTED TO WHATSAPP!");
-      console.log("🤖 10 Strict Directives Active | 16km Perimeter Enforced (Tiered MOQ: 2kg/3kg/5kg) | Cashfree Link Ready.");
+      console.log("🤖 10 Strict Directives Active | 16km Perimeter Enforced (Tiered MOQ: 2kg/3kg/4kg/5kg) | Cashfree Link Ready.");
       console.log("📊 Telegram 8:00 PM Nightly Executive Briefing Active (Auto-reports revenue, orders, inquiries & store walk-ins)");
       console.log("📱 Phone Kill Switch Active: Send #pause / #resume from phone to control AI");
 
@@ -7658,17 +8059,20 @@ async function startBot() {
       }
 
       // 🛡️ HARD AMOUNT & DELIVERY FEE INTEGRITY GUARD:
-      // Total amount CANNOT be below base cost + effective delivery fee!
+      // Ensure non-manual QR/Link amounts strictly match zone base + effective delivery fee (prevents both undercharges & stale overcharges!)
       const minRequiredTotal = minExpectedBase + effectiveDeliveryFee;
-      if (detectedWeightKg && detectedWeightKg >= 1.0 && amt < minRequiredTotal) {
-        console.warn(`🚨 [QR AMOUNT GUARD] Resolved amt ₹${amt} is below base+fee (₹${minRequiredTotal}) for ${detectedWeightKg}kg at ${custDist}km. Auto-correcting to ₹${minRequiredTotal}!`);
+      const isCustomOwnerOrder = Boolean(forceAmount) || targetOrder?.createdBy === "OWNER_WHATSAPP_COMMAND";
+      let amtWasAutoCorrected = false;
+      if (detectedWeightKg && detectedWeightKg >= 1.0 && (amt < minRequiredTotal || (!isCustomOwnerOrder && custDist !== null && Math.abs(amt - minRequiredTotal) > 2))) {
+        console.warn(`🚨 [QR AMOUNT GUARD] Resolved amt ₹${amt} differs from expected ₹${minRequiredTotal} for ${detectedWeightKg}kg at ${custDist}km. Auto-correcting to ₹${minRequiredTotal}!`);
         amt = minRequiredTotal;
+        amtWasAutoCorrected = true;
       }
 
       // 3. Resolve order reference (reuse active unpaid ref ONLY if amount/quantity hasn't changed)
       const prevAmtMatch = targetOrder?.amount ? String(targetOrder.amount).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/) : null;
       const prevOrderAmt = prevAmtMatch ? Math.round(parseFloat(prevAmtMatch[1])) : null;
-      const isSameAmountAsPrev = !weightChangedVsOrder && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
+      const isSameAmountAsPrev = !weightChangedVsOrder && !amtWasAutoCorrected && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
 
       // 4. Resolve items description
       let itemsDesc = forceDesc || (isSameAmountAsPrev ? targetOrder?.items : null);
@@ -7902,12 +8306,7 @@ async function startBot() {
     const rawInputText = (
       explicitText !== null
         ? explicitText
-        : (
-            innerMessage.conversation ||
-            innerMessage.extendedTextMessage?.text ||
-            innerMessage.imageMessage?.caption ||
-            ""
-          )
+        : extractMessageText(innerMessage)
     ).trim();
 
     const text = normalizeCustomerText(rawInputText);
@@ -8055,7 +8454,7 @@ async function startBot() {
                 `• *Build Focus:* ${BOT_RELEASE_NOTES}\n\n` +
                 `• *This Chat AI Status:* ${chatStatus}\n` +
                 `• *Srinagar Weather:* ${statusWeather.weatherIcon} ${statusWeather.weather.label}${statusWeather.weather.tempC != null ? ` (${statusWeather.weather.tempC}°C)` : ""} • Mode: *${statusWeather.weather.mode.toUpperCase()}*\n` +
-                `• *Active Delivery Perimeter:* 0–${statusWeather.maxAllowedKm} km${statusWeather.weather.isBadWeather ? ` _(Paused >${WEATHER_RESTRICT_RADIUS_KM} km during ${statusWeather.weatherNoun})_` : " _(Full 4-Tier MOQ: 2kg/3kg/5kg)_"}\n` +
+                `• *Active Delivery Perimeter:* 0–${statusWeather.maxAllowedKm} km${statusWeather.weather.isBadWeather ? ` _(Paused >${WEATHER_RESTRICT_RADIUS_KM} km during ${statusWeather.weatherNoun})_` : " _(Full 4-Tier MOQ: 2kg/3kg/4kg/5kg)_"}\n` +
                 `• *Friday Operations:* ${isFridayOperationsOpen() ? "🟢 OPEN (Owner Override Active)" : "Standard (Closed Fridays)"}\n` +
                 `• *Active Conversations:* ${chatHistories.size}\n` +
                 `• *Google Contacts DB:* ${contactCount} Leads Synced\n` +
@@ -8270,13 +8669,25 @@ async function startBot() {
           const coords = await getCoordinatesFromText(locQuery);
           if (coords && coords.lat != null && coords.lng != null) {
             const liveRoadDist = await fetchLiveRoadDistance(coords.lat, coords.lng);
-            const dist = parseFloat(((liveRoadDist != null && !isNaN(liveRoadDist)) ? liveRoadDist : calculateDistance(FARM_LAT, FARM_LNG, coords.lat, coords.lng)).toFixed(1));
             const labelFromText = locQuery.replace(/https?:\/\/\S+/gi, "").replace(/-?\d{1,2}\.\d+[,\s]+-?\d{1,3}\.\d+/g, "").replace(/[,\s]+/g, " ").trim();
             const textDet = labelFromText ? detectSrinagarLocality(labelFromText) : null;
+            const pinReconcile = await reconcileGpsPinDistance({
+              lat: coords.lat,
+              lng: coords.lng,
+              liveRoadDist,
+              rawLocText: labelFromText,
+              statedLoc: textDet
+            });
+            const dist = pinReconcile.distKm;
             const nearestPlace = resolveNearestLocalityName(coords.lat, coords.lng);
             resolved = {
               status: dist <= 16.0 ? "IN_ZONE" : "OUT_ZONE",
-              name: (textDet && textDet.name) || nearestPlace || labelFromText || "Your Location",
+              name: (pinReconcile.outZoneMatched && pinReconcile.outZoneMatched.name) ||
+                (textDet && textDet.name) ||
+                (pinReconcile.revLoc && pinReconcile.revLoc.status === "IN_ZONE" ? pinReconcile.revLoc.name : null) ||
+                nearestPlace ||
+                labelFromText ||
+                "Your Location",
               dist
             };
           }
@@ -8815,6 +9226,10 @@ async function startBot() {
 
     if (msg.key.fromMe) {
       if (!isSelfChat) {
+        if (isAutomatedBusinessAutoReply(text || rawInputText)) {
+          console.log(`🤖 [Own Auto-Greeting Ignored] Skipping 30m human pause for WhatsApp Business auto-greeting in ${remoteJid}.`);
+          return;
+        }
         console.log(`[Human Entry] Owner messaged ${formatPhoneDisplay(cleanPhone)}. Pausing AI for 30 mins.`);
         const expiry = Date.now() + 30 * 60 * 1000;
         humanOverrides.set(remoteJid, expiry);
@@ -8993,17 +9408,47 @@ async function startBot() {
     }
 
     // Detect locality up-front so it is initialized before BOTH GPS pin handling and text handling (prevents TDZ crashes)
+    // Priority: (1) Named area on message/pin without PIN hijack -> (2) customer's explicitly typed area in recent chat -> (3) nearest neighborhood from GPS coords -> (4) PIN code fallback -> (5) saved meta locality
+    const pinChatHist = chatHistories.get(remoteJid) || [];
     const rawLocText = [text, locMsg?.name, locMsg?.address].filter(Boolean).join(" ").trim();
-    const locDetected = rawLocText ? detectSrinagarLocality(rawLocText) : null;
+    const locNamedDirect = rawLocText ? detectSrinagarLocality(rawLocText, { skipPincode: true }) : null;
+    let locFromChatHist = null;
+    if (!locNamedDirect && Array.isArray(pinChatHist)) {
+      for (let i = pinChatHist.length - 1; i >= Math.max(0, pinChatHist.length - 8); i--) {
+        if (!pinChatHist[i] || pinChatHist[i].role !== "user" || isSyntheticSystemNote(pinChatHist[i].text)) continue;
+        const mLoc = detectSrinagarLocality(pinChatHist[i].text || "", { skipPincode: true });
+        if (mLoc && mLoc.status === "IN_ZONE") {
+          locFromChatHist = mLoc;
+          break;
+        }
+      }
+    }
+    const locDetected = rawLocText ? (locNamedDirect || detectSrinagarLocality(rawLocText)) : null;
     const savedMetaLoc = chatMetadata[remoteJid]?.localityName || (raw10 ? chatMetadata[raw10]?.localityName : null) || null;
-    const detectedLocalityName =
-      (locDetected && locDetected.status === "IN_ZONE" ? locDetected.name : null) ||
-      (isGpsCheck && detectedLat !== null && detectedLng !== null ? resolveNearestLocalityName(detectedLat, detectedLng) : null) ||
-      (savedMetaLoc && !/^(?:srinagar|kashmir)$/i.test(savedMetaLoc) ? savedMetaLoc : null);
+    const statedInZoneLoc = (locNamedDirect && locNamedDirect.status === "IN_ZONE" ? locDetected : null) || locFromChatHist || null;
+    let detectedLocalityName = null;
 
     if (isGpsCheck && detectedLat !== null && detectedLng !== null) {
       const liveRoadDist = await fetchLiveRoadDistance(detectedLat, detectedLng);
-      const dist = (liveRoadDist != null && !isNaN(liveRoadDist)) ? liveRoadDist : calculateDistance(FARM_LAT, FARM_LNG, detectedLat, detectedLng);
+      const pinReconcile = await reconcileGpsPinDistance({
+        lat: detectedLat,
+        lng: detectedLng,
+        liveRoadDist,
+        rawLocText,
+        statedLoc: statedInZoneLoc
+      });
+      const dist = pinReconcile.distKm;
+      detectedLocalityName =
+        (pinReconcile.outZoneMatched ? pinReconcile.outZoneMatched.name : null) ||
+        (locNamedDirect && locNamedDirect.status === "IN_ZONE" ? locNamedDirect.name : null) ||
+        (locFromChatHist ? locFromChatHist.name : null) ||
+        (pinReconcile.revLoc && pinReconcile.revLoc.status === "IN_ZONE" ? pinReconcile.revLoc.name : null) ||
+        resolveNearestLocalityName(detectedLat, detectedLng) ||
+        (locDetected && locDetected.status === "IN_ZONE" ? locDetected.name : null) ||
+        (savedMetaLoc && !/^(?:srinagar|kashmir)$/i.test(savedMetaLoc) ? savedMetaLoc : null);
+      if (pinReconcile.adjustedFromOsrm) {
+        console.log(`│ 🧭 [GPS PIN RECONCILED] OSRM ${pinReconcile.osrmDistKm} km -> Calibrated ${dist.toFixed(1)} km (aerial ${pinReconcile.aerialKm} km${pinReconcile.revLoc ? `, pin area: ${pinReconcile.revLoc.name}` : ""})`);
+      }
       const distRounded = dist.toFixed(1);
       const istDate = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
       const istTime = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
@@ -9176,7 +9621,10 @@ async function startBot() {
             } catch (_) {}
           }
         } else if (distNum > 16.0) {
-          locReply = `📍 *Location Check: Outside Delivery Perimeter* ⚠️\n\nYour location is *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh. Since we pack our live-harvest trout fresh in food-grade biodegradable polythene with *0% ice*, express delivery is limited to 16 km across Srinagar & nearby Ganderbal.\n\nHowever, you are warmly welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday) where you can pick live trout and get it cleaned on the spot! 🐟\n📍 Maps: https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9`;
+          const liveLocRetryNote = isLiveLoc
+            ? `\n\n_(Note: You shared a WhatsApp Live Location, which can occasionally jump from your true spot. If you are inside our 16 km Srinagar perimeter, please drop a static pin via 📎 Attach ➔ Location ➔ *Send your current location* and I'll re-verify right away!)_`
+            : "";
+          locReply = `📍 *Location Check: Outside Delivery Perimeter* ⚠️\n\nYour location is *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh. Since we pack our live-harvest trout fresh in food-grade biodegradable polythene with *0% ice*, express delivery is limited to 16 km across Srinagar & nearby Ganderbal.\n\nHowever, you are warmly welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday) where you can pick live trout and get it cleaned on the spot! 🐟\n📍 Maps: https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9${liveLocRetryNote}`;
           historyNote = `[Customer shared location - Verified distance: ${distRounded} km from Recirculatory Aquaculture System at Malabagh. OUTSIDE 16km perimeter. Express delivery not possible. Direct them to visit Live Vending Center in Malabagh.]`;
           console.log(`│ ⚠️ OUTSIDE 16km (${distRounded} km) — Directed to visit Live Vending Center in Malabagh`);
         } else if (gpsWeatherPolicy.blockedByWeather && !hasExplicitTomorrowSchedule) {
@@ -9332,11 +9780,11 @@ async function startBot() {
               historyNote = `[Customer shared location - Verified distance: ${distRounded} km from Recirculatory Aquaculture System at Malabagh. Free delivery on 3 kg+ (₹1740); 2 kg has ₹${55 + surgeGps} fee (₹${1215 + surgeGps}); 1 kg has ₹${75 + surgeGps} fee (₹${655 + surgeGps}).]`;
             } else if (distNum <= 11.5) {
               locReply = useAdvanceSlotGps
-                ? `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 3 kg (₹1,740 total)! We can also send 2 kg for just a ₹${89 + surgeGps} delivery fee (₹${1249 + surgeGps} total).\n${gpsPolicyLine}\n${gpsClosedLeadLine} We can schedule ${gpsScheduleDayLabel} morning!\n\nWould you like 3 kg free delivery or 2 kg scheduled for ${gpsScheduleDayLabel}? 🐟`
+                ? `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 4 kg (₹2,320 total)! We can also send 3 kg for just a ₹${69 + surgeGps} delivery fee (₹${1809 + surgeGps} total) or 2 kg for ₹${89 + surgeGps} (₹${1249 + surgeGps} total).\n${gpsPolicyLine}\n${gpsClosedLeadLine} We can schedule ${gpsScheduleDayLabel} morning!\n\nWould you like 4 kg free delivery, 3 kg, or 2 kg scheduled for ${gpsScheduleDayLabel}? 🐟`
                 : isEarlyGps
-                ? `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 3 kg (₹1,740 total)! We can also send 2 kg for just a ₹${89 + surgeGps} delivery fee (₹${1249 + surgeGps} total).\n${gpsPolicyLine}\nGood morning! Harvest begins at 8:00 AM sharp today (Morning slot: 8:00 AM – 11:00 AM).\n\nWould you like 3 kg free delivery or 2 kg for today's morning harvest? 🐟`
-                : `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 3 kg (₹1,740 total)! We can also send 2 kg for just a ₹${89 + surgeGps} delivery fee (₹${1249 + surgeGps} total)${effectiveGpsEveningSurge ? " (includes ₹40 evening rush surcharge)" : ""}.\n${gpsPolicyLine}\n\nWould you like 3 kg free delivery or 2 kg? 🐟`;
-              historyNote = `[Customer shared location - Verified distance: ${distRounded} km from Recirculatory Aquaculture System at Malabagh. Free delivery on 3 kg+ (₹1740); 2 kg has ₹${89 + surgeGps} fee (₹${1249 + surgeGps}); 1 kg has ₹${130 + surgeGps} fee (₹${710 + surgeGps}).]`;
+                ? `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 4 kg (₹2,320 total)! We can also send 3 kg for just a ₹${69 + surgeGps} delivery fee (₹${1809 + surgeGps} total) or 2 kg for ₹${89 + surgeGps} (₹${1249 + surgeGps} total).\n${gpsPolicyLine}\nGood morning! Harvest begins at 8:00 AM sharp today (Morning slot: 8:00 AM – 11:00 AM).\n\nWould you like 4 kg free delivery, 3 kg, or 2 kg for today's morning harvest? 🐟`
+                : `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on 4 kg (₹2,320 total)! We can also send 3 kg for just a ₹${69 + surgeGps} delivery fee (₹${1809 + surgeGps} total) or 2 kg for ₹${89 + surgeGps} (₹${1249 + surgeGps} total)${effectiveGpsEveningSurge ? " (includes ₹40 evening rush surcharge)" : ""}.\n${gpsPolicyLine}\n\nWould you like 4 kg free delivery, 3 kg, or 2 kg? 🐟`;
+              historyNote = `[Customer shared location - Verified distance: ${distRounded} km from Recirculatory Aquaculture System at Malabagh. Free delivery on 4 kg+ (₹2320); 3 kg has ₹${69 + surgeGps} fee (₹${1809 + surgeGps}); 2 kg has ₹${89 + surgeGps} fee (₹${1249 + surgeGps}); 1 kg has ₹${130 + surgeGps} fee (₹${710 + surgeGps}).]`;
             } else {
               locReply = useAdvanceSlotGps
                 ? `📍 *Location Received & Verified!* ✅\n\nYour shared location is approximately *${distRounded} km* from our Recirculatory Aquaculture System at Malabagh.\n\n• Cleaned & Gutted: *₹580/kg* (Pan-ready steaks — zero mess)\n\n🛵 *Express Delivery:* 100% FREE on our 5 kg family pack (₹2,900 total)! We can also send 2 kg for ₹${139 + surgeGps} delivery fee (₹${1299 + surgeGps} total), 3 kg for ₹${129 + surgeGps} (₹${1869 + surgeGps} total), or 4 kg for ₹${109 + surgeGps} (₹${2429 + surgeGps} total).\n${gpsPolicyLine}\n${gpsClosedLeadLine} We can schedule ${gpsScheduleDayLabel} morning!\n\nWould you like 5 kg free delivery or 2 kg scheduled for ${gpsScheduleDayLabel}? 🐟`
@@ -9396,6 +9844,7 @@ async function startBot() {
 
     // Check if customer sent an audio / voice note (supports Gemini audio transcription with key rotation + graceful fallback)
     let effectiveUserText = text;
+    const quotedText = extractQuotedMessageText(innerMessage);
     let transcribedVoice = "";
     const isVoiceNoteInput = Boolean(innerMessage.audioMessage) || effectiveUserText === "[Voice Note]";
     if (isVoiceNoteInput && !isOwner) {
@@ -9500,7 +9949,7 @@ async function startBot() {
       /\b(?:paid|payment|paytm|gpay|phonepe|upi|mpay|utr|ref|transaction|receipt|screenshot|transfer(?:red)?|done|hdfc)\b/i.test(effectiveUserText) &&
       !/\b(?:link|qr|scanner|how\s+to\s+pay|send\s+qr|send\s+link)\b/i.test(effectiveUserText);
 
-    if ((isImageAttachment || isDocReceiptAttachment) && !isOwner && (!effectiveUserText || isPaymentProofCaption)) {
+    if ((isImageAttachment || isDocReceiptAttachment) && !isOwner && (!effectiveUserText || (isPaymentProofCaption && !isDeliveryPolicyChangeQuestion(effectiveUserText, quotedText)))) {
       console.log(`📸 [Media / Payment Receipt Received] Customer sent ${isDocReceiptAttachment ? "document/PDF" : "image/screenshot"} (${remoteJid}). Sending friendly confirmation.`);
       const imageReply = `Thank you! We have received your ${isDocReceiptAttachment ? "payment receipt document" : "screenshot / image"}. 📸\n\nOur team at the Recirculatory Aquaculture System at Malabagh is reviewing it right now. If this is a payment confirmation for J&K Bank mPay or HDFC Soundbox QR, our team will verify the transaction and schedule your fresh live harvest right away! 🐟`;
       try {
@@ -9667,6 +10116,7 @@ async function startBot() {
     try {
       const aiReply = await generateGeminiReply(remoteJid, effectiveUserText, cleanPhone, customerName, {
         isVoiceNote: Boolean(transcribedVoice),
+        quotedText,
         onDispatchHdfcQr: (qrPayload) => {
           pendingHdfcQrTagPayload = qrPayload;
         },
@@ -9894,20 +10344,14 @@ async function startBot() {
         const inner = getInnerMessage(msg);
         if (!inner) continue;
 
-        let rawText = (
-          inner.conversation ||
-          inner.extendedTextMessage?.text ||
-          inner.imageMessage?.caption ||
-          ""
-        ).trim();
+        let rawText = extractMessageText(inner);
 
         const cleanPhone = resolveCustomerPhone(remoteJid);
         const isOwner = msg.key.fromMe || cleanPhone.endsWith("7006604148") || String(remoteJid).includes("174637916885151");
 
         // 🛡️ AUTO-RESPONDER GUARD: Detect and silently drop WhatsApp Business automated out-of-office / away replies
         if (!isOwner && rawText) {
-          const isAutoResponder = /\b(?:we(?:'re| are)\s+(?:currently\s+)?unavailable\s+right\s+now|will\s+respond\s+as\s+soon\s+as\s+possible|auto(?:mated)?\s+reply|out\s+of\s+office|thanks\s+for\s+contacting\s+us[.,\s]+we('ll| will)\s+get\s+back|we\s+are\s+away\s+right\s+now|thank\s+you\s+for\s+reaching\s+out[.,\s]+we'll\s+get\s+back|this\s+is\s+an\s+automated\s+(?:message|response)|automated\s+greeting)\b/i.test(rawText);
-          if (isAutoResponder) {
+          if (isAutomatedBusinessAutoReply(rawText)) {
             console.log(`🛡️ [Auto-Responder Ignored] Automated WhatsApp out-of-office response from ${remoteJid}: "${rawText.slice(0, 45)}...". Silently skipped.`);
             if (!chatMetadata[remoteJid]) chatMetadata[remoteJid] = {};
             chatMetadata[remoteJid].autoResponder = true;
@@ -9959,6 +10403,11 @@ async function startBot() {
 
         // 1. If message is from owner (either manual message or # command)
         if (isOwner) {
+          // Ignore WhatsApp Business App automated greetings / Click-to-WhatsApp Ad welcome messages sent as fromMe
+          if (msg.key.fromMe && isAutomatedBusinessAutoReply(rawText)) {
+            console.log(`🤖 [Own Auto-Greeting Ignored] WhatsApp Business automated message in ${remoteJid}: "${rawText.slice(0, 60)}..." — AI remains active.`);
+            continue;
+          }
           markMessageSeen(msg);
           // If owner sends a message in a customer chat, immediately cancel any pending customer debounce buffer!
           if (chatDebounceBuffers.has(remoteJid)) {
@@ -10141,6 +10590,7 @@ if (require.main === module) {
     classifyWeatherMetrics,
     buildLocationRateQuote,
     resolveNearestLocalityName,
+    resolveAuthoritativeGpsContext,
     resolveConfirmedCustomerLocationDetails,
     isCustomerDeliveryLocationConfirmed,
     extractTotalPayableAmount,
@@ -10150,8 +10600,10 @@ if (require.main === module) {
     recordNewCustomerOrder,
     __setLiveWeatherCacheForTest,
     getDeliveryFeeForDistance,
+    calculateAerialDistanceKm,
     calculateDistance,
     fetchLiveRoadDistance,
+    reconcileGpsPinDistance,
     createCashfreePaymentLink,
     checkPendingCashfreePayments,
     generatePaymentWithWaterfall,
@@ -10165,6 +10617,11 @@ if (require.main === module) {
     isExplicitCodInsistence,
     isCustomerRequestingQr,
     isExplicitQrScannerAsk,
+    extractMessageText,
+    isAutomatedBusinessAutoReply,
+    extractQuotedMessageText,
+    isDeliveryPolicyChangeQuestion,
+    evaluateInactiveFollowUpSkip,
     parseQuickOrderParams,
     parsePaymentMessageSnapshot,
     resolveManualPaidOrderDetails,

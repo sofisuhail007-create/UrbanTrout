@@ -426,8 +426,8 @@ export default function DeliveryZoneChecker() {
                 <span className="text-[10px] font-mono font-bold text-indigo-400 uppercase">Zone 3 (7–11.5 km)</span>
                 <span className="text-xs">🟣</span>
               </div>
-              <div className="font-extrabold text-white text-xs mt-1">Express from 3 kg</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">₹89 on 2kg / ₹99 on 1kg</div>
+              <div className="font-extrabold text-white text-xs mt-1">Express from 4 kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">₹69 on 3kg · ₹89 on 2kg · ₹130 on 1kg</div>
             </button>
 
             {/* Zone 4 Pill */}
@@ -478,7 +478,7 @@ export default function DeliveryZoneChecker() {
                   : activeZoneTab === "zone2"
                   ? "Zone 2 Localities (4–7 km — Express Delivery from 3 kg+)"
                   : activeZoneTab === "zone3"
-                  ? "Zone 3 Localities (7–11.5 km — Express Delivery from 3 kg+)"
+                  ? "Zone 3 Localities (7–11.5 km — Express Delivery from 4 kg+)"
                   : activeZoneTab === "zone4"
                   ? "Zone 4 South & Cross-City Corridor (11.5–16 km — Express Delivery on 5 kg+)"
                   : "Beyond 16 km Localities (Counter Pickup at Malabagh Farm Hub)"}

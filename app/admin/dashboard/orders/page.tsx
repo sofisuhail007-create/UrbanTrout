@@ -702,7 +702,7 @@ export default function OrdersPage() {
     setQrLoading(true);
     setQrError(null);
     try {
-      const res = await fetch("/api/cashfree/pos-qr", {
+      const res = await adminFetch("/api/cashfree/pos-qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -734,7 +734,7 @@ export default function OrdersPage() {
 
   const handleCloseQrModal = () => {
     if (posQrData?.qr_id && !posQrPaid) {
-      fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(posQrData.qr_id)}`, { method: "DELETE" }).catch(() => {});
+      adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(posQrData.qr_id)}`, { method: "DELETE" }).catch(() => {});
     }
     setQrModalOrder(null);
     setPosQrData(null);
@@ -752,7 +752,7 @@ export default function OrdersPage() {
     let isSubscribed = true;
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(posQrData.qr_id)}`);
+        const res = await adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(posQrData.qr_id)}`);
         if (!res.ok) return;
         const data = await res.json();
         if (data.success && data.paid && isSubscribed) {
@@ -891,7 +891,7 @@ export default function OrdersPage() {
       payLink = directUpiUri;
       bankNote = `J&K Bank UPI ID: ${upiId}`;
     } else if (qrMode === "cashfree") {
-      payLink = posQrData?.short_url || `https://urbantrout.in/qr?am=${parsedQrAmount}&ord=${qrModalOrder.order_number}`;
+      payLink = posQrData?.short_url || `https://urbantrout.in/qr?am=${parsedQrAmount}&ord=${qrModalOrder.order_number}&locked=1`;
       bankNote = `Cashfree Auto-Verify Link`;
     }
 

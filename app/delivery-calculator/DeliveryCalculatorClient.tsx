@@ -117,7 +117,8 @@ function computeDeliveryFee(tier: string, weightKg: number): number {
     return 75;
   }
   if (tier === "zone3") {
-    if (weightKg >= 3) return 0;
+    if (weightKg >= 4) return 0;
+    if (weightKg >= 3) return 69;
     if (weightKg >= 2) return 89;
     return 130;
   }
@@ -473,10 +474,10 @@ function CalculatorInner() {
         text: `Add +${3 - weightKg} kg to unlock Express Farm Delivery (Save ₹${deliveryFee})!`,
       };
     }
-    if (tier === "zone3" && weightKg < 3) {
+    if (tier === "zone3" && weightKg < 4) {
       return {
         isFree: false,
-        text: `Add +${3 - weightKg} kg to unlock Express Farm Delivery (Save ₹${deliveryFee})!`,
+        text: `Add +${4 - weightKg} kg to unlock Express Farm Delivery (Save ₹${deliveryFee})!`,
       };
     }
     if (tier === "zone4" && weightKg < 5) {
@@ -1070,8 +1071,8 @@ function CalculatorInner() {
                 Lal Chowk, Dalgate, Boulevard, Karan Nagar, Khayyam, Qamarwari, Nishat.
               </p>
               <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
-                • <strong className="text-indigo-300">Express Delivery Included</strong> on 3+ kg<br />
-                • ₹89 on 2 kg | ₹130 on 1 kg
+                • <strong className="text-indigo-300">Express Delivery Included</strong> on 4+ kg<br />
+                • ₹69 on 3 kg | ₹89 on 2 kg | ₹130 on 1 kg
               </div>
             </div>
 

@@ -495,6 +495,7 @@ export default function DeliveryProfitCalculatorPage() {
                 { label: "Included (₹0)", v: "0" },
                 { label: "+₹45 (1kg Z1)", v: "45" },
                 { label: "+₹55 (2kg Z2)", v: "55" },
+                { label: "+₹69 (3kg Z3)", v: "69" },
                 { label: "+₹75 (1kg Z2)", v: "75" },
                 { label: "+₹89 (2kg Z3)", v: "89" },
                 { label: "+₹109 (4kg Z4)", v: "109" },

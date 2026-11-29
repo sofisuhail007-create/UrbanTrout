@@ -76,15 +76,15 @@ export const DELIVERY_ZONES: Record<string, ZoneConfig> = {
     title: "Zone 3: Greater Srinagar Zone",
     shortLabel: "7 – 11.5 km",
     rangeKm: "7.0 – 11.5 km",
-    minKgFree: 3,
-    minOrderFreeText: "3 kg",
+    minKgFree: 4,
+    minOrderFreeText: "4 kg",
     specialDeliveryFee: 89,
     deliveryTime: "Within 2 hours",
     color: "#a855f7",
     badgeBg: "rgba(168, 85, 247, 0.15)",
     badgeBorder: "rgba(168, 85, 247, 0.35)",
     badgeText: "#c084fc",
-    description: "Express cold-chain delivery included on min 3 kg (or ₹89 fee for 2 kg, ₹130 for 1 kg).",
+    description: "Express cold-chain delivery included on min 4 kg (or ₹69 fee for 3 kg, ₹89 for 2 kg, ₹130 for 1 kg).",
   },
   zone4: {
     id: "zone4",
@@ -175,17 +175,17 @@ export const SRINAGAR_LOCALITY_CATALOG: LocalityData[] = [
   { name: "Saraf Kadal", aliases: ["saraf kadal", "sarafkadal"], lat: 34.0910, lng: 74.8080, pincode: "190002", distKm: 6.5, tier: "zone2", minKgFree: 3 },
   { name: "Bohri Kadal", aliases: ["bohri kadal", "bohrikadal", "bhori kadal", "bhorikadal"], lat: 34.0920, lng: 74.8110, pincode: "190002", distKm: 6.8, tier: "zone2", minKgFree: 3 },
 
-  // ─── ZONE 3 (7.0 to 11.5 km — Greater Srinagar, Express from 3 kg) ───
-  { name: "Zaina Kadal", aliases: ["zaina kadal", "zainakadal", "zaina kadel", "new zaina kadal"], lat: 34.0900, lng: 74.8060, pincode: "190002", distKm: 7.8, tier: "zone3", minKgFree: 3 },
-  { name: "Maharaj Gunj", aliases: ["maharaj gunj", "maharajgunj", "maharaj ganj", "maharajganj"], lat: 34.0890, lng: 74.8090, pincode: "190002", distKm: 7.8, tier: "zone3", minKgFree: 3 },
-  { name: "Fateh Kadal", aliases: ["fateh kadal", "fatehkadal", "fateh kadel", "fatehkadel", "astaan syed ali akbar"], lat: 34.0868, lng: 74.8045, pincode: "190002", distKm: 8.8, tier: "zone3", minKgFree: 3 },
-  { name: "Habba Kadal", aliases: ["habba kadal", "habbakadal", "habba kadel"], lat: 34.0820, lng: 74.8100, pincode: "190001", distKm: 9.0, tier: "zone3", minKgFree: 3 },
-  { name: "Khayam", aliases: ["khayam", "khayyam", "khyam", "khaiam", "khayam chowk", "khayyam chowk", "khyber hospital"], lat: 34.0810, lng: 74.8180, pincode: "190001", distKm: 7.2, tier: "zone3", minKgFree: 3 },
-  { name: "Dalgate & Boulevard", aliases: ["dalgate", "dal gate", "boulevard", "nehru park", "boulevard road", "gate 1"], lat: 34.0840, lng: 74.8320, pincode: "190001", distKm: 7.0, tier: "zone3", minKgFree: 3 },
-  { name: "Lal Chowk", aliases: ["lal chowk", "lalchowk", "clock tower", "ghanta ghar", "residency road", "regal chowk", "maisuma"], lat: 34.0725, lng: 74.8090, pincode: "190001", distKm: 7.2, tier: "zone3", minKgFree: 3 },
-  { name: "Qamarwari", aliases: ["qamarwari", "qamar wari", "kamarwari", "qamarwari chowk"], lat: 34.0880, lng: 74.7780, pincode: "190010", distKm: 9.5, tier: "zone3", minKgFree: 3 },
-  { name: "Nishat", aliases: ["nishat", "nishat bagh", "brein", "brain"], lat: 34.1230, lng: 74.8780, pincode: "190019", distKm: 8.0, tier: "zone3", minKgFree: 3 },
-  { name: "Harwan", aliases: ["harwan", "harwan garden", "dara"], lat: 34.1650, lng: 74.8980, pincode: "190023", distKm: 9.5, tier: "zone3", minKgFree: 3 },
+  // ─── ZONE 3 (7.0 to 11.5 km — Greater Srinagar, Express from 4 kg) ───
+  { name: "Zaina Kadal", aliases: ["zaina kadal", "zainakadal", "zaina kadel", "new zaina kadal"], lat: 34.0900, lng: 74.8060, pincode: "190002", distKm: 7.8, tier: "zone3", minKgFree: 4 },
+  { name: "Maharaj Gunj", aliases: ["maharaj gunj", "maharajgunj", "maharaj ganj", "maharajganj"], lat: 34.0890, lng: 74.8090, pincode: "190002", distKm: 7.8, tier: "zone3", minKgFree: 4 },
+  { name: "Fateh Kadal", aliases: ["fateh kadal", "fatehkadal", "fateh kadel", "fatehkadel", "astaan syed ali akbar"], lat: 34.0868, lng: 74.8045, pincode: "190002", distKm: 8.8, tier: "zone3", minKgFree: 4 },
+  { name: "Habba Kadal", aliases: ["habba kadal", "habbakadal", "habba kadel"], lat: 34.0820, lng: 74.8100, pincode: "190001", distKm: 9.0, tier: "zone3", minKgFree: 4 },
+  { name: "Khayam", aliases: ["khayam", "khayyam", "khyam", "khaiam", "khayam chowk", "khayyam chowk", "khyber hospital"], lat: 34.0810, lng: 74.8180, pincode: "190001", distKm: 7.2, tier: "zone3", minKgFree: 4 },
+  { name: "Dalgate & Boulevard", aliases: ["dalgate", "dal gate", "boulevard", "nehru park", "boulevard road", "gate 1"], lat: 34.0840, lng: 74.8320, pincode: "190001", distKm: 7.0, tier: "zone3", minKgFree: 4 },
+  { name: "Lal Chowk", aliases: ["lal chowk", "lalchowk", "clock tower", "ghanta ghar", "residency road", "regal chowk", "maisuma"], lat: 34.0725, lng: 74.8090, pincode: "190001", distKm: 7.2, tier: "zone3", minKgFree: 4 },
+  { name: "Qamarwari", aliases: ["qamarwari", "qamar wari", "kamarwari", "qamarwari chowk"], lat: 34.0880, lng: 74.7780, pincode: "190010", distKm: 9.5, tier: "zone3", minKgFree: 4 },
+  { name: "Nishat", aliases: ["nishat", "nishat bagh", "brein", "brain"], lat: 34.1230, lng: 74.8780, pincode: "190019", distKm: 8.0, tier: "zone3", minKgFree: 4 },
+  { name: "Harwan", aliases: ["harwan", "harwan garden", "dara"], lat: 34.1650, lng: 74.8980, pincode: "190023", distKm: 9.5, tier: "zone3", minKgFree: 4 },
 
   // ─── ZONE 4 (11.5 to 16.0 km — South Corridor, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam — Express on 5 kg) ───
   { name: "Batamaloo", aliases: ["batamaloo", "batamalo", "batmaloo"], lat: 34.0740, lng: 74.7920, pincode: "190009", distKm: 11.8, tier: "zone4", minKgFree: 5 },
@@ -281,7 +281,7 @@ export interface DeliveryCheckResult {
  * Returns true if the current time in IST is between 4:00 PM and 7:59 PM (16:00 – 19:59).
  * During this peak rush hour window, dispatch demand surges across Srinagar,
  * so a +₹40 evening rush surcharge is applied to sub-minimum express deliveries (matching AI agent).
- * Delivery thresholds (e.g. 5 kg in Zone 4, 3 kg in Zone 2/3, 2 kg in Zone 1) have delivery included!
+ * Delivery thresholds (e.g. 5 kg in Zone 4, 4 kg in Zone 3, 3 kg in Zone 2, 2 kg in Zone 1) have delivery included!
  */
 export function isEveningRushHour(date?: Date): boolean {
   const now = date ?? new Date();
@@ -372,15 +372,19 @@ export function evaluateDeliveryZone(params: {
       savingsAmount = fee;
     }
   } else if (tierId === "zone3") {
-    if (weightKg >= 3) {
+    if (weightKg >= 4) {
       fee = 0;
+    } else if (weightKg >= 3) {
+      fee = 69;
+      upgradeAdvice = `Add +1 kg to unlock Express Farm Delivery and save ₹69!`;
+      savingsAmount = fee;
     } else if (weightKg >= 2) {
       fee = 89;
-      upgradeAdvice = `Add +1 kg to unlock Express Farm Delivery and save ₹89!`;
+      upgradeAdvice = `Add +2 kg to unlock Express Farm Delivery and save ₹89!`;
       savingsAmount = fee;
     } else {
       fee = 130;
-      upgradeAdvice = `Upgrade to 2 kg for lower ₹89 delivery fee, or 3 kg for Express Farm Delivery!`;
+      upgradeAdvice = `Upgrade to 2 kg (₹89 fee), 3 kg (₹69 fee), or 4 kg for Express Farm Delivery!`;
       savingsAmount = fee;
     }
   } else if (tierId === "zone4") {
@@ -417,8 +421,8 @@ export function evaluateDeliveryZone(params: {
       upgradeAdvice = `Add +${2 - weightKg} kg to unlock Express Farm Delivery and save ₹${fee} (avoids evening rush surge)!`;
     } else if (tierId === "zone2" && weightKg < 3) {
       upgradeAdvice = `Add +${3 - weightKg} kg to unlock Express Farm Delivery and save ₹${fee} (avoids evening rush surge)!`;
-    } else if (tierId === "zone3" && weightKg < 3) {
-      upgradeAdvice = `Add +${3 - weightKg} kg to unlock Express Farm Delivery and save ₹${fee} (avoids evening rush surge)!`;
+    } else if (tierId === "zone3" && weightKg < 4) {
+      upgradeAdvice = `Add +${4 - weightKg} kg to unlock Express Farm Delivery and save ₹${fee} (avoids evening rush surge)!`;
     } else if (tierId === "zone4" && weightKg < 5) {
       upgradeAdvice = `Upgrade to our 5 kg family pack for Express Farm Delivery and save ₹${fee}!`;
     }
@@ -446,11 +450,11 @@ export function evaluateDeliveryZone(params: {
       : `Deliverable within 2 hours to your shared GPS location. Included on 3+ kg, or express delivery fee (₹55 for 2 kg / ₹75 for 1 kg).`;
   } else if (tierId === "zone3") {
     statusHeadline = isRush && fee > 0
-      ? `✓ Greater Srinagar Delivery — Included from 3 kg (~${dist.toFixed(1)} km) · ⚡ Evening Rush Express`
-      : `✓ Greater Srinagar Delivery — Included from 3 kg (~${dist.toFixed(1)} km)`;
+      ? `✓ Greater Srinagar Delivery — Included from 4 kg (~${dist.toFixed(1)} km) · ⚡ Evening Rush Express`
+      : `✓ Greater Srinagar Delivery — Included from 4 kg (~${dist.toFixed(1)} km)`;
     deliveryMessage = isRush && fee > 0
-      ? `Deliverable within 2 hours to your shared GPS location. Included on 3+ kg, or ₹${fee} express delivery fee for ${weightKg} kg (includes ₹40 evening rush surcharge 4–8 PM).`
-      : `Deliverable within 2 hours to your shared GPS location in food-grade biodegradable polythene (0% ice). Included on 3+ kg, or express delivery fee (₹89 for 2 kg / ₹130 for 1 kg).`;
+      ? `Deliverable within 2 hours to your shared GPS location. Included on 4+ kg, or ₹${fee} express delivery fee for ${weightKg} kg (includes ₹40 evening rush surcharge 4–8 PM).`
+      : `Deliverable within 2 hours to your shared GPS location in food-grade biodegradable polythene (0% ice). Included on 4+ kg, or express delivery fee (₹69 for 3 kg / ₹89 for 2 kg / ₹130 for 1 kg).`;
   } else if (tierId === "zone4") {
     statusHeadline = isRush && fee > 0
       ? `✓ South Corridor Delivery — Included on 5 kg (~${dist.toFixed(1)} km) · ⚡ Evening Rush Express`

@@ -135,7 +135,7 @@ export default function CustomerBalancesTab({
 
     setCheckingLinkId(record.id);
     try {
-      const res = await fetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(activeLinkId)}`);
+      const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(activeLinkId)}`);
       const data = await res.json();
       if (!data?.success) {
         alert(`Status check failed: ${data?.error || "Unknown error"}`);

@@ -696,7 +696,7 @@ export default function DealCalculatorTab({
       setCfQrLoading(true);
       setCfQrError(null);
       try {
-        const res = await fetch("/api/cashfree/pos-qr", {
+        const res = await adminFetch("/api/cashfree/pos-qr", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -755,7 +755,7 @@ export default function DealCalculatorTab({
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`);
+        const res = await adminFetch(`/api/cashfree/pos-qr?qr_id=${encodeURIComponent(cfQrId)}`);
         const data = await res.json();
         if (data.success && data.paid) {
           setIsDealPaid(true);
@@ -794,7 +794,7 @@ export default function DealCalculatorTab({
     const interval = setInterval(async () => {
       for (const deal of pendingWithLink) {
         try {
-          const res = await fetch(
+          const res = await adminFetch(
             `/api/cashfree/payment-link?link_id=${encodeURIComponent(deal.paymentLinkId!)}`
           );
           const data = await res.json();
@@ -861,7 +861,7 @@ export default function DealCalculatorTab({
       if (activePaymentLink) {
         payUrl = activePaymentLink;
       } else {
-        const res = await fetch("/api/cashfree/payment-link", {
+        const res = await adminFetch("/api/cashfree/payment-link", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
