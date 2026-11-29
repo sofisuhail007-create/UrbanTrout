@@ -29,7 +29,7 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 const BOT_VERSION = "3.7.6";
 const BOT_LAST_UPDATED = "29-Nov-2026, 10:15 PM IST";
-const BOT_RELEASE_TITLE = "Sales Funnel v2: Abandoned Cart Follow-up, Scarcity Engine, Smart Upsell Bridge";
+const BOT_RELEASE_TITLE = "Sales Funnel v2: Abandoned Cart Follow-up & Smart Upsell Bridge";
 const BOT_RELEASE_NOTES = "1. Fixed ReferenceError crash (detectedLocalityName) on general greetings & area-pending chats (fixes unanswered +91 99061 33986, +91 60065 87483, +91 99066 66455, and owner 'Hello' test). 2. Ignored WhatsApp Business Meta/IG Ad 'Automated greeting' (fromMe) so ads don't trigger 30m Human Entry AI pause. 3. Updated Zone 3 (7-11.5 km) to 4kg MOQ + historical MOQ explanation + OSRM Baghat pin reconciliation + 15s Gemini timeout.";
 
 // ============================================================================
@@ -3238,6 +3238,10 @@ async function checkPendingCashfreePayments(sock) {
 
           if (targetJid && chatMetadata[targetJid]) {
             chatMetadata[targetJid].followUpSent = true;
+            chatMetadata[targetJid].upsellAttempted = false;
+            delete chatMetadata[targetJid].upsellOrigKg;
+            delete chatMetadata[targetJid].upsellMinKg;
+            delete chatMetadata[targetJid].upsellCut;
             saveChatMetadata();
           }
 
@@ -4349,77 +4353,29 @@ function shouldResetStaleHistory({ isGreeting = false, isPureInquiry = false, la
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCARCITY ENGINE (Feature #2)
-// Owner sends "#harvest 25" → sets today's declared harvest kg.
-// getScarcityContext() computes remaining kg from paid orders and returns a
-// prompt injection string for Gemini (empty string when no harvest declared).
-// ─────────────────────────────────────────────────────────────────────────────
-const HARVEST_STATE_PATH = path.join(__dirname, "harvest_state.json");
-
-function loadHarvestState() {
-  try {
-    if (fs.existsSync(HARVEST_STATE_PATH)) {
-      return JSON.parse(fs.readFileSync(HARVEST_STATE_PATH, "utf8")) || {};
-    }
-  } catch (_) {}
-  return {};
-}
-
-function saveHarvestState(state) {
-  try { fs.writeFileSync(HARVEST_STATE_PATH, JSON.stringify(state, null, 2)); } catch (_) {}
-}
-
-function getScarcityContext() {
-  try {
-    const state = loadHarvestState();
-    const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    if (!state.dateIst || state.dateIst !== todayIst || !state.declaredHarvestKg) return "";
-
-    const declared = Number(state.declaredHarvestKg) || 0;
-    if (declared <= 0) return "";
-
-    // Sum weight_kg from all today's paid orders
-    let dispatchedKg = 0;
-    try {
-      const ordersFilePath = path.join(__dirname, "customer_orders.json");
-      if (fs.existsSync(ordersFilePath)) {
-        const allOrders = JSON.parse(fs.readFileSync(ordersFilePath, "utf8")) || {};
-        for (const ord of Object.values(allOrders)) {
-          if (!ord || !ord.paidAt) continue;
-          const ordDate = ord.paidAt ? new Date(ord.paidAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : null;
-          if (ordDate !== todayIst) continue;
-          const weightMatch = String(ord.items || "").match(/(\d+(?:\.\d+)?)\s*kg/i);
-          if (weightMatch) dispatchedKg += parseFloat(weightMatch[1]);
-        }
-      }
-    } catch (_) {}
-
-    const remaining = declared - dispatchedKg;
-    const ratio = remaining / declared;
-
-    if (remaining <= 0) {
-      return "\n\n⚠️ SCARCITY ALERT (OWNER-CONFIRMED HARVEST STATUS): Today's entire harvest is FULLY COMMITTED. Politely inform the customer that today's fresh harvest is fully booked. Offer to place an advance order for tomorrow's harvest at 8:00 AM!";
-    } else if (ratio <= 0.25) {
-      return `\n\n🌊 SCARCITY ALERT (OWNER-CONFIRMED HARVEST STATUS): Only approximately *${Math.round(remaining * 10) / 10} kg* of today's fresh harvest remains! Mention naturally and urgently that stock is running very low today and they should order immediately to secure their slot.`;
-    } else if (ratio <= 0.5) {
-      return `\n\n📦 HARVEST STATUS (OWNER-CONFIRMED): Approximately *${Math.round(remaining * 10) / 10} kg* of today's fresh harvest still available. Mention naturally that stock is going fast and encourage prompt ordering.`;
-    }
-  } catch (_) {}
-  return "";
-}
-// ─── END SCARCITY ENGINE ───────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────────────────
 // ABANDONED CART FOLLOW-UP (Feature #1)
 // Runs every 10 minutes. For each unpaid Cashfree order:
 //   • 40–90 min old → send follow-up 1 (if not already sent)
 //   • 115–180 min old → send follow-up 2 (if not already sent)
 //   • > 210 min → expired link, skip
-// Guards: Friday closed, outside operating hours, humanOverride, VVIP exclusion,
-//         customer replied after link was sent (active conversation)
+// Guards: Friday closed, outside operating hours, global pause, humanOverride,
+//         VVIP exclusion, already paid/closed, customer replied after link was sent
 // ─────────────────────────────────────────────────────────────────────────────
+let isCheckingAbandonedCarts = false;
 
 async function checkAbandonedCarts(sock) {
+  if (isCheckingAbandonedCarts) return;
+  if (!sock || !sock.user) return;
+  if (isAiPausedGlobally) {
+    if (aiPauseExpiry > 0 && Date.now() >= aiPauseExpiry) {
+      isAiPausedGlobally = false;
+      aiPauseExpiry = 0;
+    } else {
+      return;
+    }
+  }
+  isCheckingAbandonedCarts = true;
+
   try {
     const nowIst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
     const istHour = nowIst.getHours();
@@ -4435,74 +4391,90 @@ async function checkAbandonedCarts(sock) {
     let orders = {};
     try { orders = JSON.parse(fs.readFileSync(ordersFilePath, "utf8")) || {}; } catch (_) { return; }
 
-    let dirty = false;
+    const sentFollowUps = [];
+    const nextOpenMorningText = (nowIst.getDay() === 4 && !isFridayOperationsOpen())
+      ? "Saturday at 8 AM"
+      : "tomorrow at 8 AM";
 
     for (const [orderKey, ord] of Object.entries(orders)) {
       try {
-        if (!ord || !ord.payUrl || ord.paidAt) continue;
-        const statusStr = String(ord.status || "").toLowerCase();
-        if (statusStr.includes("paid") || statusStr.includes("cancelled") || statusStr.includes("delivered") || statusStr.includes("closed")) continue;
+        if (!ord || !ord.payUrl) continue;
+        if (isHistoricalOrderPaid(ord) || isOrderDeliveredOrClosed(ord)) continue;
 
         // Only today's orders
         const ordDate = ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : null;
         if (ordDate !== todayIst) continue;
 
         const chatId = ord.chatId || ord.remoteJid || null;
-        const phone  = String(ord.phone || "").replace(/\D/g, "").slice(-10);
-
+        const phone = String(ord.phone || "").replace(/\D/g, "").slice(-10);
         if (!chatId && !phone) continue;
 
-        // VVIP exclusion
-        if (isVvipManualOnly(chatId, phone)) continue;
+        // Double-check TodayOrderPool in case payment arrived under an alternate key
+        const todayPoolOrd = TodayOrderPool.getTodayOrder(phone, chatId);
+        if (todayPoolOrd && (TodayOrderPool.isOrderPaid(todayPoolOrd) || isOrderDeliveredOrClosed(todayPoolOrd))) continue;
 
-        // Human override / pause check
-        if (chatId && isChatManuallyPaused(chatId, phone)) continue;
+        // VVIP & human pause exclusions
+        if (isVvipManualOnly(chatId, phone)) continue;
+        if (isChatManuallyPaused(chatId, phone)) continue;
 
         // Check if customer replied AFTER the order was created (active conversation — skip)
         const orderCreatedMs = ord.createdAt ? new Date(ord.createdAt).getTime() : 0;
-        const lastUserMsgMs = chatId
-          ? (chatMetadata[chatId]?.lastUserMsgTime || chatMetadata[phone]?.lastUserMsgTime || 0)
-          : (chatMetadata[phone]?.lastUserMsgTime || 0);
-        if (lastUserMsgMs > orderCreatedMs + 60000) continue; // customer replied after link → skip
+        if (!orderCreatedMs) continue;
+        const lastUserMsgMs = Math.max(
+          chatMetadata[chatId]?.lastUserMsgTime || 0,
+          phone ? (chatMetadata[phone]?.lastUserMsgTime || 0) : 0
+        );
+        if (lastUserMsgMs > orderCreatedMs + 60000) continue;
 
-        const ageMs  = Date.now() - orderCreatedMs;
-        const ageMin = ageMs / 60000;
-
+        const ageMin = (Date.now() - orderCreatedMs) / 60000;
         if (ageMin > 210) continue; // Link expired
 
         const targetJid = chatId || (phone ? `91${phone}@s.whatsapp.net` : null);
         if (!targetJid) continue;
 
+        let followUpType = null;
+        let followUpMsg = null;
+
         // Follow-up 1: 40–90 min
         if (ageMin >= 40 && ageMin <= 90 && !ord.followUp1SentAt) {
-          const msg1 = `👋 Just a reminder — your fresh live-harvest trout order is still pending!\n\n` +
+          followUpType = "followUp1SentAt";
+          followUpMsg = `👋 Just a reminder — your fresh live-harvest trout order is still pending!\n\n` +
             `Your secure Cashfree payment link is active for the next ~2 hours. After that, the slot opens for other orders and we'd need to generate a fresh link.\n\n` +
             `Tap to pay: ${ord.payUrl}\n\n` +
             `Live harvest from our oxygen-saturated tanks begins the moment we confirm! 🐟`;
-          try {
-            await sock.sendMessage(targetJid, { text: msg1 });
-            orders[orderKey].followUp1SentAt = new Date().toISOString();
-            dirty = true;
-            console.log(`[AbandonedCart] Follow-up 1 sent to ${targetJid} for order ${orderKey}`);
-          } catch (e) {
-            console.error(`[AbandonedCart] Failed to send follow-up 1 to ${targetJid}:`, e.message);
-          }
         }
-
         // Follow-up 2: 115–180 min
         else if (ageMin >= 115 && ageMin <= 180 && !ord.followUp2SentAt) {
+          followUpType = "followUp2SentAt";
           const itemDesc = ord.items ? String(ord.items).replace(/\s+/g, " ").trim() : "your trout order";
-          const msg2 = `⏳ Your trout reservation expires soon!\n\n` +
-            `This is your last reminder — the payment link for *${itemDesc}* expires within the hour. After 8 PM, the next harvest is tomorrow at 8 AM.\n\n` +
+          followUpMsg = `⏳ Your trout reservation expires soon!\n\n` +
+            `This is your last reminder — the payment link for *${itemDesc}* expires within the hour. After 8 PM, the next harvest is ${nextOpenMorningText}.\n\n` +
             `${ord.payUrl}\n\n` +
             `Any questions? Just reply and I'll help right away! 🐟`;
+        }
+
+        if (followUpType && followUpMsg) {
           try {
-            await sock.sendMessage(targetJid, { text: msg2 });
-            orders[orderKey].followUp2SentAt = new Date().toISOString();
-            dirty = true;
-            console.log(`[AbandonedCart] Follow-up 2 sent to ${targetJid} for order ${orderKey}`);
+            await sock.sendMessage(targetJid, { text: followUpMsg });
+            sentFollowUps.push({ orderKey, field: followUpType, ts: new Date().toISOString() });
+
+            const hist = chatHistories.get(targetJid) || [];
+            hist.push({ role: "model", text: followUpMsg });
+            if (hist.length > 16) hist.splice(0, hist.length - 16);
+            chatHistories.set(targetJid, hist);
+            saveChatHistories();
+
+            appendDailyChatLog({
+              jid: targetJid,
+              phone,
+              name: ord.name || "Customer",
+              role: "ai_bot",
+              text: followUpMsg,
+              meta: { automatedAbandonedCart: followUpType }
+            });
+            console.log(`[AbandonedCart] ${followUpType} sent to ${targetJid} for order ${orderKey}`);
           } catch (e) {
-            console.error(`[AbandonedCart] Failed to send follow-up 2 to ${targetJid}:`, e.message);
+            console.error(`[AbandonedCart] Failed to send ${followUpType} to ${targetJid}:`, e.message);
           }
         }
       } catch (innerErr) {
@@ -4510,11 +4482,25 @@ async function checkAbandonedCarts(sock) {
       }
     }
 
-    if (dirty) {
-      try { fs.writeFileSync(ordersFilePath, JSON.stringify(orders, null, 2)); } catch (_) {}
+    // Re-read fresh orders before persisting so concurrent Cashfree payment updates aren't clobbered
+    if (sentFollowUps.length > 0) {
+      try {
+        const freshOrders = JSON.parse(fs.readFileSync(ordersFilePath, "utf8")) || {};
+        for (const item of sentFollowUps) {
+          if (freshOrders[item.orderKey]) {
+            freshOrders[item.orderKey][item.field] = item.ts;
+          }
+        }
+        writeJsonAtomicSync(ordersFilePath, freshOrders);
+        _ordersFileCache = { mtimeMs: 0, data: null };
+      } catch (writeErr) {
+        console.error("[AbandonedCart] Failed to persist follow-up flags:", writeErr.message);
+      }
     }
   } catch (err) {
     console.error("[AbandonedCart] checkAbandonedCarts error:", err.message);
+  } finally {
+    isCheckingAbandonedCarts = false;
   }
 }
 // ─── END ABANDONED CART FOLLOW-UP ────────────────────────────────────────────
@@ -4547,11 +4533,18 @@ async function generateGeminiReply(chatId, userMessage, customerPhone, customerN
       history = [];
       chatHistories.set(chatId, []);
       saveChatHistories();
-      // Reset upsell flag when conversation resets
-      if (chatMetadata[chatId] && chatMetadata[chatId].upsellAttempted) {
-        chatMetadata[chatId].upsellAttempted = false;
-        saveChatMetadata();
+      // Reset upsell state when conversation resets
+      let clearedUpsell = false;
+      for (const mk of [chatId, cleanPhone].filter(Boolean)) {
+        if (chatMetadata[mk] && (chatMetadata[mk].upsellAttempted || chatMetadata[mk].upsellOrigKg != null)) {
+          chatMetadata[mk].upsellAttempted = false;
+          delete chatMetadata[mk].upsellOrigKg;
+          delete chatMetadata[mk].upsellMinKg;
+          delete chatMetadata[mk].upsellCut;
+          clearedUpsell = true;
+        }
       }
+      if (clearedUpsell) saveChatMetadata();
     }
   }
 
@@ -5057,81 +5050,140 @@ INSTRUCTION: If the customer is inquiring about delivery, or asked for fish/pric
     }
   }
 
-  // Inject scarcity context (from #harvest command) into locality prompt
-  if (localityContext && detectedLoc && detectedLoc.status === "IN_ZONE") {
-    const scarcityCtx = getScarcityContext();
-    if (scarcityCtx) localityContext += scarcityCtx;
+  // ─── SMART UPSELL BRIDGE (Feature #3) ────────────────────────────────────────
+  // For non-VIP customers who request a below-MOQ quantity (or reply to the upsell
+  // prompt): pitch one upsell to free delivery. If already pitched, resolve the
+  // Cashfree payment link immediately via fastReorderReply (no second pitch).
+  const upsellMeta = chatMetadata[chatId] || (cleanPhone && chatMetadata[cleanPhone]) || {};
+  const upsellGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: upsellMeta });
+  let upsellDist = null;
+  let upsellLocName = null;
+  if (upsellGpsCtx.preferGpsDistance) {
+    upsellDist = upsellGpsCtx.distanceKm;
+    upsellLocName = (detectedLoc && detectedLoc.status === "IN_ZONE")
+      ? detectedLoc.name
+      : (upsellGpsCtx.localityName || upsellMeta.localityName || "Srinagar");
+  } else if (detectedLoc && detectedLoc.status === "IN_ZONE") {
+    upsellDist = detectedLoc.dist;
+    upsellLocName = detectedLoc.name;
+  } else if (
+    upsellMeta.distanceKm != null &&
+    upsellMeta.distanceKm <= 16.0 &&
+    (upsellMeta.latitude != null || (upsellMeta.localityName && !/^(?:srinagar|kashmir)$/i.test(upsellMeta.localityName.trim())))
+  ) {
+    upsellDist = upsellMeta.distanceKm;
+    upsellLocName = upsellMeta.localityName || "Srinagar";
   }
 
-  // ─── SMART UPSELL BRIDGE (Feature #3) ────────────────────────────────────────
-  // For non-VIP customers who ask for below-MOQ quantity: pitch one upsell to free
-  // delivery. If they already saw the upsell, skip to immediate pay link generation.
+  // Allow bare digit replies like "2" or "4" ONLY when upsellAttempted is active in this session
+  let upsellParsedQty = parsedQuantity;
+  if (!upsellParsedQty && upsellMeta.upsellAttempted && !isExplicitCodInsistence(userMessage)) {
+    const bareMatch = trimmedLower.match(/^(?:ok|okay|yes|book|send|stick\s*with|only|just)?\s*(\d+(?:\.\d+)?)\s*(?:kgs?|kilos?)?\s*(?:please|plz)?[!.,\s]*$/i);
+    if (bareMatch && bareMatch[1]) {
+      const bareNum = parseFloat(bareMatch[1]);
+      const validChoice = bareNum >= 1 && bareNum <= 10 && (
+        bareNum === upsellMeta.upsellOrigKg ||
+        bareNum === upsellMeta.upsellMinKg ||
+        bareNum <= 5
+      );
+      if (validChoice) {
+        upsellParsedQty = {
+          weightKg: bareNum,
+          cut: upsellMeta.upsellCut || "Cleaned & Gutted",
+          localityName: upsellLocName,
+          localityDist: upsellDist,
+          isWholeRequested: false
+        };
+      }
+    }
+  }
+
+  const upsellWeather = upsellDist != null ? evaluateWeatherDeliveryPolicy(upsellDist) : null;
   if (
     !isVipCustomer &&
     !existingOrder &&
     !todayOrderForCustomer &&
     !isFridayToday &&
+    !isThuForFriRequest &&
     !isExplicitCodInsistence(userMessage) &&
-    parsedQuantity &&
-    !parsedQuantity.isWholeRequested &&
-    parsedQuantity.weightKg &&
-    detectedLoc &&
-    detectedLoc.status === "IN_ZONE"
+    !isExplicitQrScannerAsk(userMessage) &&
+    !isDeliveryPolicyChangeQuestion(userMessage, options?.quotedText || "") &&
+    upsellParsedQty &&
+    !upsellParsedQty.isWholeRequested &&
+    upsellParsedQty.weightKg &&
+    upsellDist != null &&
+    upsellDist <= 16.0 &&
+    !(upsellWeather && upsellWeather.blockedByWeather && !isAdvanceScheduleReq)
   ) {
-    const uMeta = chatMetadata[chatId] || {};
-    const uDist = detectedLoc.dist;
-    const uMinKg = getMinKgForDistance(uDist);
-    const uReqKg = parsedQuantity.weightKg;
+    const uMinKg = getMinKgForDistance(upsellDist);
+    const uReqKg = upsellParsedQty.weightKg;
 
-    if (uReqKg < uMinKg) {
-      const fishPrice  = uReqKg * 580;
-      const uFee       = getDeliveryFeeForDistance(uDist, uReqKg, isEveningSurge);
-      const uTotal     = fishPrice + uFee;
-      const moqFishPrice = uMinKg * 580;
-      const uDiff      = uMinKg - uReqKg;
-      const uSavings   = uFee; // fee saved by upgrading
+    if (uReqKg < uMinKg && !upsellMeta.upsellAttempted) {
+      // First time below MOQ -> pitch one-time upsell to unlock FREE delivery
+      const fishPrice = Math.round(uReqKg * 580);
+      const uFee = getDeliveryFeeForDistance(upsellDist, uReqKg, fastSurgeActive);
+      const uTotal = fishPrice + uFee;
+      const moqFishPrice = Math.round(uMinKg * 580);
+      const uDiff = Math.round((uMinKg - uReqKg) * 10) / 10;
+      const uSavings = uFee;
 
-      if (!uMeta.upsellAttempted) {
-        // First time below MOQ → pitch upsell
-        if (!chatMetadata[chatId]) chatMetadata[chatId] = {};
-        chatMetadata[chatId].upsellAttempted = true;
-        saveChatMetadata();
-
-        const upsellMsg = `Sure! *${uReqKg} kg* Cleaned & Gutted is ₹${fishPrice} + ₹${uFee} express delivery = *₹${uTotal} total*.\n\n` +
-          `💡 *Quick saving tip:* Add just *${uDiff} more kg* → *${uMinKg} kg total* = *₹${moqFishPrice}* with *100% FREE express delivery* — saves you ₹${uSavings}!\n\n` +
-          `Shall I book *${uMinKg} kg (better value)* or stick with *${uReqKg} kg*? Just reply *'${uMinKg}'* or *'${uReqKg}'*! 🐟`;
-
-        history.push({ role: "user", text: userMessage });
-        history.push({ role: "model", text: upsellMsg });
-        if (history.length > 16) history.splice(0, history.length - 16);
-        chatHistories.set(chatId, history);
-        saveChatHistories();
-        if (!chatMetadata[chatId]) chatMetadata[chatId] = {};
-        chatMetadata[chatId].lastBotMsgTime = Date.now();
-        saveChatMetadata();
-        return upsellMsg;
-
-      } else {
-        // Already upsold once → generate pay link immediately (no second pitch)
-        const cut = parsedQuantity.cut || "Cleaned & Gutted";
-        const pricing = calculateReorderPricing(uReqKg, cut, uDist, isEveningSurge);
-        const timeNote = isNightAfter9PM
-          ? (isThursdayToday && !isFridayOpen ? "scheduled for Saturday morning (8:00 AM – 11:00 AM)" : "scheduled for tomorrow morning (8:00 AM – 11:00 AM)")
-          : isEarlyPreDawn
-          ? "scheduled for today's morning harvest (8:00 AM – 11:00 AM)"
-          : "delivered within 2 hours";
-        const immediateReply = `Got it! Here is your order summary and secure payment link for *${uReqKg} kg ${cut}* to *${detectedLoc.name}* (${timeNote} upon payment confirmation):\n\n[PAY_LINK: ${pricing.amount} : ${pricing.tagDesc}]\n\n⚡ *Important Note:* Fresh live harvest from our oxygen-saturated cold water tanks begins immediately *after* payment confirmation. Please complete payment above to lock your slot! 🐟`;
-
-        history.push({ role: "user", text: userMessage });
-        history.push({ role: "model", text: immediateReply });
-        if (history.length > 16) history.splice(0, history.length - 16);
-        chatHistories.set(chatId, history);
-        saveChatHistories();
-        if (!chatMetadata[chatId]) chatMetadata[chatId] = {};
-        chatMetadata[chatId].lastBotMsgTime = Date.now();
-        saveChatMetadata();
-        return immediateReply;
+      if (!chatMetadata[chatId]) chatMetadata[chatId] = {};
+      chatMetadata[chatId].upsellAttempted = true;
+      chatMetadata[chatId].upsellOrigKg = uReqKg;
+      chatMetadata[chatId].upsellMinKg = uMinKg;
+      chatMetadata[chatId].upsellCut = upsellParsedQty.cut || "Cleaned & Gutted";
+      if (cleanPhone) {
+        if (!chatMetadata[cleanPhone]) chatMetadata[cleanPhone] = {};
+        chatMetadata[cleanPhone].upsellAttempted = true;
+        chatMetadata[cleanPhone].upsellOrigKg = uReqKg;
+        chatMetadata[cleanPhone].upsellMinKg = uMinKg;
+        chatMetadata[cleanPhone].upsellCut = upsellParsedQty.cut || "Cleaned & Gutted";
       }
+      saveChatMetadata();
+
+      const upsellMsg = `Sure! *${uReqKg} kg* Cleaned & Gutted to *${upsellLocName}* is ₹${fishPrice} + ₹${uFee} express delivery = *₹${uTotal} total*.\n\n` +
+        `💡 *Quick saving tip:* Add just *${uDiff} more kg* → *${uMinKg} kg total* = *₹${moqFishPrice}* with *100% FREE express delivery* — saves you ₹${uSavings}!\n\n` +
+        `Shall I book *${uMinKg} kg (better value)* or stick with *${uReqKg} kg*? Just reply *'${uMinKg}'* or *'${uReqKg}'*! 🐟`;
+
+      if (options && typeof options.isAborted === "function" && options.isAborted()) {
+        return upsellMsg;
+      }
+      history.push({ role: "user", text: userMessage });
+      history.push({ role: "model", text: upsellMsg });
+      if (history.length > 16) history.splice(0, history.length - 16);
+      chatHistories.set(chatId, history);
+      saveChatHistories();
+      chatMetadata[chatId].lastBotMsgTime = Date.now();
+      if (cleanPhone && chatMetadata[cleanPhone]) chatMetadata[cleanPhone].lastBotMsgTime = Date.now();
+      saveChatMetadata();
+      return upsellMsg;
+    } else if (upsellMeta.upsellAttempted && uReqKg > 0) {
+      // Customer already saw the upsell once (picked original qty OR accepted upgrade) -> generate real Cashfree link immediately!
+      if (chatMetadata[chatId]) {
+        chatMetadata[chatId].upsellAttempted = false;
+        delete chatMetadata[chatId].upsellOrigKg;
+        delete chatMetadata[chatId].upsellMinKg;
+        delete chatMetadata[chatId].upsellCut;
+      }
+      if (cleanPhone && chatMetadata[cleanPhone]) {
+        chatMetadata[cleanPhone].upsellAttempted = false;
+        delete chatMetadata[cleanPhone].upsellOrigKg;
+        delete chatMetadata[cleanPhone].upsellMinKg;
+        delete chatMetadata[cleanPhone].upsellCut;
+      }
+      saveChatMetadata();
+
+      const cut = upsellParsedQty.cut || "Cleaned & Gutted";
+      const pricing = calculateReorderPricing(uReqKg, cut, upsellDist, fastSurgeActive);
+      const timeNote = isAdvanceScheduleReq
+        ? (isThursdayToday && !isFridayOpen ? "scheduled for Saturday morning (8:00 AM – 11:00 AM)" : "scheduled for tomorrow morning (8:00 AM – 11:00 AM)")
+        : isNightAfter9PM
+        ? (isThursdayToday && !isFridayOpen ? "scheduled for Saturday morning (8:00 AM – 11:00 AM)" : "scheduled for tomorrow morning (8:00 AM – 11:00 AM)")
+        : isEarlyPreDawn
+        ? "scheduled for today's morning harvest (8:00 AM – 11:00 AM)"
+        : "delivered within 2 hours";
+      const delayNote = (!isAdvanceScheduleReq && upsellWeather?.deliverWithDelayWarning) ? `\n\n${upsellWeather.delayWarningText}` : "";
+      fastReorderReply = `Here is your order summary and secure payment link for *${uReqKg} kg ${cut}* to *${upsellLocName}* (${timeNote} upon payment confirmation): [PAY_LINK: ${pricing.amount} : ${pricing.tagDesc}]${delayNote}\n\n⚡ *Important Note:* Fresh live harvest from our oxygen-saturated cold water tanks begins immediately *after* payment confirmation. Please complete payment above to lock your slot! 🐟`;
     }
   }
   // ─── END SMART UPSELL BRIDGE ─────────────────────────────────────────────────
@@ -6475,6 +6527,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                 paymentLinkId: payObj.paymentLinkId || payObj.id || null,
                 cashfreeLinkId: payObj.cashfreeLinkId || null,
                 chatId: chatId,
+                phone: cleanPhone || customerPhone || "",
                 name: (vipProfile && vipProfile.cleanName) ? vipProfile.cleanName : (customerName || "Customer"),
                 items: desc,
                 amount: `₹${amount} (Payment Link Sent)`,
@@ -6981,6 +7034,15 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                     googleMapsUrl: savedLoc?.googleMapsUrl,
                     payUrl
                   });
+                  for (const mk of [chatId, cleanPhone].filter(Boolean)) {
+                    if (chatMetadata[mk] && (chatMetadata[mk].upsellAttempted || chatMetadata[mk].upsellOrigKg != null)) {
+                      chatMetadata[mk].upsellAttempted = false;
+                      delete chatMetadata[mk].upsellOrigKg;
+                      delete chatMetadata[mk].upsellMinKg;
+                      delete chatMetadata[mk].upsellCut;
+                    }
+                  }
+                  saveChatMetadata();
 
                   const destLocality = activeLocalityName || (detectedLocMatch && detectedLocMatch.status === "IN_ZONE" ? detectedLocMatch.name : (savedLoc?.localityName || null));
                   const orderCard = formatOrderSummaryCard({
@@ -7549,7 +7611,8 @@ let followUpInterval = null;
 let nightlyReportInterval = null;
 let weatherInterval = null;
 let contactsExportInterval = null;
-let abandonedCartInterval = null;let pollLoopEpoch = 0;
+let abandonedCartInterval = null;
+let pollLoopEpoch = 0;
 let isSendingNightlyReport = false;
 
 // Nightly 8:00 PM Telegram Executive Briefing Scheduler (closing time)
@@ -8149,6 +8212,7 @@ async function startBot() {
       if (nightlyReportInterval) clearInterval(nightlyReportInterval);
       if (weatherInterval) clearInterval(weatherInterval);
       if (contactsExportInterval) clearInterval(contactsExportInterval);
+      if (abandonedCartInterval) clearInterval(abandonedCartInterval);
 
       // Warm live Open-Meteo Srinagar weather cache & refresh every 15 minutes
       refreshSrinagarWeather(true).catch(() => {});
@@ -8859,10 +8923,6 @@ async function startBot() {
             `• *#friday on* or *#friday open* (Force business operations & deliveries OPEN on Friday)\n` +
             `• *#friday off* or *#friday closed* (Keep Friday closed for standard weekly maintenance)\n` +
             `• *#friday auto* (Automatic mode: closed on Fridays, open Saturday to Thursday)\n\n` +
-            `\ud83c\udf0a *Harvest Scarcity Engine (#harvest):*\n` +
-            `• *#harvest* (Check today's declared harvest & scarcity status)\n` +
-            `• *#harvest 25* (Declare 25 kg harvest today — activates scarcity messaging)\n` +
-            `• *#harvest reset* (Clear today's harvest — disables scarcity messaging)\n\n` +
             `⏸️ *AI Agent Controls:*\n` +
             `• *#pause* (Pause AI globally, or for 60m in customer chat)\n` +
             `• *#pause 30* (Pause for custom minutes)\n` +
@@ -8954,83 +9014,6 @@ async function startBot() {
           });
           return;
         }
-      }
-
-      // Owner Command: #harvest <kg> — Declare today's total harvest for scarcity engine
-      // e.g. "#harvest 25" → 25 kg declared today; "#harvest" → check status; "#harvest reset" → clear
-      if (/^#harvest\b/i.test(lower)) {
-        const harvestArg = lower.replace(/^#harvest\b/i, "").trim();
-        const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-
-        if (harvestArg === "reset" || harvestArg === "clear" || harvestArg === "0") {
-          saveHarvestState({ dateIst: todayIst, declaredHarvestKg: 0, updatedAt: new Date().toISOString(), updatedBy: cleanPhone || "Owner" });
-          await sock.sendMessage(ownerDeskJid, { text: `🐟 *Harvest Scarcity Reset*\n\nToday's declared harvest has been cleared (set to 0 kg).\nScarcity messaging is now *OFF* until you declare a new harvest with *#harvest <kg>*.` });
-          return;
-        }
-
-        const harvestKg = parseFloat(harvestArg);
-        if (harvestArg && !isNaN(harvestKg) && harvestKg > 0) {
-          saveHarvestState({ dateIst: todayIst, declaredHarvestKg: harvestKg, updatedAt: new Date().toISOString(), updatedBy: cleanPhone || "Owner" });
-
-          // Compute dispatched so far
-          let dispatched = 0;
-          try {
-            const ordFile = path.join(__dirname, "customer_orders.json");
-            if (fs.existsSync(ordFile)) {
-              const allO = JSON.parse(fs.readFileSync(ordFile, "utf8")) || {};
-              for (const o of Object.values(allO)) {
-                if (!o || !o.paidAt) continue;
-                const oDate = new Date(o.paidAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-                if (oDate !== todayIst) continue;
-                const wm = String(o.items || "").match(/(\d+(?:\.\d+)?)\s*kg/i);
-                if (wm) dispatched += parseFloat(wm[1]);
-              }
-            }
-          } catch (_) {}
-
-          const remaining = harvestKg - dispatched;
-          const pct = harvestKg > 0 ? Math.round((remaining / harvestKg) * 100) : 0;
-          const icon = pct <= 25 ? "🔴" : pct <= 50 ? "🟡" : "🟢";
-          await sock.sendMessage(ownerDeskJid, {
-            text: `🌊 *Harvest Declared: ${harvestKg} kg*\n\n` +
-              `• *Declared Today:* ${harvestKg} kg\n` +
-              `• *Dispatched (Paid Orders):* ${dispatched} kg\n` +
-              `• *Remaining:* ${icon} ${remaining} kg (${pct}%)\n\n` +
-              `Scarcity messaging is now *ACTIVE* — the AI agent will naturally mention ${pct <= 25 ? "⚠️ critically low stock" : pct <= 50 ? "moderate scarcity" : "available stock"} to customers in Srinagar.\n\n` +
-              `_Send *#harvest reset* to disable scarcity messaging._`
-          });
-          return;
-        }
-
-        // Status check
-        const hs = loadHarvestState();
-        const todayHs = (hs.dateIst === todayIst) ? hs : {};
-        const dec = Number(todayHs.declaredHarvestKg) || 0;
-        let disp2 = 0;
-        try {
-          const ordFile2 = path.join(__dirname, "customer_orders.json");
-          if (fs.existsSync(ordFile2)) {
-            const allO2 = JSON.parse(fs.readFileSync(ordFile2, "utf8")) || {};
-            for (const o of Object.values(allO2)) {
-              if (!o || !o.paidAt) continue;
-              const oDate = new Date(o.paidAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-              if (oDate !== todayIst) continue;
-              const wm = String(o.items || "").match(/(\d+(?:\.\d+)?)\s*kg/i);
-              if (wm) disp2 += parseFloat(wm[1]);
-            }
-          }
-        } catch (_) {}
-        const rem2 = dec - disp2;
-        const pct2 = dec > 0 ? Math.round((rem2 / dec) * 100) : 0;
-        await sock.sendMessage(ownerDeskJid, {
-          text: `🌊 *Harvest Scarcity Status — ${todayIst}*\n\n` +
-            `• *Declared:* ${dec > 0 ? dec + " kg" : "Not set"}\n` +
-            `• *Dispatched (Paid):* ${disp2} kg\n` +
-            `• *Remaining:* ${dec > 0 ? rem2 + " kg (" + pct2 + "%)" : "N/A"}\n` +
-            `• *Scarcity Messaging:* ${dec > 0 ? (rem2 <= 0 ? "🔴 FULLY BOOKED" : pct2 <= 25 ? "🔴 CRITICAL (< 25%)" : pct2 <= 50 ? "🟡 MODERATE (< 50%)" : "🟢 OFF (> 50% remaining)") : "⬜ OFF (no harvest declared)"}\n\n` +
-            `_Usage: *#harvest 25* to declare 25 kg today, *#harvest reset* to clear._`
-        });
-        return;
       }
 
       // Owner Command: #location / #loc / #zone - Admin-only GPS/locality rate lookup (never auto-sends to customers)
@@ -10989,6 +10972,7 @@ if (require.main === module) {
     reconcileGpsPinDistance,
     createCashfreePaymentLink,
     checkPendingCashfreePayments,
+    checkAbandonedCarts,
     generatePaymentWithWaterfall,
     JKB_ACCOUNT_DETAILS,
     formatJkbBankDetailsText,
