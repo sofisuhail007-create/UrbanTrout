@@ -1215,6 +1215,9 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:hazuri\s*bagh|hazuribagh)\b/i, name: "Hazuri Bagh", dist: 12.0, minKg: 5 },
   { pattern: /\b(?:iqbal\s*park)\b/i, name: "Iqbal Park", dist: 12.5, minKg: 5 },
   { pattern: /\b(?:sonwar|sonawar|sona\s*war)\b/i, name: "Sonwar", dist: 12.9, minKg: 5 },
+  { pattern: /\b(?:indira\s*nagar|indra\s*nagar|indiranagar|indranagar)\b/i, name: "Indira Nagar", dist: 12.0, minKg: 5 },
+  { pattern: /\b(?:badami\s*bagh|bb\s*cantt|cantonment)\b/i, name: "Badami Bagh", dist: 13.0, minKg: 5 },
+  { pattern: /\b(?:batwara)\b/i, name: "Batwara", dist: 13.0, minKg: 5 },
   { pattern: /\b(?:batamaloo|batmaloo)\b/i, name: "Batamaloo", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:bemina)\b/i, name: "Bemina", dist: 12.5, minKg: 5 },
   { pattern: /\b(?:raj\s*bagh|rajbagh)\b/i, name: "Rajbagh", dist: 12.0, minKg: 5 },
@@ -2073,6 +2076,22 @@ function stripInlineOrderSummaries(text = "") {
     .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*:\s*(?=\n\s*\n|$)/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+// Strip dangling "tap your payment link below" / "scan QR below" intro lines whenever a payment tag is suppressed
+function stripDanglingPaymentLinkLeadIns(text = "") {
+  return String(text || "")
+    .replace(/(?:^|\n)[^\n]*(?:\btap\s+(?:your\s+|the\s+)?(?:secure\s+)?(?:1-?tap\s+)?(?:cashfree\s+)?(?:payment\s+)?link\s+below\b|\bclick\s+(?:the\s+|on\s+the\s+)?(?:secure\s+)?(?:payment\s+)?link\s+below\b|\bhere\s+is\s+(?:your\s+)?(?:updated\s+)?(?:secure\s+)?(?:1-?tap\s+)?(?:cashfree\s+)?(?:payment\s+)?link\b|\bscan\s+(?:the|this)\s+(?:locked\s+)?qr\s+(?:code\s+)?below\b)[^\n]*/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// Uniform prompt when delivery area or GPS pin still needs confirmation before dispatching a payment link
+function buildLocationConfirmationPrompt(knownHint = null) {
+  const hint = knownHint && !/^(?:srinagar|kashmir)$/i.test(String(knownHint).trim()) ? String(knownHint).trim() : null;
+  return hint
+    ? `📍 *To confirm your express delivery to ${hint}:* Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`
+    : `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
 }
 
 // ─── Organized & Frictionless WhatsApp Order Summary Card Generator ───
@@ -4126,6 +4145,9 @@ function resolveConfirmedCustomerLocationDetails({ remoteJid, cleanPhone, chatHi
     if (locMatch && locMatch.status === "IN_ZONE") {
       return { confirmed: true, distanceKm: meta.distanceKm != null ? Number(meta.distanceKm) : locMatch.dist, localityName: locMatch.name };
     }
+    if (meta.distanceKm != null && Number(meta.distanceKm) > 0 && Number(meta.distanceKm) <= 16.0) {
+      return { confirmed: true, distanceKm: Number(meta.distanceKm), localityName: meta.localityName };
+    }
   }
 
   // 3. Check if targetOrder has verified coordinates or a recognized locality
@@ -4313,24 +4335,44 @@ function lookupCustomerVipProfile(chatId, customerPhone) {
  */
 function isExplicitCodInsistence(msg) {
   const t = String(msg || "");
-  const asksCod = /\b(?:cash\s*on\s*delivery|pay\s*on\s*delivery|paid\s*on\s*delivery|only\s*cod|cod\s*only|cod\s*available|is\s*cod|only\s*cash|prefer\s*cash|cash\s*hi|paisa\s*delivery\s*pe|payment\s*(?:shall|will|can|should)\s*be\s*(?:paid|given|done|made)\s*(?:on|at)\s*delivery)\b/i.test(t);
+  const asksCod = /\b(?:cash\s*on\s*delivery|pay\s*on\s*delivery|paid\s*on\s*delivery|only\s*cod|cod\s*only|cod\s*available|is\s*cod|only\s*cash|prefer\s*cash|cash\s*hi|paisa\s*delivery\s*pe|payment\s*(?:shall|will|can|should)\s*be\s*(?:paid|given|done|made)\s*(?:on|at)\s*delivery|(?:should|can|do|may|shall|will)\s+i\s+pay\s+(?:the\s+)?(?:courier|rider|driver|delivery(?:\s*(?:boy|guy|partner|person))?|cash)|(?:pay(?:ing)?|give(?:\s+cash)?)\s+(?:to\s+)?(?:the\s+)?(?:courier|rider|driver|delivery\s*(?:boy|guy|partner|person)))\b/i.test(t);
   const asksOnlineLink = /\b(?:send\s*(?:link|qr)|ok(?:ay)?\s*send|share\s*qr|pay\s*online|upi|gpay|phonepe|paytm)\b/i.test(t);
   return asksCod && !asksOnlineLink;
+}
+
+// Clear stale idle conversation history so a returning lead isn't bound to days-old kg/slot quotes
+function shouldResetStaleHistory({ isGreeting = false, isPureInquiry = false, lastActivityMs = 0, hasActiveOrder = false, nowMs = Date.now() } = {}) {
+  if (hasActiveOrder) return false;
+  const idleMs = lastActivityMs ? Math.max(0, nowMs - lastActivityMs) : Infinity;
+  if ((isGreeting || isPureInquiry) && idleMs > 4 * 3600 * 1000) return true;
+  return idleMs > 24 * 3600 * 1000;
 }
 
 // Call Gemini API
 async function generateGeminiReply(chatId, userMessage, customerPhone, customerName, options = {}) {
   // Sanitize input: cap at 500 chars to prevent prompt injection / oversized payloads
   userMessage = String(userMessage || "").slice(0, 500);
+  const trimmedLower = userMessage.trim().toLowerCase();
   const isGreeting = /^(?:hello|hi|hey|salam|assalam(?:[\s\-]*[uo][\s\-]*[ao]?lai?kum)?|aoa|good\s*(?:morning|afternoon|evening))[!.,\s]*$/i.test(userMessage.trim());
+  const isPureInquiryEarly = isGreeting ||
+    /^(?:fish\s*available|trout\s*available|fresh\s*trout|order\s*karna\s*hai|fresh\s*fish|trout\s*hai|fish\s*hai|check\s+delivery\s+time\s+to\s+my\s+area)[!.,?\s]*$/i.test(trimmedLower) ||
+    /^(?:hi|hello|hey|aoa|as+alam[^\n,.!]*)?[!,.\s]*(?:i['’]?d\s+like\s+to\s+order\s+fresh\s+rainbow\s+trout[.]?\s*)?(?:please\s+)?check\s+delivery\s+time\s+to\s+my\s+area[!.,?\s]*$/i.test(trimmedLower);
   let history = chatHistories.get(chatId) || [];
 
-  // Only reset history on standalone greeting if conversation is stale (> 4 hours idle) so mid-flow greetings don't lose context
-  if (isGreeting && history.length > 0) {
-    const cleanP = String(customerPhone || "").replace(/\D/g, "").slice(-10);
-    const metaForIdle = chatMetadata[chatId] || (cleanP && chatMetadata[cleanP]) || null;
-    const lastActivityMs = metaForIdle?.lastBotMsgTime || metaForIdle?.lastUserMsgTime || 0;
-    if (!lastActivityMs || (Date.now() - lastActivityMs) > (4 * 3600 * 1000)) {
+  let cleanPhone = String(customerPhone || "").replace(/\D/g, "").slice(-10);
+  if (!cleanPhone || cleanPhone.length < 10) {
+    const resDig = String(resolveCustomerPhone(chatId) || "").replace(/\D/g, "");
+    if (resDig.length >= 10 && !/^\d{14,}$/.test(resDig)) cleanPhone = resDig.slice(-10);
+  }
+  const existingOrder = await lookupCustomerOrder(chatId, customerPhone, userMessage);
+  const todayOrderForCustomer = TodayOrderPool.getTodayOrder(cleanPhone, chatId);
+  const hasActiveOrd = Boolean((existingOrder && !existingOrder.notFound) || todayOrderForCustomer);
+
+  // Reset stale history (> 4h idle on fresh greeting/ad inquiry, or > 24h idle without active order)
+  if (history.length > 0) {
+    const metaForIdle = chatMetadata[chatId] || (cleanPhone && chatMetadata[cleanPhone]) || null;
+    const lastActivityMs = Math.max(metaForIdle?.lastBotMsgTime || 0, metaForIdle?.lastUserMsgTime || 0);
+    if (shouldResetStaleHistory({ isGreeting, isPureInquiry: isPureInquiryEarly, lastActivityMs, hasActiveOrder: hasActiveOrd })) {
       history = [];
       chatHistories.set(chatId, []);
       saveChatHistories();
@@ -4372,7 +4414,6 @@ async function generateGeminiReply(chatId, userMessage, customerPhone, customerN
   const isNightAfter9PM = istHour >= 20;                 // 8:00 PM to 11:59 PM (Night After-Hours / Winter Closing)
   const isEarlyPreDawn = istHour < 8;                    // 12:00 AM to 7:59 AM (Pre-Dawn)
 
-  const trimmedLower = userMessage.trim().toLowerCase();
   const isAdvanceScheduleReq = /\b(?:tomorrow|tomm?or?ro?w|tmrw|2moro|kal|saturday|hafta|advance|sunday|monday|tuesday|wednesday|thursday)\b/i.test(trimmedLower) && !/\b(?:today|tonight|aaj|abhi)\b/i.test(trimmedLower);
   const isFutureEveningSlotReq = /\b(?:evening|shaam|sham|4\s*[-–]\s*7|4\s*pm|5\s*pm|6\s*pm|7\s*pm)\b/i.test(trimmedLower);
 
@@ -4386,21 +4427,13 @@ async function generateGeminiReply(chatId, userMessage, customerPhone, customerN
   const currentWeather = await ensureFreshSrinagarWeather();
   const globalWeatherPolicy = evaluateWeatherDeliveryPolicy(null);
 
-  let cleanPhone = String(customerPhone || "").replace(/\D/g, "").slice(-10);
-  if (!cleanPhone || cleanPhone.length < 10) {
-    const resDig = String(resolveCustomerPhone(chatId) || "").replace(/\D/g, "");
-    if (resDig.length >= 10 && !/^\d{14,}$/.test(resDig)) cleanPhone = resDig.slice(-10);
-  }
-
-  const existingOrder = await lookupCustomerOrder(chatId, customerPhone, userMessage);
-  const todayOrderForCustomer = TodayOrderPool.getTodayOrder(cleanPhone, chatId);
   const vipProfile = lookupCustomerVipProfile(chatId, customerPhone);
   const isVipCustomer = Boolean(vipProfile && vipProfile.orderCount > 0);
 
   const isCustomerSalamEarly = /\b(?:as+al+am(?:[\s\-]*[uo])?[\s\-]*[ao]?lai?kum|as+lam(?:[\s\-]*[uo])?[\s\-]*[ao]?lai?kum|salam(?:[\s\-]*[uo])?[\s\-]*[ao]?lai?kum|salam|salaam|aoa)\b/i.test(trimmedLower);
   const isReorderAffirmative = /^(?:yes|haan|ha|ji|ji\s*haan|same|repeat|same\s*as\s*last\s*time|wahi|wahi\s*bhej\s*do|same\s*bhej\s*do|book\s*it|kardo\s*book|send\s*link|pay\s*link|same\s*order|haan\s*kardo|yes\s*please|done|ok\s*send|send|bhej\s*do|bhejo|haan\s*bhejo)[!.,\s]*$/i.test(trimmedLower) || /\b(?:repeat\s*(?:my\s*)?order|same\s*as\s*last\s*time|wahi\s*order|phir\s*se\s*bhej\s*do|usual\s*order)\b/i.test(trimmedLower);
   const parsedQuantity = parseCustomerQuantityRequest(userMessage);
-  const isPureInquiry = isGreeting || /^(?:fish\s*available|trout\s*available|fresh\s*trout|order\s*karna\s*hai|fresh\s*fish|trout\s*hai|fish\s*hai|check\s+delivery\s+time\s+to\s+my\s+area)[!.,?\s]*$/i.test(trimmedLower);
+  const isPureInquiry = isPureInquiryEarly;
   const isThuForFriRequest = isThursdayToday && !isFridayOpen && /\b(?:tomorrow|kal|friday|jumma|juma)\b/i.test(trimmedLower) && !/\b(?:saturday|hafta|aaj|today|tonight)\b/i.test(trimmedLower);
   const fastSurgeActive = isAdvanceScheduleReq ? isFutureEveningSlotReq : isEveningSurge;
 
@@ -4670,7 +4703,7 @@ CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME:
 • Pitch for ${detectedLoc.name}:
   "Great! We deliver express to ${detectedLoc.name}! Delivery to your shared location is 100% FREE on 3 kg (gives 6–7 fresh trout at ₹1,740 total). Or we can send 2 kg for just a nominal ₹${55 + surgeAdd} delivery fee (₹${1215 + surgeAdd} total). How many Kgs would you like, and kindly share your WhatsApp location pin or Google Maps link?"
 • IF CUSTOMER ASKS FOR 2 KG:
-  Gladly confirm! "Sure, we'd be happy to send 2 kg! It comes to ₹1,160 fish + ₹${55 + surgeAdd} express delivery = ₹${1215 + surgeAdd} total. Please share your WhatsApp location pin or Google Maps link (we deliver strictly to the shared pin) and confirm so I can send your payment link!"
+  Gladly confirm! "Sure, we'd be happy to send 2 kg! It comes to ₹1,160 fish + ₹${55 + surgeAdd} express delivery = ₹${1215 + surgeAdd} total. Please share your WhatsApp location pin or Google Maps link (we deliver strictly to the shared pin) for delivery dispatch!" AND immediately output [PAY_LINK: ${1215 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)] in the same reply.
 • IF CUSTOMER ASKS FOR 1 KG:
   "Express delivery is 100% FREE on 3 kg (or ₹${55 + surgeAdd} on 2 kg). If you'd prefer just 1 kg starter pack to taste today, we can dispatch it express for ₹580 + ₹${75 + surgeAdd} delivery fee (₹${655 + surgeAdd} total). Which would you like?"
 • When customer confirms 3 kg Cleaned & Gutted: output [PAY_LINK: 1740 : 3 kg Cleaned & Gutted]
@@ -4692,9 +4725,9 @@ CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME:
 • Pitch for ${detectedLoc.name}:
   "Great! We deliver express to ${detectedLoc.name}! Delivery to your shared location is 100% FREE on 4 kg (gives 8–10 fresh trout at ₹2,320 total). Or we can send 3 kg with an express delivery fee of ₹${69 + surgeAdd} (₹${1809 + surgeAdd} total) or 2 kg with a ₹${89 + surgeAdd} fee (₹${1249 + surgeAdd} total). How many Kgs would you like, and kindly share your WhatsApp location pin or Google Maps link?"
 • IF CUSTOMER ASKS FOR 3 KG:
-  Gladly confirm! "Sure! 3 kg to ${detectedLoc.name} is ₹1,740 fish + ₹${69 + surgeAdd} express delivery fee = ₹${1809 + surgeAdd} total (or upgrade to 4 kg at ₹2,320 for 100% FREE delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery — shall I send your payment link?"
+  Gladly confirm! "Sure! 3 kg to ${detectedLoc.name} is ₹1,740 fish + ₹${69 + surgeAdd} express delivery fee = ₹${1809 + surgeAdd} total (or upgrade to 4 kg at ₹2,320 for 100% FREE delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery!" AND immediately output [PAY_LINK: ${1809 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)] unless they asked for COD.
 • IF CUSTOMER ASKS FOR 2 KG:
-  Gladly confirm! "Sure, let's do it! We'd be happy to send 2 kg to ${detectedLoc.name}. It comes to ₹1,160 fish + ₹${89 + surgeAdd} express delivery fee = ₹${1249 + surgeAdd} total. Please share your WhatsApp location pin or Google Maps link for pin-point delivery — shall I send your payment link?"
+  Gladly confirm! "Sure, let's do it! We'd be happy to send 2 kg to ${detectedLoc.name}. It comes to ₹1,160 fish + ₹${89 + surgeAdd} express delivery fee = ₹${1249 + surgeAdd} total. Please share your WhatsApp location pin or Google Maps link for pin-point delivery!" AND immediately output [PAY_LINK: ${1249 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)].
 • IF CUSTOMER ASKS FOR 1 KG:
   "Express delivery is 100% FREE on 4 kg (or ₹${69 + surgeAdd} on 3 kg / ₹${89 + surgeAdd} on 2 kg). If you'd prefer just 1 kg starter pack to taste today, we can dispatch it express for ₹580 + ₹${130 + surgeAdd} delivery fee (₹${710 + surgeAdd} total). Which works best for you?"
 • When customer confirms 4 kg Cleaned & Gutted: output [PAY_LINK: 2320 : 4 kg Cleaned & Gutted]
@@ -4721,12 +4754,12 @@ CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME:
 • Pitch for ${detectedLoc.name}:
   "Great! We deliver express to ${detectedLoc.name}! Delivery to your shared location is 100% FREE for our 5 kg family pack (gives 10–12 fresh trout at ₹2,900 total). We can also send 2 kg for just ₹${139 + surgeAdd} delivery fee (₹${1299 + surgeAdd} total), 3 kg for ₹${129 + surgeAdd} (₹${1869 + surgeAdd} total), or 4 kg for ₹${109 + surgeAdd} (₹${2429 + surgeAdd} total). Which would you like, and kindly share your WhatsApp location pin or Google Maps link?"
 • IF CUSTOMER ASKS FOR 2 KG:
-  Gladly confirm with transparent line breakdown AND explicitly state the 5 kg free-delivery tip (NEVER say vague "FREE on eligible orders" — state "100% FREE on our 5 kg family pack"):
-  "Sure! We can send 2 kg to ${detectedLoc.name} express for ₹1,160 fish + ₹${139 + surgeAdd} delivery fee = *₹${1299 + surgeAdd} total* (💡 Tip: Ordering our *5 kg* family pack for ₹2,900 unlocks 100% FREE express delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery — shall I send your payment link?"
+  Gladly confirm with transparent line breakdown AND explicitly state the 5 kg free-delivery tip (NEVER say vague "FREE on eligible orders" — state "100% FREE on our 5 kg family pack"), AND immediately output [PAY_LINK: ${1299 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)] unless they asked for COD:
+  "Sure! We can send 2 kg to ${detectedLoc.name} express for ₹1,160 fish + ₹${139 + surgeAdd} delivery fee = *₹${1299 + surgeAdd} total* (💡 Tip: Ordering our *5 kg* family pack for ₹2,900 unlocks 100% FREE express delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery!"
 • IF CUSTOMER ASKS FOR 3 KG:
-  "Sure! 3 kg to ${detectedLoc.name} is ₹1,740 fish + ₹${129 + surgeAdd} delivery fee = ₹${1869 + surgeAdd} total (or upgrade to our 5 kg family pack for 100% FREE delivery!). Please share your WhatsApp location pin or Google Maps link — shall I send your payment link?"
+  "Sure! 3 kg to ${detectedLoc.name} is ₹1,740 fish + ₹${129 + surgeAdd} delivery fee = ₹${1869 + surgeAdd} total (or upgrade to our 5 kg family pack for 100% FREE delivery!). Please share your WhatsApp location pin or Google Maps link for pin-point delivery!" AND immediately output [PAY_LINK: ${1869 + surgeAdd} : 3 kg Cleaned & Gutted (+Express Delivery)] unless they asked for COD.
 • IF CUSTOMER ASKS FOR 4 KG:
-  "Sure! 4 kg to ${detectedLoc.name} is ₹2,320 fish + ₹${109 + surgeAdd} delivery fee = ₹${2429 + surgeAdd} total (or upgrade to 5 kg for ₹2,900 with 100% FREE delivery!). Shall I send your payment link?"
+  "Sure! 4 kg to ${detectedLoc.name} is ₹2,320 fish + ₹${109 + surgeAdd} delivery fee = ₹${2429 + surgeAdd} total (or upgrade to 5 kg for ₹2,900 with 100% FREE delivery!)." AND immediately output [PAY_LINK: ${2429 + surgeAdd} : 4 kg Cleaned & Gutted (+Express Delivery)] unless they asked for COD.
 • IF CUSTOMER ASKS FOR 1 KG:
   "Express delivery is 100% FREE on 5 kg (or ₹${139 + surgeAdd} on 2 kg). If you'd like just 1 kg as a starter pack, we can send it express for ₹580 + ₹${190 + surgeAdd} delivery fee (₹${770 + surgeAdd} total), or you can visit our Live Vending Center in Malabagh with zero delivery fee. Which would you prefer?"
 • When customer confirms 5 kg Cleaned & Gutted: output [PAY_LINK: 2900 : 5 kg Cleaned & Gutted]
@@ -5063,11 +5096,11 @@ CRITICAL INSTRUCTION:
 
   if (isExplicitCodInsistence(userMessage)) {
     intentContext += `\n======================================================
-💳 CUSTOMER REQUESTED CASH ON DELIVERY (COD):
-• The customer asked or insisted to pay on delivery ("${userMessage.trim()}").
+💳 CUSTOMER ASKED ABOUT CASH ON DELIVERY / PAYING THE COURIER:
+• The customer asked or insisted on paying the courier / on delivery ("${userMessage.trim()}").
 • 🛑 DO NOT output [PAY_LINK: ...] or a Cashfree Order Summary card in this turn!
-• Politely and briefly explain that we operate strictly 100% Prepaid because every trout is harvested live to order from our oxygen-saturated cold water tanks at Malabagh immediately after confirmation (0% ice, zero cold-storage stock).
-• Close warmly by asking: "Would you like me to send our 1-Tap payment link whenever you're ready to confirm your fresh harvest? (Works with Google Pay, PhonePe, Paytm & J&K Bank mPay)"
+• Politely and clearly state our policy right away: we do NOT do Cash on Delivery (COD) or accept payment to the courier/rider — we operate strictly 100% Prepaid and harvest live trout from our Malabagh cold-water tanks only after online payment confirmation.
+• Close warmly by asking: "Would you like me to send our 1-Tap payment link now so we can schedule your fresh harvest? (Works with Google Pay, PhonePe, Paytm & J&K Bank mPay)"
 ======================================================`;
   }
 
@@ -5731,7 +5764,7 @@ SPECIAL SYSTEM CAPABILITY (CASHFREE PAYMENT LINK GENERATOR):
    - 1 KG Starter Pack: ₹580 + ₹${130 + surgeAdd} delivery fee = ₹${710 + surgeAdd} total:
      [PAY_LINK: ${710 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
 
-4. SOUTH SRINAGAR & CROSS-CITY CORRIDOR (11.5 to 16.0 km from Malabagh — Lal Chowk, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road/Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat, Rambagh, Chanapora, Natipora, Sonwar, Bemina, HMT, Zainakote, Shalteng, Gogji Bagh, Wazir Bagh, Pantha Chowk, Lasjan, Alochi Bagh):
+4. SOUTH SRINAGAR & CROSS-CITY CORRIDOR (11.5 to 16.0 km from Malabagh — Lal Chowk, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road/Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat, Rambagh, Chanapora, Natipora, Sonwar, Indira Nagar, Badami Bagh, Batwara, Bemina, HMT, Zainakote, Shalteng, Gogji Bagh, Wazir Bagh, Pantha Chowk, Lasjan, Alochi Bagh):
    - Free Delivery MOQ: 5 KG family bulk pack (5 kg Gutted = ₹2,900 total):
      [PAY_LINK: 2900 : 5 kg Cleaned & Gutted]
    - 4 KG Order: Express delivery fee of only ₹${109 + surgeAdd} (₹2,320 + ₹${109 + surgeAdd} = ₹${2429 + surgeAdd} total):
@@ -5820,7 +5853,7 @@ ${fridayOperatingNote}
    - TIER 3 (7.0 to 11.5 km): 100% FREE on 4 kg+ (Cleaned & Gutted ₹2,320). 3 kg = ₹1,809 (₹69 fee). 2 kg = ₹1,249 (₹89 fee). 1 kg = ₹710 (₹130 fee).
      Confirmed areas: Karan Nagar, Khayam, Munawarabad, Dalgate, Qamarwari, Nishat, Brein, Balgarden, Parimpora, Beehama (Ganderbal, ~10.9km), Qamaria (Ganderbal, ~11.0km).
    - TIER 4 (11.5 to 16.0 km — South Srinagar, Outer Corridor & In-Range Ganderbal): 100% FREE on 5 kg family bulk pack (Cleaned & Gutted ₹2,900). 4 kg = ₹2,429 (₹109 fee). 3 kg = ₹1,869 (₹129 fee). 2 kg = ₹1,299 (₹139 fee). 1 kg = ₹770 (₹190 fee).
-     Confirmed areas: Tulip Garden (~13.5km), Cheshmashahi (~12.4km), Botanical Garden (~13.8km), Ganderbal Town (~11.8km), Wayil (~11.8km), Manigam (~11.8km), Duderhama (~12.3km), Saloora (~13.3km), Kurhama (~14.1km), Barsoo (~15.5km), Lal Chowk (~11.8km), Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road / Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat Barzulla, Rambagh, Solina, Gogji Bagh, Wazir Bagh, Tulsi Bagh, Hazuri Bagh, Iqbal Park, Sonwar, Bemina, Alochi Bagh, Magarmal Bagh, Chanapora, Natipora, Bagh-e-Mehtab, Kralpora, Rangreth, Lasjan, Padshahi Bagh, Pantha Chowk, Soiteng, Pandrathan, Athwajan, Pohru, Mochu, HMT, Zainakote, Umerabad.
+     Confirmed areas: Tulip Garden (~13.5km), Cheshmashahi (~12.4km), Botanical Garden (~13.8km), Ganderbal Town (~11.8km), Wayil (~11.8km), Manigam (~11.8km), Duderhama (~12.3km), Saloora (~13.3km), Kurhama (~14.1km), Barsoo (~15.5km), Lal Chowk (~11.8km), Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road / Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat Barzulla, Rambagh, Solina, Gogji Bagh, Wazir Bagh, Tulsi Bagh, Hazuri Bagh, Iqbal Park, Sonwar, Indira Nagar, Badami Bagh, Batwara, Bemina, Alochi Bagh, Magarmal Bagh, Chanapora, Natipora, Bagh-e-Mehtab, Kralpora, Rangreth, Lasjan, Padshahi Bagh, Pantha Chowk, Soiteng, Pandrathan, Athwajan, Pohru, Mochu, HMT, Zainakote, Umerabad.
    - CONFIRMED OUT-ZONE AREAS (> 16 km & OUTER DISTRICTS): Outer Ganderbal / Kangan (>16 km: Kangan, Safapora, Manasbal, Tullamulla, Nunar, Gund, Sonamarg, etc.), Bagati Kanipora (BK Pora), Pampore, Chadoora, Lawaypora, Narbal, Harwan, Budgam, Ompora, Baramulla, Anantnag, Jammu.
      No delivery to outer districts or beyond 16 km to preserve live-harvest freshness with 0% ice biodegradable packaging. Direct them to visit Live Vending Center in Malabagh.
    - CRITICAL REVENUE PROTECTION RULE (NEVER BLINDLY DISCARD LEADS):
@@ -6378,19 +6411,19 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
 
           if (isExplicitCodInsistence(userMessage)) {
             console.log(`[COD Shield] Suppressed unrequested payment link/QR because customer explicitly asked to pay on delivery (${chatId}).`);
-            rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
+            rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
             if (!/Send Link/i.test(rawReply)) {
               rawReply += `\n\nJust reply *"Send Link"* whenever you're ready — click the link to pay directly with PhonePe, Google Pay, Paytm, or J&K Bank mPay! 🐟`;
             }
           } else if (isWholeLink) {
             console.log(`[Whole Trout Guard] Blocked delivery [PAY_LINK] for Whole Trout (${chatId}).`);
-            rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
+            rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
             const wholeNotice = `We don't deliver Whole Trout anymore — Whole Trout (₹540/kg) is available exclusively for in-person self-pickup at our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Sat–Thu 8 AM–8 PM).\n\nFor express delivery across Srinagar, we supply exclusively *Cleaned & Gutted* pan-ready steaks at *₹580/kg*. Would you like Cleaned & Gutted delivered instead? 🐟`;
             rawReply = rawReply ? `${rawReply}\n\n${wholeNotice}` : wholeNotice;
           } else if (isCustomerAlreadyPaid && !isExplicitAdditionalOrder) {
             console.log(`[Paid Shield] Suppressed duplicate payment link for already-paid customer ${chatId} (#${paidRef}).`);
             rawReply = rawReply.replace(payMatch[0], "").trim();
-            rawReply = stripInlineOrderSummaries(rawReply);
+            rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply));
             if (paidRef && !rawReply.includes(paidRef)) {
               rawReply += `\n\nYour order (*#${paidRef}*) is already paid & confirmed! Our team at the Recirculatory Aquaculture System at Malabagh has it scheduled for fresh live harvest (${paidSlot}). 🐟`;
             }
@@ -6416,10 +6449,19 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                 }
               }
               if (!detectedLocMatch) {
-                const candidateLocTexts = [userMessage, ...userRecentMsgs.slice(0, 2)].filter(Boolean).join(" ");
-                const hasAddrClue = /\b(?:at|near|in|to|sector|colony|bagh|nagar|chowk|road|rd|pora|pore|bal|kadal|gali|lane|street|mohalla|enclave|housing|vihar|bridge|bund|marg|deliver(?:y)?|area|location|pin(?:code)?|190\d{3})\b/i.test(candidateLocTexts);
-                if (hasAddrClue && !isGreeting && !isExplicitCodInsistence(candidateLocTexts)) {
-                  detectedLocMatch = await resolveUnknownLocalityWithApi(candidateLocTexts);
+                const candidateMsgs = [userMessage, ...userRecentMsgs.slice(0, 3)];
+                for (const rawCand of candidateMsgs) {
+                  const cleanedCand = String(rawCand || "")
+                    .replace(/\b\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\b/gi, " ")
+                    .replace(/^\s*\d+(?:\.\d+)?\s*$/g, "")
+                    .replace(/\s+/g, " ")
+                    .trim();
+                  if (!cleanedCand || cleanedCand.length < 3 || isGreeting || isExplicitCodInsistence(cleanedCand)) continue;
+                  const hasAddrClue = /\b(?:at|near|in|to|sector|colony|bagh|nagar|chowk|road|rd|pora|pore|bal|kadal|gali|lane|street|mohalla|enclave|housing|vihar|bridge|bund|marg|deliver(?:y)?|area|location|pin(?:code)?|190\d{3})\b/i.test(cleanedCand);
+                  if (hasAddrClue) {
+                    detectedLocMatch = await resolveUnknownLocalityWithApi(cleanedCand);
+                    if (detectedLocMatch) break;
+                  }
                 }
               }
 
@@ -6528,18 +6570,16 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
 
               if (custDist === null) {
                 console.log(`[Link Guard] Blocked payment link for ${chatId} - location is UNVERIFIED. Asking for area name or pin.`);
-                rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
+                rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
                 const alreadyAsksPin = /(?:whatsapp\s+location\s+pin|google\s*maps\s*link|which\s+area(?:\s+in\s+srinagar)?\s+should\s+we\s+deliver)/i.test(rawReply);
                 if (!alreadyAsksPin) {
                   const knownHint = activeLocalityName || savedLoc?.localityName;
-                  const locPrompt = knownHint && !/^(?:srinagar|kashmir)$/i.test(knownHint)
-                    ? `📍 *To confirm your express delivery to ${knownHint}:* Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`
-                    : `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
+                  const locPrompt = buildLocationConfirmationPrompt(knownHint);
                   rawReply = rawReply ? `${rawReply}\n\n${locPrompt}` : locPrompt;
                 }
               } else if (custDist !== null ? custDist > 16.0 : isFarOutZone) {
                 console.log(`[Link Guard] Blocked payment link for ${chatId} - location ${custDist}km is OUTSIDE delivery perimeter (>16km).`);
-                rawReply = stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim());
+                rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
                 const displayDist = (custDist && custDist < 900) ? `~${custDist.toFixed(1)} km` : "far beyond our 16.0 km express perimeter";
                 const isFarAwayState = /(?:jammu|delhi|punjab|bangalore|mumbai|outside\s*kashmir)/i.test(recentContextForOutZone);
                 const outZoneNotice = isFarAwayState
@@ -6902,23 +6942,25 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
 
         // ─── STRICT LOCATION-FIRST FINAL SAFEGUARD ───
         // Never allow an order summary card or total payable to be delivered without confirmed location
-        const isLocConfirmedFinal = isCustomerDeliveryLocationConfirmed({
+        const finalLocDetails = resolveConfirmedCustomerLocationDetails({
           remoteJid: chatId,
           cleanPhone: cleanPhone || customerPhone,
           chatHist: [...history, { role: "user", text: userMessage }],
           targetOrder: todayOrderForCustomer || existingOrder
         });
+        const isLocConfirmedFinal = finalLocDetails.confirmed;
         if (!isLocConfirmedFinal) {
           const hadOrderSummary = /(?:🧾\s*)?(?:URBAN TROUT\s*[•·-]\s*)?(?:Order Summary|ORDER SUMMARY)/i.test(rawReply) ||
                                   /(?:^|\n)\s*[•\-\*]?\s*Total Payable:\s*₹[\d,]+/i.test(rawReply);
           if (hadOrderSummary) {
             console.log(`[Location Guard] Stripped unverified order summary / total payable from reply to ${chatId}`);
-            rawReply = stripInlineOrderSummaries(rawReply).trim();
+            rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply).trim());
             rawReply = rawReply.replace(/(?:^|\n)\s*[•\-\*]?\s*Total Payable:\s*₹[\d,]+/gi, "");
             rawReply = rawReply.replace(/\n{3,}/g, "\n\n").trim();
             const alreadyAsksLocation = /(?:whatsapp\s+location\s+pin|google\s*maps\s*link|which\s+area(?:\s+in\s+srinagar)?\s+should\s+we\s+deliver)/i.test(rawReply);
             if (!alreadyAsksLocation) {
-              const locAsk = `📍 *To confirm your express delivery:* Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your *WhatsApp Location Pin or Google Maps link* so our Express Dispatch Partner can reach your exact shared location! 🐟`;
+              const savedMetaHint = chatMetadata[chatId]?.localityName || (cleanPhone ? chatMetadata[cleanPhone]?.localityName : null) || null;
+              const locAsk = buildLocationConfirmationPrompt(finalLocDetails.localityName || savedMetaHint);
               rawReply = rawReply ? `${rawReply}\n\n${locAsk}` : locAsk;
             }
           }
@@ -10614,7 +10656,10 @@ if (require.main === module) {
     isSyntheticSystemNote,
     isMalabaghStoreReference,
     stripInlineOrderSummaries,
+    stripDanglingPaymentLinkLeadIns,
+    buildLocationConfirmationPrompt,
     isExplicitCodInsistence,
+    shouldResetStaleHistory,
     isCustomerRequestingQr,
     isExplicitQrScannerAsk,
     extractMessageText,

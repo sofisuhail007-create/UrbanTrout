@@ -3842,9 +3842,9 @@ Helpline: +91 84910 06127`;
               </div>
             )}
 
-            {/* Primary Action Button */}
-            <div className="pt-1">
-              {paymentMethod === "WhatsAppLink" && !cfPaid ? (
+            {/* Primary Action Button (Remote WhatsApp Link only) */}
+            {paymentMethod === "WhatsAppLink" && !cfPaid && (
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={handleSendWhatsAppPaymentLink}
@@ -3863,18 +3863,8 @@ Helpline: +91 84910 06127`;
                     </>
                   )}
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleGenerateInvoice}
-                  disabled={grandTotal <= 0}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.99] disabled:from-[#1a1a1a] disabled:to-[#1a1a1a] disabled:text-[#666666] disabled:border disabled:border-[#2a2a2a] disabled:cursor-not-allowed text-slate-950 font-black uppercase tracking-wider text-xs sm:text-sm transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer font-['Space_Grotesk']"
-                >
-                  <span className="material-symbols-outlined text-base sm:text-lg">receipt_long</span>
-                  Generate Invoice (₹{grandTotal.toLocaleString("en-IN")})
-                </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -3906,44 +3896,28 @@ Helpline: +91 84910 06127`;
                   <span>{cfLinkLoading ? "Wait..." : "Send Link"}</span>
                 </button>
               ) : (
-                <>
-                  {/* Sticky QR Code Generator Primary Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (grandTotal <= 0) return;
-                      if (paymentMethod === "HdfcUpi") {
-                        setHdfcQrGenerated(true);
-                        setLastHdfcAmount(grandTotal);
-                        setEnlargeQrModal(true);
-                      } else if (paymentMethod === "CashfreeQR") {
-                        generateCashfreeQr(grandTotal, true);
-                      } else if (paymentMethod === "JkBankSoundbox") {
-                        setSoundboxQrGenerated(true);
-                        setLastSoundboxAmount(grandTotal);
-                        setEnlargeQrModal(true);
-                      } else {
-                        handleGenerateInvoice();
-                      }
-                    }}
-                    disabled={grandTotal <= 0}
-                    className="py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-95 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer font-['Space_Grotesk']"
-                  >
-                    <span className="material-symbols-outlined text-base">qr_code_scanner</span>
-                    <span>Generate QR</span>
-                  </button>
-
-                  {/* Compact Quick Invoice Button */}
-                  <button
-                    type="button"
-                    onClick={handleGenerateInvoice}
-                    disabled={grandTotal <= 0}
-                    className="py-2.5 px-2.5 rounded-xl bg-[#161616] hover:bg-[#222222] active:scale-95 border border-[#333333] text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed text-xs transition-all cursor-pointer"
-                    title="Generate Invoice (A4 / Thermal)"
-                  >
-                    <span className="material-symbols-outlined text-base">receipt_long</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (grandTotal <= 0) return;
+                    if (paymentMethod === "HdfcUpi") {
+                      setHdfcQrGenerated(true);
+                      setLastHdfcAmount(grandTotal);
+                      setEnlargeQrModal(true);
+                    } else if (paymentMethod === "CashfreeQR") {
+                      generateCashfreeQr(grandTotal, true);
+                    } else if (paymentMethod === "JkBankSoundbox") {
+                      setSoundboxQrGenerated(true);
+                      setLastSoundboxAmount(grandTotal);
+                      setEnlargeQrModal(true);
+                    }
+                  }}
+                  disabled={grandTotal <= 0}
+                  className="py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-95 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer font-['Space_Grotesk']"
+                >
+                  <span className="material-symbols-outlined text-base">qr_code_scanner</span>
+                  <span>Generate QR</span>
+                </button>
               )}
             </div>
           </div>
@@ -5310,20 +5284,8 @@ Helpline: +91 84910 06127`;
                 <div className="flex flex-col sm:flex-row gap-2.5 pt-2 max-w-md mx-auto">
                   <button
                     type="button"
-                    onClick={() => {
-                      setEnlargeQrModal(false);
-                      handleGenerateInvoice();
-                    }}
-                    className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-all shadow-md shadow-emerald-500/25 cursor-pointer flex items-center justify-center gap-1.5"
-                    style={{ fontFamily: '"Space Grotesk", sans-serif' }}
-                  >
-                    <span className="material-symbols-outlined text-base">receipt_long</span>
-                    Generate Invoice
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setEnlargeQrModal(false)}
-                    className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+                    className="flex-1 py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
                   >
                     Back to POS
                   </button>
@@ -5496,20 +5458,8 @@ Helpline: +91 84910 06127`;
                   <div className="pt-2 flex flex-col sm:flex-row gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEnlargeQrModal(false);
-                        handleGenerateInvoice();
-                      }}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20 font-['Space_Grotesk']"
-                    >
-                      <span className="material-symbols-outlined text-sm">receipt_long</span>
-                      Generate Invoice (₹{grandTotal.toLocaleString("en-IN")})
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => setEnlargeQrModal(false)}
-                      className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
                     >
                       Back to POS (Esc)
                     </button>
