@@ -27,10 +27,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.6";
-const BOT_LAST_UPDATED = "29-Nov-2026, 10:15 PM IST";
-const BOT_RELEASE_TITLE = "Sales Funnel v2: Abandoned Cart Follow-up & Smart Upsell Bridge";
-const BOT_RELEASE_NOTES = "1. Fixed ReferenceError crash (detectedLocalityName) on general greetings & area-pending chats (fixes unanswered +91 99061 33986, +91 60065 87483, +91 99066 66455, and owner 'Hello' test). 2. Ignored WhatsApp Business Meta/IG Ad 'Automated greeting' (fromMe) so ads don't trigger 30m Human Entry AI pause. 3. Updated Zone 3 (7-11.5 km) to 4kg MOQ + historical MOQ explanation + OSRM Baghat pin reconciliation + 15s Gemini timeout.";
+const BOT_VERSION = "3.7.7";
+const BOT_LAST_UPDATED = "30-Nov-2026, 5:35 PM IST";
+const BOT_RELEASE_TITLE = "Payment-Only #link/#qr, Hyderpora/Downtown Geo Lock & Multi-Bug Hardening";
+const BOT_RELEASE_NOTES = "1. Fixed #qr/#link <amount> (incl. <₹300 like ₹145) payment-only mode so it never falls back to 2kg orders or Order Summary cards. 2. Scoped Green Avenue Enclave & added Downtown (Kawadara/Chattabal/Nawa Bazar/etc.) + location-downgrade protection. 3. Stripped dual payment URLs/blocks & sanitized Cashfree customer_name. 4. Hardened Smart Upsell Bridge for ready buyers, suppressed price-query [PAY_LINK], scrubbed Tier 1-4 leaks, ignored Razorpay/bank alerts & fixed Pampore Night/Follow-Up skips.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -1103,7 +1103,8 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:bismillah\s*colony)\b/i, name: "Bismillah Colony", dist: 1.8 },
   { pattern: /\b(?:habak|habbak|habback)\b/i, name: "Habak", dist: 1.8 },
   { pattern: /\b(?:bhat\s*mohalla)\b/i, name: "Bhat Mohalla", dist: 1.9 },
-  { pattern: /\b(?:green\s*avenue|al[\s\-]huda\s*colony|gulshan\s*nagar)\b/i, name: "Malabagh Extensions", dist: 0.8 },
+  { pattern: /\b(?:al[\s\-]huda\s*colony)\b/i, name: "Malabagh Extensions", dist: 0.8 },
+  { pattern: /\b(?:green\s*avenue(?!\s*enclave)|gulshan\s*nagar)\b/i, name: "Malabagh Extensions", dist: 0.8, isGenericColony: true },
   { pattern: /\b(?:tawheed\s*abad|tawheedabad)\b/i, name: "Tawheed Abad", dist: 2.0 },
   { pattern: /\b(?:noorabad|noor\s*abad)\b/i, name: "Noorabad", dist: 2.0 },
   { pattern: /\b(?:lal\s*bazar|lalbazar|molvi\s*stop)\b/i, name: "Lal Bazar", dist: 2.0 },
@@ -1171,18 +1172,26 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:safakadal|safa\s*kadal|sufakadal)\b/i, name: "Safakadal", dist: 5.4 },
   { pattern: /\b(?:rainawari|raina\s*wari|reinawari|ranvara|ranwara|ranawari|ranavari)\b/i, name: "Rainawari", dist: 5.4 },
   { pattern: /\b(?:khanyar|khan\s*yar)\b/i, name: "Khanyar", dist: 5.5 },
+  { pattern: /\b(?:kawadara|kawdara|kaw\s*dara|kawa\s*dara)\b/i, name: "Kawadara", dist: 5.5 },
   { pattern: /\b(?:shalimar|shalimar\s*bagh|shalimar\s*garden)\b/i, name: "Shalimar", dist: 5.5 },
   { pattern: /\b(?:mulphaq)\b/i, name: "Mulphaq", dist: 5.5 },
   { pattern: /\b(?:ali\s*kadal|ali\s*kadel|alikadal)\b/i, name: "Ali Kadal", dist: 5.8 },
   { pattern: /\b(?:rajouri\s*kadal|rajourikadal|rajouri\s*kadel)\b/i, name: "Rajouri Kadal", dist: 6.2 },
+  { pattern: /\b(?:nawa\s*bazar|nawabazar|nawab\s*bazar)\b/i, name: "Nawa Bazar", dist: 6.4 },
   { pattern: /\b(?:saraf\s*kadal|sarafkadal)\b/i, name: "Saraf Kadal", dist: 6.5 },
   { pattern: /\b(?:bohri\s*kadal|bohrikadal|bhori\s*kadal|bhorikadal)\b/i, name: "Bohri Kadal", dist: 6.8 },
   { pattern: /\b(?:khalamul)\b/i, name: "Khalamul", dist: 5.9 },
   // ── Zone 3: Central & City Srinagar (7.0 to 11.5 km, Free Delivery on 4 kg+, 3 kg +₹69 / 2 kg +₹89 / 1 kg +₹130 fee) ──
   { pattern: /\b(?:zaina\s*kadal|zainakadal|zaina\s*kadel|new\s*zaina\s*kadal)\b/i, name: "Zaina Kadal", dist: 7.8, minKg: 4 },
   { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 4 },
+  { pattern: /\b(?:zaldagar|zal\s*dagar)\b/i, name: "Zaldagar", dist: 8.0, minKg: 4 },
+  { pattern: /\b(?:chattabal|chata\s*bal|chota\s*bal)\b/i, name: "Chattabal", dist: 8.5, minKg: 4 },
   { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 4 },
+  { pattern: /\b(?:karfali\s*mohalla|karfalimohalla)\b/i, name: "Karfali Mohalla", dist: 8.8, minKg: 4 },
+  { pattern: /\b(?:kaka\s*sarai|kakasarai)\b/i, name: "Kaka Sarai", dist: 8.8, minKg: 4 },
   { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
+  { pattern: /\b(?:tankipora|tanki\s*pora)\b/i, name: "Tankipora", dist: 9.2, minKg: 4 },
+  { pattern: /\b(?:kani\s*kadal|kanikadal)\b/i, name: "Kani Kadal", dist: 9.2, minKg: 4 },
   { pattern: /\b(?:karan\s*nagar|karannagar)\b/i, name: "Karan Nagar", dist: 9.5, minKg: 4 },
   { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 9.5, minKg: 4 },
   { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
@@ -1322,18 +1331,45 @@ function matchPlaceNameBoundary(name, cleanText) {
   return new RegExp(`${startBoundary}${esc}${endBoundary}`, "i").test(cleanText);
 }
 
+function shouldAcceptLocalityUpdate(prevMeta, newLoc, userText = "") {
+  if (!newLoc || newLoc.status !== "IN_ZONE") return false;
+  if (!prevMeta || prevMeta.distanceKm == null || !prevMeta.localityName || /^(?:srinagar|kashmir|area pending)$/i.test(String(prevMeta.localityName).trim())) {
+    return true;
+  }
+  const prevDist = Number(prevMeta.distanceKm);
+  const textStr = String(userText || "");
+  const hasExplicitSwitch = /\b(?:change|switch|instead|different\s*(?:area|address|location)|new\s*(?:address|location)|another\s*(?:area|address|location))\b/i.test(textStr);
+  if (prevMeta.latitude != null && prevMeta.longitude != null && !hasExplicitSwitch) {
+    return false;
+  }
+  if (newLoc.isGenericColony && prevDist > 4.0 && !hasExplicitSwitch) {
+    return false;
+  }
+  const looksLikeStreetDetail = /\b(?:house|h\.?\s*no|flat|floor|lane|gali|street|enclave|colony|near|opp|opposite|behind|beside|gate|shelter)\b/i.test(textStr);
+  if (prevDist > 7.0 && Number(newLoc.dist) < prevDist - 4.0 && looksLikeStreetDetail && !hasExplicitSwitch) {
+    return false;
+  }
+  return true;
+}
+
 function detectSrinagarLocality(text, { skipPincode = false } = {}) {
   if (!text) return null;
   const cleanText = normalizeCustomerText(text);
   const ignoreMalabaghStore = isMalabaghStoreReference(cleanText);
 
-  // 1. High-priority hardcoded localities
+  // 1. High-priority hardcoded localities (defer ambiguous generic colony names until specific/out-zone areas are checked)
+  let genericFallbackMatch = null;
   for (const item of KNOWN_IN_ZONE_AREAS) {
     if (ignoreMalabaghStore && /^malabagh$/i.test(item.name)) continue;
     if (item.pattern.test(cleanText)) {
       const minKg = item.minKg || getMinKgForDistance(item.dist);
       const tier = item.dist <= 4.0 ? "0-4km" : item.dist <= 7.0 ? "4-7km" : item.dist <= 11.5 ? "7-11.5km" : "11.5-16km";
-      return { status: "IN_ZONE", name: item.name, dist: item.dist, minKg, tier };
+      const matchObj = { status: "IN_ZONE", name: item.name, dist: item.dist, minKg, tier, ...(item.isGenericColony ? { isGenericColony: true } : {}) };
+      if (item.isGenericColony) {
+        if (!genericFallbackMatch) genericFallbackMatch = matchObj;
+        continue;
+      }
+      return matchObj;
     }
   }
 
@@ -1351,11 +1387,16 @@ function detectSrinagarLocality(text, { skipPincode = false } = {}) {
     }
   }
 
-  // 3. Known out-of-zone areas BEFORE generic landmark DB so "Near J&K Bank, Pampore" stays OUT_ZONE
+  // 3. Known out-of-zone areas BEFORE generic landmark DB & generic colonies so "Green Avenue Pampore" stays OUT_ZONE
   for (const item of KNOWN_OUT_ZONE_AREAS) {
     if (item.pattern.test(cleanText)) {
       return { status: "OUT_ZONE", name: item.name };
     }
+  }
+
+  // Return deferred generic colony match only when no specific neighborhood or out-zone city matched
+  if (genericFallbackMatch) {
+    return genericFallbackMatch;
   }
 
   // 4. Srinagar places and landmarks (delivery_zone_db.json) — exclude generic POIs/banks/mosques
@@ -1481,14 +1522,24 @@ async function geocodeAddressWithNominatim(query) {
 // In-Memory Geocoding Cache & Address Intent Filter to eliminate 5-10s network lag
 const geoCache = new Map();
 
-function hasAddressIndicator(text) {
+function hasAddressIndicator(text, allowBareAreaReply = false) {
   if (!text || text.length < 3 || text.length > 180) return false;
   const lower = text.toLowerCase().trim();
   // Filter out general conversation, pricing, greetings, reorders
-  if (/^(?:hi|hello|hey|salam|salaam|price|rate|rates|trout|fish|available|today|order|clean|cleaned|gutted|whole|yes|no|ok|haan|ha|ji|repeat|same|wahi|send|bhej|bhejo|book|kardo|how much|kya rate|kitna)[!.,\s]*$/i.test(lower)) {
+  if (/^(?:hi|hello|hey|salam|salaam|price|rate|rates|trout|fish|available|today|order|clean|cleaned|gutted|whole|yes|no|ok|okay|haan|ha|ji|repeat|same|wahi|send|bhej|bhejo|book|kardo|how much|kya rate|kitna|thanks?|thank\s*you)[!.,\s]*$/i.test(lower)) {
     return false;
   }
-  return /\b(?:near|opp|opposite|behind|beside|road|lane|street|sector|colony|enclave|bazar|chowk|mohalla|kadal|bridge|hospital|school|college|gate|complex|residency|address|location|delivery\s*to)\b|[a-z]{3,}(?:nagar|bagh|pora|wari|kadal|abad)\b/i.test(lower);
+  if (/\b(?:near|opp|opposite|behind|beside|road|lane|street|sector|colony|enclave|bazar|bazaar|chowk|mohalla|kadal|bridge|hospital|school|college|gate|complex|residency|address|location|delivery\s*to)\b|[a-z]{3,}(?:nagar|bagh|pora|pore|wari|kadal|abad|dara|hama|gam|gund|mar|kote|bal)\b/i.test(lower)) {
+    return true;
+  }
+  // When bot just asked "Which area in Srinagar...", allow bare 1-4 word locality names (e.g. "Kawadara")
+  if (allowBareAreaReply) {
+    const cleanedWords = lower.replace(/[^a-z\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+    if (cleanedWords.length >= 1 && cleanedWords.length <= 4 && !/\b(?:kg|kilo|kilos|price|rate|fish|trout|delivery|order|tomorrow|today|morning|evening|afternoon|cash|cod|qr|link|pay|online|available|menu|cancel)\b/i.test(lower)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function resolveUnknownLocalityWithApi(text) {
@@ -1809,8 +1860,11 @@ async function createCashfreePaymentLink({ amount, customerPhone, customerName, 
   const hasDelivery = /\(\s*\+?[^)]*(?:express|special)?\s*delivery\s*\)/i.test(cleanDesc) || (weightKg && numAmount > Math.round(weightKg * rate) + 5);
   const isFreeDelivery = weightKg && weightKg >= 2 && !hasDelivery;
 
+  const isPaymentOnlyPurpose = /\b(?:payment\s*only|balance\s*payment)\b/i.test(cleanDesc);
   let cfTitle = "";
-  if (weightKg) {
+  if (isPaymentOnlyPurpose) {
+    cfTitle = cleanDesc || "Balance / Direct Payment - Urban Trout";
+  } else if (weightKg) {
     cfTitle = `${weightKg} kg ${cutTitle}`;
     if (hasDelivery || isFreeDelivery || isGutted) cfTitle += " - Express Delivery";
     else cfTitle += " - Self Pickup";
@@ -1823,38 +1877,50 @@ async function createCashfreePaymentLink({ amount, customerPhone, customerName, 
   }
   cfTitle = cfTitle.slice(0, 100);
 
-  const safeCustomerName = String(customerName || "Valued Customer").trim().slice(0, 45) || "Valued Customer";
+  const sanitizedRawName = String(customerName || "")
+    .replace(/\(\s*\+?91[\d\s\-]*\)/gi, "")
+    .replace(/\+?91[\s\-]?[6-9]\d{9}/g, "")
+    .replace(/[^a-zA-Z\s.'-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 45);
+  const safeCustomerName = (sanitizedRawName && !/^(?:customer|valued\s*customer|guest)$/i.test(sanitizedRawName))
+    ? sanitizedRawName
+    : "Valued Customer";
   const expiryIso = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
 
-  const buildPayload = (useRealPhone = true) => JSON.stringify({
-    link_id: `link_${ref.toLowerCase().replace(/[^a-z0-9]/g, "_")}_${Date.now().toString().slice(-4)}`.slice(0, 48),
-    link_amount: Number(numAmount.toFixed(2)),
-    link_currency: "INR",
-    link_purpose: cfTitle,
-    link_expiry_time: expiryIso,
-    link_partial_payments: false,
-    link_notify: { send_sms: false, send_email: false },
-    customer_details: {
-      customer_phone: (useRealPhone && isValidContact) ? `91${cleanPhone}` : "919999999999",
-      customer_name: safeCustomerName
-    },
-    link_meta: {
-      upi_intent: true,
-      payment_methods: "upi",
-      notify_url: "https://urbantrout.in/api/cashfree/webhook"
-    },
-    link_notes: {
-      order_ref: String(ref).slice(0, 60),
-      channel: "WHATSAPP_AI_AGENT",
-      customer_name: safeCustomerName,
-      items_summary: String(description || cfTitle).slice(0, 120),
-      ...(isValidContact ? { customer_phone: cleanPhone } : {}),
-      ...(googleMapsUrl ? { google_maps_url: String(googleMapsUrl).slice(0, 120) } : {}),
-      ...(latitude ? { latitude: String(latitude) } : {}),
-      ...(longitude ? { longitude: String(longitude) } : {}),
-      ...(distanceKm ? { distance_km: String(distanceKm) } : {})
-    }
-  });
+  const buildPayload = (useRealPhone = true, useFallbackName = false) => {
+    const resolvedPayloadName = useFallbackName ? "Valued Customer" : safeCustomerName;
+    return JSON.stringify({
+      link_id: `link_${ref.toLowerCase().replace(/[^a-z0-9]/g, "_")}_${Date.now().toString().slice(-4)}`.slice(0, 48),
+      link_amount: Number(numAmount.toFixed(2)),
+      link_currency: "INR",
+      link_purpose: cfTitle,
+      link_expiry_time: expiryIso,
+      link_partial_payments: false,
+      link_notify: { send_sms: false, send_email: false },
+      customer_details: {
+        customer_phone: (useRealPhone && isValidContact) ? `91${cleanPhone}` : "919999999999",
+        customer_name: resolvedPayloadName
+      },
+      link_meta: {
+        upi_intent: true,
+        payment_methods: "upi",
+        notify_url: "https://urbantrout.in/api/cashfree/webhook"
+      },
+      link_notes: {
+        order_ref: String(ref).slice(0, 60),
+        channel: "WHATSAPP_AI_AGENT",
+        customer_name: resolvedPayloadName,
+        items_summary: String(description || cfTitle).slice(0, 120),
+        ...(isValidContact ? { customer_phone: cleanPhone } : {}),
+        ...(googleMapsUrl ? { google_maps_url: String(googleMapsUrl).slice(0, 120) } : {}),
+        ...(latitude ? { latitude: String(latitude) } : {}),
+        ...(longitude ? { longitude: String(longitude) } : {}),
+        ...(distanceKm ? { distance_km: String(distanceKm) } : {})
+      }
+    });
+  };
 
   const executeCfRequest = (postData) => new Promise((resolve, reject) => {
     const req = https.request("https://api.cashfree.com/pg/links", {
@@ -1904,13 +1970,10 @@ async function createCashfreePaymentLink({ amount, customerPhone, customerName, 
   });
 
   try {
-    return await executeCfRequest(buildPayload(true));
+    return await executeCfRequest(buildPayload(true, false));
   } catch (err) {
-    if (isValidContact) {
-      console.warn(`Cashfree link creation failed with customer contact (${err.message}). Retrying with placeholder contact...`);
-      return await executeCfRequest(buildPayload(false));
-    }
-    throw err;
+    console.warn(`Cashfree link creation failed (${err.message}). Retrying with safe placeholder contact & customer name...`);
+    return await executeCfRequest(buildPayload(false, true));
   }
 }
 
@@ -2066,14 +2129,17 @@ async function generatePaymentWithWaterfall({
 }
 
 
-// Strip redundant inline order summary cards or pricing bullet lists authored by Gemini before injecting an authoritative card
+// Strip redundant inline order summary cards, duplicate payment link blocks, or hallucinated URLs authored by Gemini before injecting an authoritative card
 function stripInlineOrderSummaries(text = "") {
   return String(text || "")
-    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*)?\*?(?:URBAN TROUT\s*[•·-]\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*(?:\n(?![ \t]*(?:\[PAY_LINK:|\[HDFC_QR:|⚡))[^\n]*)*?(?=\n\s*\n\s*(?![•\-\*📷🕒📍])|\n\[(?:PAY_LINK|HDFC_QR):|$)/gi, "")
-    .replace(/(?:^|\n)\s*[•\-\*]\s*(?:\*)?(?:Order|Item|Rate|Fish Price|Fish Amount|Doorstep Delivery|Cold-Chain Delivery|Express Delivery|Express Delivery Fee|Delivery|Delivery Fee|Express Courier|Packaging|Total Payable):(?:\*)?[^\n]*/gi, "")
+    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*|💳\s*|📸\s*)?\*?(?:URBAN TROUT\s*[•·-]\s*)?\*?(?:Order Summary|ORDER SUMMARY|1-TAP PAYMENT LINK|PAYMENT LINK|HDFC SMARTHUB UPI QR|PAYMENT DETAILS)\b[^\n]*(?:\n(?![ \t]*(?:\[PAY_LINK:|\[HDFC_QR:|⚡))[^\n]*)*?(?=\n\s*\n\s*(?![•\-\*📷🕒📍🔗💳])|\n\[(?:PAY_LINK|HDFC_QR):|$)/gi, "")
+    .replace(/(?:^|\n)\s*[•\-\*]\s*(?:\*)?(?:Order|Item|Rate|Fish Price|Fish Amount|Doorstep Delivery|Cold-Chain Delivery|Express Delivery|Express Delivery Fee|Delivery|Delivery Fee|Delivery Slot|Express Courier|Packaging|Total Payable|Amount|Ref|Name|Customer Phone):(?:\*)?[^\n]*/gi, "")
     .replace(/(?:^|\n)\s*[•\-\*]\s*\*?\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\s+(?:Cleaned|Whole|Sabut|Rainbow|Fresh|Trout)[^\n]*₹[\d,]+[^\n]*/gi, "")
     .replace(/(?:^|\n)\s*[•\-\*]?\s*(?:\*)?Total Payable:(?:\*)?\s*\*?₹[\d,]+\*?/gi, "")
-    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*)?\*?(?:Order Summary|ORDER SUMMARY)\b[^\n]*:\s*(?=\n\s*\n|$)/gi, "")
+    .replace(/(?:^|\n)[^\n]*(?:Tap\s+(?:to\s+Pay\s+Instantly|Secure\s+1-Tap\s+Link\s+to\s+Pay)|Instant\s+Payment\s+Link|Secure\s+1-Tap\s+Payment\s+Link)[^\n]*/gi, "")
+    .replace(/https?:\/\/(?:urbantrout\.in\/p(?:ay)?\/[A-Za-z0-9_-]+|payments\.cashfree\.com\/[^\s)\]]+|rzp\.io\/[^\s)\]]+)/gi, "")
+    .replace(/(?:^|\n)\s*(?:Supports\s+Google\s+Pay[^\n]*|_\((?:Same active link|Click the link to pay)[^\n]*|_\*\(Live harvest begins[^\n]*|\*\(Live harvest begins[^\n]*)/gi, "")
+    .replace(/(?:^|\n)\s*(?:Here\s+is\s+(?:your\s+)?|Your\s+(?:updated\s+)?)?(?:🧾\s*|💳\s*)?\*?(?:Order Summary|ORDER SUMMARY|1-TAP PAYMENT LINK)\b[^\n]*:\s*(?=\n\s*\n|$)/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -2184,6 +2250,50 @@ Supports Google Pay, PhonePe, Paytm, J&K Bank mPay & All UPI Apps.
 
 🕒 _${slotDisplay}_${weatherCardLine}
 📍 _Delivered directly to your shared GPS pin. Please keep your phone reachable — our Express Dispatch Partner calls prior to arrival for a prompt location-based handover._`;
+}
+
+// Payment-only card / caption for #link <amount> and #qr <amount> (balance/extra payments — no items/packaging/delivery slot)
+function formatPaymentOnlyCard({
+  orderRef,
+  amount,
+  customerName,
+  customerPhone,
+  payUrl,
+  bankDetailsText,
+  isHdfcQr = false,
+  isReused = false
+}) {
+  const parsedAmt = Number(String(amount ?? "").replace(/[^\d.]/g, ""));
+  const numericAmount = Number.isFinite(parsedAmt) ? parsedAmt : 0;
+  const custPhoneLine = customerPhone ? `• *Customer Phone:* ${formatPhoneDisplay(customerPhone)}\n` : "";
+  const custNameLine = (customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(customerName))
+    ? `• *Name:* ${customerName}\n`
+    : "";
+
+  if (isHdfcQr) {
+    return `📸 *URBAN TROUT • PAYMENT ONLY QR*\n` +
+      `• *Payment Type:* Payment Only (Balance / Direct Payment)\n` +
+      custNameLine +
+      custPhoneLine +
+      `• *Amount:* *₹${numericAmount.toLocaleString("en-IN")}* (Exact Amount Locked)\n` +
+      `• *Ref:* #${orderRef || "LIVE"}\n\n` +
+      `📲 *Scan this Locked Amount QR with Any UPI App* (Google Pay, PhonePe, Paytm, or J&K Bank mPay)\n` +
+      `🔒 _Amount is pre-filled & locked automatically upon scanning._\n` +
+      `👉 _Once paid, kindly share your payment screenshot here for instant confirmation._ 🐟`;
+  }
+
+  const validPayUrl = (payUrl && typeof payUrl === "string" && /^https?:\/\//i.test(payUrl.trim()) && !/\/urbantrout\.in\/?$/i.test(payUrl.trim()))
+    ? `🔗 *Tap to Pay Instantly:* ${payUrl.trim()}\n_(${isReused ? "Same active payment link — c" : "C"}lick the link to pay directly using Google Pay, PhonePe, Paytm, or J&K Bank mPay!)_`
+    : "";
+  const bankSuffix = (!validPayUrl && bankDetailsText) ? `\n\n${bankDetailsText}` : "";
+
+  return `💳 *URBAN TROUT • PAYMENT LINK (#${orderRef || "LIVE"})*\n` +
+    `• *Payment Type:* Payment Only (Balance / Direct Payment)\n` +
+    custNameLine +
+    custPhoneLine +
+    `• *Amount:* *₹${numericAmount.toLocaleString("en-IN")}*\n` +
+    `• *Ref:* #${orderRef || "LIVE"}\n\n` +
+    `${validPayUrl}${bankSuffix}`.trim();
 }
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -4794,15 +4904,17 @@ CRITICAL VIP REORDERING & GREETING INSTRUCTIONS:
     }
   }
 
-  // Multi-tier Maps API resolution: ONLY if userMessage explicitly contains address keywords
-  if (!detectedLoc && hasAddressIndicator(userMessage)) {
+  // Multi-tier Maps API resolution: ONLY if userMessage explicitly contains address keywords OR bot just asked for area
+  const lastModelMsgForLoc = history.filter(h => h && h.role === "model").pop()?.text || "";
+  const botAskedAreaForLoc = /(?:which\s+area|delivery\s+area|share\s+(?:your\s+)?(?:whatsapp\s+)?(?:location|area|pin)|which\s+locality|deliver\s+to\??)/i.test(lastModelMsgForLoc);
+  if (!detectedLoc && hasAddressIndicator(userMessage, botAskedAreaForLoc)) {
     detectedLoc = await resolveUnknownLocalityWithApi(userMessage);
   }
   let localityContext = "";
   if (detectedLoc) {
     if (detectedLoc.status === "IN_ZONE") {
       // Save detected location in chat metadata ONLY when an active session GPS pin isn't already authoritative!
-      const prevMeta = chatMetadata[chatId];
+      const prevMeta = chatMetadata[chatId] || (customerPhone && chatMetadata[customerPhone]);
       const promptGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: prevMeta });
       if (promptGpsCtx.preferGpsDistance) {
         detectedLoc = {
@@ -4810,6 +4922,15 @@ CRITICAL VIP REORDERING & GREETING INSTRUCTIONS:
           dist: promptGpsCtx.distanceKm,
           minKg: getMinKgForDistance(promptGpsCtx.distanceKm),
           tier: promptGpsCtx.distanceKm <= 4.0 ? "0-4km" : promptGpsCtx.distanceKm <= 7.0 ? "4-7km" : promptGpsCtx.distanceKm <= 11.5 ? "7-11.5km" : "11.5-16km"
+        };
+      } else if (prevMeta && !shouldAcceptLocalityUpdate(prevMeta, detectedLoc, userMessage)) {
+        const preservedDist = Number(prevMeta.distanceKm);
+        detectedLoc = {
+          status: "IN_ZONE",
+          name: prevMeta.localityName,
+          dist: preservedDist,
+          minKg: getMinKgForDistance(preservedDist),
+          tier: preservedDist <= 4.0 ? "0-4km" : preservedDist <= 7.0 ? "4-7km" : preservedDist <= 11.5 ? "7-11.5km" : "11.5-16km"
         };
       } else if (!prevMeta || prevMeta.distanceKm !== detectedLoc.dist || prevMeta.localityName !== detectedLoc.name) {
         const updateIso = new Date().toISOString();
@@ -5041,11 +5162,12 @@ CRITICAL INSTRUCTION: Inform them politely that express delivery is restricted t
 CRITICAL REVENUE PROTECTION MANDATE (ZERO BLIND DISCARDING):
 NEVER ASSUME OR GUESS THAT AN UNFAMILIAR LOCALITY IS OUTSIDE OUR DELIVERY ZONE!
 NEVER tell the customer that their area is outside our delivery zone unless it is a confirmed outside city!
+⛔ STRICT ANTI-HALLUCINATION MANDATE: DO NOT SAY "We deliver express to <Area>" AND DO NOT INVENT OR QUOTE ANY DELIVERY FEE (NEVER guess ₹95, single trip fee, etc.) OR TOTAL UNTIL THEIR DISTANCE IS VERIFIED!
 ⚠️ STRICT LOCATION-FIRST LAW: DO NOT OUTPUT [PAY_LINK: ...]!
 Payment links CANNOT be generated until the customer's delivery area / location pin in Srinagar is identified.
 ${currentWeather.isBadWeather ? `${globalWeatherPolicy.weatherIcon} ACTIVE WEATHER NOTE: Due to active ${globalWeatherPolicy.weatherNoun} across Srinagar right now, express delivery operates within *${WEATHER_RESTRICT_RADIUS_KM} km* from Malabagh (with slight weather delay) and is temporarily paused beyond *${WEATHER_RESTRICT_RADIUS_KM} km*. Ask for their area/pin first so we can check!` : ""}
-INSTRUCTION: If the customer is inquiring about delivery, or asked for fish/price without mentioning their location, state our rates (₹580/kg Cleaned & Gutted) and politely ask for their area AND WhatsApp location pin or Google Maps link:
-"Which area in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)? Please share your WhatsApp location pin or Google Maps link so our system can calculate delivery details for pin-point express delivery (packed fresh in food-grade biodegradable polythene, 0% ice) and send your payment link right away! 🐟"
+INSTRUCTION: State ONLY our fish rate (₹580/kg Cleaned & Gutted) and politely ask for their area OR WhatsApp location pin / Google Maps link so our system can verify their exact distance and delivery charge:
+"Cleaned & Gutted pan-ready Rainbow Trout is ₹580/kg! To check express delivery availability and exact charges for your location, please share your *WhatsApp location pin or Google Maps link* (or confirm the nearest main Srinagar locality) and I will send your payment link right away! 🐟"
 ======================================================`;
     }
   }
@@ -5117,8 +5239,16 @@ INSTRUCTION: If the customer is inquiring about delivery, or asked for fish/pric
   ) {
     const uMinKg = getMinKgForDistance(upsellDist);
     const uReqKg = upsellParsedQty.weightKg;
+    const modelHistForUpsell = (history || []).filter(h => h && h.role === "model").map(h => h.text || "").join(" ");
+    const botAlreadyPitchedFreeMoq = /(?:free\s+(?:express\s+)?delivery\s+(?:is\s+on|on|starts?\s+at|for|minimum|strictly\s+on)\s*(?:3|4|5)\s*kg|minimum\s+order\s+(?:is\s+|of\s+)?(?:3|4|5)\s*kg|quick\s+saving\s+tip|add\s+just\s*\d+(?:\.\d+)?\s*(?:more\s+)?kg)/i.test(modelHistForUpsell);
+    const hasReadyStreetAddress = /(?:^\s*\d+\s+[a-z]{3,}|\b(?:house|h\.?\s*no|plot|flat|lane|street|road|colony|enclave|near|opp|opposite|behind|sector|mohalla)\b)/i.test(userMessage);
+    const readyBuyerReadyForLink = Boolean(
+      upsellMeta.upsellAttempted ||
+      botAlreadyPitchedFreeMoq ||
+      hasReadyStreetAddress
+    );
 
-    if (uReqKg < uMinKg && !upsellMeta.upsellAttempted) {
+    if (uReqKg < uMinKg && !readyBuyerReadyForLink) {
       // First time below MOQ -> pitch one-time upsell to unlock FREE delivery
       const fishPrice = Math.round(uReqKg * 580);
       const uFee = getDeliveryFeeForDistance(upsellDist, uReqKg, fastSurgeActive);
@@ -5157,8 +5287,8 @@ INSTRUCTION: If the customer is inquiring about delivery, or asked for fish/pric
       if (cleanPhone && chatMetadata[cleanPhone]) chatMetadata[cleanPhone].lastBotMsgTime = Date.now();
       saveChatMetadata();
       return upsellMsg;
-    } else if (upsellMeta.upsellAttempted && uReqKg > 0) {
-      // Customer already saw the upsell once (picked original qty OR accepted upgrade) -> generate real Cashfree link immediately!
+    } else if (uReqKg > 0 && (upsellMeta.upsellAttempted || (uReqKg < uMinKg && readyBuyerReadyForLink))) {
+      // Customer already saw the MOQ pitch OR provided street/GPS pin ready to order -> generate real Cashfree link immediately!
       if (chatMetadata[chatId]) {
         chatMetadata[chatId].upsellAttempted = false;
         delete chatMetadata[chatId].upsellOrigKg;
@@ -5981,7 +6111,7 @@ CRITICAL READABILITY & MAXIMUM BREVITY MANDATE (ANSWER ONLY WHAT IS REQUIRED):
    🛵 *Express delivery across Srinagar* (FREE on eligible orders)
    • Do NOT put "3–5 kg", fee ranges, or "shared GPS location" in the opening welcome or before knowing their area! Once they tell you their area, share their exact delivery terms cleanly.
 7. TERMINOLOGY: Always use "Live Vending Center" (located in Malabagh). NEVER say "Malabagh Vending Center".
-8. STRICT PROHIBITION: NEVER MENTION ZONE NUMBERS (ZONE 1, 2, 3, 4), KM RANGES, "doorstep", "cold-chain", "cold chain", "chilled", "subsidized", "subsidy", "70%", "30%", "Rapido", OR "third-party" TO CUSTOMERS!
+8. STRICT PROHIBITION: NEVER MENTION ZONE OR TIER NUMBERS (ZONE 1–4, TIER 1–4), KM RANGES, "doorstep", "cold-chain", "cold chain", "chilled", "subsidized", "subsidy", "70%", "30%", "Rapido", OR "third-party" TO CUSTOMERS!
    • PACKAGING SILENCE RULE: NEVER volunteer "biodegradable polythene", "polythene", or "0% ice" in welcome messages or routine replies! ONLY explain "packed fresh in 100% food-grade biodegradable polythene (0% ice)" if the customer explicitly asks how it is packed or asks about ice/freshness.
    • ALWAYS speak naturally using locality names: "Great! We deliver express to [Locality] within 2 hours!" or "for nearby areas like Malabagh, Soura, Hazratbal".
    • State the free delivery policy warmly once you know their area: e.g. "For Hyderpora, express delivery is 100% FREE on 5 kg or more!"
@@ -6045,7 +6175,8 @@ CONVERSATION FLOW & GREETING RULE:
 ${stageInstruction}
 
 SPECIAL SYSTEM CAPABILITY (CASHFREE PAYMENT LINK GENERATOR):
-4-TIER DELIVERY DISTANCES & EXPRESS FEE PRICING:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR ACTIVE (4:00 PM – 8:00 PM IST) — +₹40 evening rush surcharge is included in all delivery tags below. Eligible free delivery packs (2 kg / 3 kg / 4 kg / 5 kg) remain 100% FREE!" : ""}
+DISTANCE-BASED EXPRESS DELIVERY PRICING:${isEveningSurge ? "\n⚡ CURRENT TIME: EVENING RUSH HOUR ACTIVE (4:00 PM – 8:00 PM IST) — +₹40 evening rush surcharge is included in all delivery tags below. Eligible free delivery packs (2 kg / 3 kg / 4 kg / 5 kg) remain 100% FREE!" : ""}
+• IMPORTANT: NEVER send [PAY_LINK: ...] when a customer is ONLY asking for a price ("2kg price", "how much for 2kg", "rate?"). Answer pricing briefly and ask if they'd like to confirm & receive the payment link!
 1. NEARBY AREAS (0 to 4.0 km from Malabagh — Core Area: Malabagh, Soura, Hazratbal, Lal Bazar, Zakura):
    - Free Delivery MOQ: 2 KG or more
    - Cleaned & Gutted: 2 kg = ₹1,160 | 3 kg = ₹1,740 | 4 kg = ₹2,320 | 5 kg = ₹2,900 (100% FREE delivery)
@@ -6151,15 +6282,15 @@ ${fridayOperatingNote}
        DO NOT REPEAT ADVANCE PAYMENT! Immediately pivot to our Live Vending Center in Malabagh for cash purchase:
        "For cash payment, you are warmly welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday, 8:00 AM to 8:00 PM) where you can pick live trout directly from our cold-water tanks and pay with cash on the spot! 🐟
        📍 Counter Location: https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
-4. DELIVERY RADIUS & 4-TIER MOQ MANDATE:
+4. DELIVERY RADIUS & DISTANCE-BASED MOQ MANDATE:
    - Fast express deliveries (packed in 100% food-grade biodegradable polythene with 0% ice) are offered up to 16 km across Srinagar & nearby Ganderbal!
-   - TIER 1 (0 to 4.0 km): 100% FREE on 2 kg+ (Cleaned & Gutted ₹1,160). 1 kg express delivery = ₹625 (₹45 fee).
+   - NEARBY AREAS (0 to 4.0 km): 100% FREE on 2 kg+ (Cleaned & Gutted ₹1,160). 1 kg express delivery = ₹625 (₹45 fee).
      Confirmed areas: Malabagh, Mirza Bagh, Naseem Bagh, Hazratbal, Habak, Zakura, Batapora, Buchpora, Soura, Ahmad Nagar, 90 Feet Road, Illahi Bagh, Nowshera, Bagh Ali Mardan Khan, Lal Bazar, Botakadal, Saderbal, Kanitar, Nigeen, Ashaie Bagh, Umer Colony, Usman Colony, Bilal Colony, Zoonimar, Tailbal.
-   - TIER 2 (4.0 to 7.0 km): 100% FREE on 3 kg+ (Cleaned & Gutted ₹1,740). 2 kg = ₹1,215 (₹55 fee). 1 kg = ₹655 (₹75 fee).
-     Confirmed areas: Gulab Bagh, Zadibal, Pandach, Hawal, Badamwari, Madin Sahib, Alamgari Bazar, Saida Kadal, Nagbal, Kathi Darwaza, Mirak Shah Colony, Rainawari, Khanyar, Nowhatta, Gojwara, Shalimar, Gassu (~5.8–6.5km), Eidgah, Narwara, Safakadal, Ali Kadal, Bakura, Shuhama, Sangam.
-   - TIER 3 (7.0 to 11.5 km): 100% FREE on 4 kg+ (Cleaned & Gutted ₹2,320). 3 kg = ₹1,809 (₹69 fee). 2 kg = ₹1,249 (₹89 fee). 1 kg = ₹710 (₹130 fee).
-     Confirmed areas: Karan Nagar, Khayam, Munawarabad, Dalgate, Qamarwari, Nishat, Brein, Balgarden, Parimpora, Beehama (Ganderbal, ~10.9km), Qamaria (Ganderbal, ~11.0km).
-   - TIER 4 (11.5 to 16.0 km — South Srinagar, Outer Corridor & In-Range Ganderbal): 100% FREE on 5 kg family bulk pack (Cleaned & Gutted ₹2,900). 4 kg = ₹2,429 (₹109 fee). 3 kg = ₹1,869 (₹129 fee). 2 kg = ₹1,299 (₹139 fee). 1 kg = ₹770 (₹190 fee).
+   - MID SRINAGAR (4.0 to 7.0 km): 100% FREE on 3 kg+ (Cleaned & Gutted ₹1,740). 2 kg = ₹1,215 (₹55 fee). 1 kg = ₹655 (₹75 fee).
+     Confirmed areas: Gulab Bagh, Zadibal, Pandach, Hawal, Badamwari, Madin Sahib, Alamgari Bazar, Saida Kadal, Nagbal, Kathi Darwaza, Mirak Shah Colony, Rainawari, Khanyar, Kawadara, Nawa Bazar, Nowhatta, Gojwara, Shalimar, Gassu (~5.8–6.5km), Eidgah, Narwara, Safakadal, Ali Kadal, Bakura, Shuhama, Sangam.
+   - CENTRAL & CITY SRINAGAR (7.0 to 11.5 km): 100% FREE on 4 kg+ (Cleaned & Gutted ₹2,320). 3 kg = ₹1,809 (₹69 fee). 2 kg = ₹1,249 (₹89 fee). 1 kg = ₹710 (₹130 fee).
+     Confirmed areas: Karan Nagar, Chattabal, Zaldagar, Tankipora, Kani Kadal, Kaka Sarai, Karfali Mohalla, Khayam, Munawarabad, Dalgate, Qamarwari, Nishat, Brein, Balgarden, Parimpora, Beehama (Ganderbal, ~10.9km), Qamaria (Ganderbal, ~11.0km).
+   - SOUTH SRINAGAR, OUTER CORRIDOR & IN-RANGE GANDERBAL (11.5 to 16.0 km): 100% FREE on 5 kg family bulk pack (Cleaned & Gutted ₹2,900). 4 kg = ₹2,429 (₹109 fee). 3 kg = ₹1,869 (₹129 fee). 2 kg = ₹1,299 (₹139 fee). 1 kg = ₹770 (₹190 fee).
      Confirmed areas: Tulip Garden (~13.5km), Cheshmashahi (~12.4km), Botanical Garden (~13.8km), Ganderbal Town (~11.8km), Wayil (~11.8km), Manigam (~11.8km), Duderhama (~12.3km), Saloora (~13.3km), Kurhama (~14.1km), Barsoo (~15.5km), Lal Chowk (~11.8km), Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Road / Humhama, Nowgam, Hyderpora, Rawalpora, Barzulla, Baghat Barzulla, Rambagh, Solina, Gogji Bagh, Wazir Bagh, Tulsi Bagh, Hazuri Bagh, Iqbal Park, Sonwar, Indira Nagar, Badami Bagh, Batwara, Bemina, Alochi Bagh, Magarmal Bagh, Chanapora, Natipora, Bagh-e-Mehtab, Kralpora, Rangreth, Lasjan, Padshahi Bagh, Pantha Chowk, Soiteng, Pandrathan, Athwajan, Pohru, Mochu, HMT, Zainakote, Umerabad.
    - CONFIRMED OUT-ZONE AREAS (> 16 km & OUTER DISTRICTS): Outer Ganderbal / Kangan (>16 km: Kangan, Safapora, Manasbal, Tullamulla, Nunar, Gund, Sonamarg, etc.), Bagati Kanipora (BK Pora), Pampore, Chadoora, Lawaypora, Narbal, Harwan, Budgam, Ompora, Baramulla, Anantnag, Jammu.
      No delivery to outer districts or beyond 16 km to preserve live-harvest freshness with 0% ice biodegradable packaging. Direct them to visit Live Vending Center in Malabagh.
@@ -6305,8 +6436,18 @@ STRICT FORMATTING RULE: Keep messages SHORT, visually organized with empty lines
       activeTurnPrompt = `[📅 SATURDAY ADVANCE BOOKING (FRIDAY TODAY): Customer is booking/updating an order for TOMORROW (Saturday) or requesting payment to lock their Saturday slot! Do NOT ask "Would you like Saturday?" all over again — confirm their exact Saturday delivery details, pricing, and output the [PAY_LINK: TOTAL : DESCRIPTION] (or [HDFC_QR: ...] if QR requested) immediately if weight & location are known!]\n\n${activeTurnPrompt}`;
     }
   }
+  const nightMetaLoc = (chatMetadata && (chatMetadata[chatId] || (cleanPhone && chatMetadata[cleanPhone]))) || {};
+  const isOutZoneForNight = Boolean(
+    (detectedLoc && detectedLoc.status === "OUT_ZONE") ||
+    (nightMetaLoc.distanceKm != null && Number(nightMetaLoc.distanceKm) > 16.0) ||
+    evaluateInactiveFollowUpSkip(nightMetaLoc, history).reason === "outside_zone"
+  );
   if (isNightAfter9PM) {
-    activeTurnPrompt = `[🛑 STRICT NIGHT PROTOCOL ACTIVE: Current time in Srinagar is ${istTimeStr}. Same-day deliveries CLOSED at 8:00 PM. Physical tanks and harvest are closed for the night. We start taking fresh live-harvest orders tomorrow morning from 8:00 AM sharp! ABSOLUTELY NEVER promise delivery tonight or within 1-2 hours! Offer/schedule delivery ONLY for TOMORROW (Morning 8-11 AM, Afternoon 12-3 PM, Evening 4-7 PM).]\n\n${activeTurnPrompt}`;
+    if (isOutZoneForNight) {
+      activeTurnPrompt = `[🛑 OUT-OF-ZONE LOCATION CONFIRMED (NIGHT TIME): Customer's area (${detectedLoc?.name || nightMetaLoc?.localityName || "outside 16 km"}) is STRICTLY OUTSIDE our 16 km express delivery zone! ABSOLUTELY NEVER offer or promise home delivery tomorrow morning/afternoon/evening! Acknowledge warmly and remind them they are welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday 8:00 AM – 8:00 PM).]\n\n${activeTurnPrompt}`;
+    } else {
+      activeTurnPrompt = `[🛑 STRICT NIGHT PROTOCOL ACTIVE: Current time in Srinagar is ${istTimeStr}. Same-day deliveries CLOSED at 8:00 PM. Physical tanks and harvest are closed for the night. We start taking fresh live-harvest orders tomorrow morning from 8:00 AM sharp! ABSOLUTELY NEVER promise delivery tonight or within 1-2 hours! Offer/schedule delivery ONLY for TOMORROW (Morning 8-11 AM, Afternoon 12-3 PM, Evening 4-7 PM).]\n\n${activeTurnPrompt}`;
+    }
   } else if (isEarlyPreDawn) {
     activeTurnPrompt = `[🌅 EARLY MORNING ACTIVE: Today is ${todayDayName}. Current time in Srinagar is ${istTimeStr}. We start taking live orders and harvesting from 8:00 AM sharp TODAY! Schedule delivery for TODAY in the 8:00 AM – 11:00 AM morning slot. Under NO circumstances say 'tomorrow'! Today's harvest begins at 8:00 AM.]\n\n${activeTurnPrompt}`;
   }
@@ -6716,8 +6857,18 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
             Boolean(parsedQuantity && /\b(?:tomorrow|kal|saturday|hafta|advance)\b/i.test(userMessage));
 
           const isWholeLink = /\b(?:whole|sabut)\b/i.test(desc);
+          const isStrictPriceInquiry =
+            /(?:^|\b)(?:price|rate|rates|cost|charge|charges|kitna|kitne|kya\s*(?:rate|price|cost|charges?)|how\s*much|pp|p\.p)(?:\b|\?|$)/i.test(userMessage) &&
+            !/\b(?:send\s*(?:link|qr|scanner|order)|book|confirm|order\s*(?:now|kar|kardo|place)|bhejo|bhej\s*do|pay\s*link|payment\s*link|make\s*(?:order|link)|lock\s*my)\b/i.test(userMessage) &&
+            !isExplicitQrScannerAsk(userMessage);
 
-          if (isExplicitCodInsistence(userMessage)) {
+          if (isStrictPriceInquiry) {
+            console.log(`[Price Query Guard] Suppressed premature payment link for pure price inquiry ("${userMessage.slice(0, 40)}") in ${chatId}.`);
+            rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
+            if (!/(?:would you like|confirm|location pin|send your|payment link)/i.test(rawReply)) {
+              rawReply += `\n\nWould you like me to generate your instant payment link to lock fresh harvest, and please share your WhatsApp location pin for delivery? 🐟`;
+            }
+          } else if (isExplicitCodInsistence(userMessage)) {
             console.log(`[COD Shield] Suppressed unrequested payment link/QR because customer explicitly asked to pay on delivery (${chatId}).`);
             rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
             if (!/Send Link/i.test(rawReply)) {
@@ -6758,6 +6909,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
               }
               if (!detectedLocMatch) {
                 const candidateMsgs = [userMessage, ...userRecentMsgs.slice(0, 3)];
+                const botAskedAreaPay = /(?:which\s+area|delivery\s+area|share\s+(?:your\s+)?(?:whatsapp\s+)?(?:location|area|pin)|which\s+locality|deliver\s+to\??)/i.test(lastModelMsgForLoc);
                 for (const rawCand of candidateMsgs) {
                   const cleanedCand = String(rawCand || "")
                     .replace(/\b\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\b/gi, " ")
@@ -6765,24 +6917,30 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                     .replace(/\s+/g, " ")
                     .trim();
                   if (!cleanedCand || cleanedCand.length < 3 || isGreeting || isExplicitCodInsistence(cleanedCand)) continue;
-                  const hasAddrClue = /\b(?:at|near|in|to|sector|colony|bagh|nagar|chowk|road|rd|pora|pore|bal|kadal|gali|lane|street|mohalla|enclave|housing|vihar|bridge|bund|marg|deliver(?:y)?|area|location|pin(?:code)?|190\d{3})\b/i.test(cleanedCand);
-                  if (hasAddrClue) {
+                  if (hasAddressIndicator(cleanedCand, rawCand === userMessage && botAskedAreaPay)) {
                     detectedLocMatch = await resolveUnknownLocalityWithApi(cleanedCand);
                     if (detectedLocMatch) break;
                   }
                 }
               }
 
-              // ACTIVE GPS PIN OR CONVERSATION OVERRIDES STALE SAVED LOCATION!
+              // ACTIVE GPS PIN OR CONVERSATION OVERRIDES STALE SAVED LOCATION (EXCEPT GUARDED DOWNGRADES)!
               const payGpsCtx = resolveAuthoritativeGpsContext({ chatHist: history, savedMeta: savedLoc });
               let custDist = null;
               let activeLocalityName = null;
               if (payGpsCtx.preferGpsDistance) {
                 custDist = payGpsCtx.distanceKm;
-                activeLocalityName = (detectedLocMatch && detectedLocMatch.status === "IN_ZONE")
+                activeLocalityName = (detectedLocMatch && detectedLocMatch.status === "IN_ZONE" && shouldAcceptLocalityUpdate(savedLoc, detectedLocMatch, userMessage))
                   ? detectedLocMatch.name
-                  : (payGpsCtx.localityName || null);
-              } else if (detectedLocMatch && detectedLocMatch.status === "IN_ZONE") {
+                  : (payGpsCtx.localityName || savedLoc?.localityName || null);
+              } else if (detectedLocMatch && detectedLocMatch.status === "OUT_ZONE") {
+                custDist = 999;
+                activeLocalityName = detectedLocMatch.name;
+              } else if (
+                detectedLocMatch &&
+                detectedLocMatch.status === "IN_ZONE" &&
+                shouldAcceptLocalityUpdate(savedLoc, detectedLocMatch, userMessage)
+              ) {
                 custDist = detectedLocMatch.dist;
                 activeLocalityName = detectedLocMatch.name;
                 // Update metadata with the new locality from this conversation
@@ -6805,9 +6963,6 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
                   }
                 }
                 saveChatMetadata();
-              } else if (detectedLocMatch && detectedLocMatch.status === "OUT_ZONE") {
-                custDist = 999;
-                activeLocalityName = detectedLocMatch.name;
               } else if (savedLoc && savedLoc.distanceKm != null && ((savedLoc.latitude != null && savedLoc.longitude != null) || (savedLoc.localityName && !/^(?:srinagar|kashmir)$/i.test(savedLoc.localityName.trim())))) {
                 custDist = savedLoc.distanceKm;
                 activeLocalityName = savedLoc.localityName;
@@ -6878,7 +7033,13 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
 
               if (custDist === null) {
                 console.log(`[Link Guard] Blocked payment link for ${chatId} - location is UNVERIFIED. Asking for area name or pin.`);
-                rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(rawReply.replace(payMatch[0], "").trim()));
+                rawReply = stripDanglingPaymentLinkLeadIns(stripInlineOrderSummaries(
+                  rawReply
+                    .replace(payMatch[0], "")
+                    .replace(/(?:^|\n)[^\n]*\bWe\s+deliver\s+express\s+to\b[^\n]*/gi, "")
+                    .replace(/(?:^|\n)[^\n]*\b(?:Single\s+trip\s+fee)\b[^\n]*/gi, "")
+                    .trim()
+                ));
                 const alreadyAsksPin = /(?:whatsapp\s+location\s+pin|google\s*maps\s*link|which\s+area(?:\s+in\s+srinagar)?\s+should\s+we\s+deliver)/i.test(rawReply);
                 if (!alreadyAsksPin) {
                   const knownHint = activeLocalityName || savedLoc?.localityName;
@@ -7149,22 +7310,29 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
         rawReply = rawReply.replace(/([^\n\s])\s*•\s*/g, "$1\n• ");
         // 4. Ensure numbered lists (e.g. "1. ") start on their own fresh line
         rawReply = rawReply.replace(/([:!?.\n])\s*(\d+\.\s+)/g, "$1\n$2");
-        // ─── STRICT ANTI-ZONE SANITIZER (PURGE ALL LOGISTICS JARGON BEFORE SENDING) ───
-        rawReply = rawReply.replace(/\b(?:in\s+your\s+area\s+)?\(Zone\s*[1-4]\)/gi, "");
-        rawReply = rawReply.replace(/\bmin(?:imum)?\s*2\s*kg\s*for\s*Zone\s*1,\s*3\s*kg\s*for\s*Zone\s*2\s*(?:&|and)\s*3,\s*4\s*kg\s*for\s*Zone\s*4\b/gi, "min 2 kg for nearby areas, 3–5 kg for wider Srinagar areas");
-        rawReply = rawReply.replace(/\b(?:min(?:imum)?\s*order\s*)?2\s*kg\s*for\s*Zone\s*1[^,\n)]*,\s*3\s*kg\s*for\s*Zone\s*2[^,\n)]*,\s*4\s*kg\s*for\s*Zone\s*4\b/gi, "min 2 kg for nearby areas, 3–5 kg for wider Srinagar areas");
-        rawReply = rawReply.replace(/\bZone\s*1\s*\((?:0[-–]4\s*km|core\s*zone)\)/gi, "nearby areas");
-        rawReply = rawReply.replace(/\bZone\s*2\s*\(4[-–]7\s*km\)/gi, "mid Srinagar areas");
-        rawReply = rawReply.replace(/\bZone\s*3\s*\(7[-–]11\.5\s*km\)/gi, "central Srinagar areas");
-        rawReply = rawReply.replace(/\bZone\s*4\s*\(11\.5[-–]16\s*km\)/gi, "outer corridor areas");
-        rawReply = rawReply.replace(/\b(?:in\s+)?Zone\s*1\b/gi, "nearby areas");
-        rawReply = rawReply.replace(/\b(?:in\s+)?Zone\s*2\b/gi, "mid Srinagar");
-        rawReply = rawReply.replace(/\b(?:in\s+)?Zone\s*3\b/gi, "central Srinagar");
-        rawReply = rawReply.replace(/\b(?:in\s+)?Zone\s*4\b/gi, "outer Srinagar");
+        // ─── STRICT ANTI-ZONE & ANTI-TIER SANITIZER (PURGE ALL LOGISTICS JARGON BEFORE SENDING) ───
+        rawReply = rawReply.replace(/\b(?:in\s+your\s+area\s+)?\((?:Zone|Tier)\s*[1-4]\)/gi, "");
+        rawReply = rawReply.replace(/\bmin(?:imum)?\s*2\s*kg\s*for\s*(?:Zone|Tier)\s*1,\s*3\s*kg\s*for\s*(?:Zone|Tier)\s*2\s*(?:&|and)\s*3,\s*4\s*kg\s*for\s*(?:Zone|Tier)\s*4\b/gi, "min 2 kg for nearby areas, 3–5 kg for wider Srinagar areas");
+        rawReply = rawReply.replace(/\b(?:min(?:imum)?\s*order\s*)?2\s*kg\s*for\s*(?:Zone|Tier)\s*1[^,\n)]*,\s*3\s*kg\s*for\s*(?:Zone|Tier)\s*2[^,\n)]*,\s*4\s*kg\s*for\s*(?:Zone|Tier)\s*4\b/gi, "min 2 kg for nearby areas, 3–5 kg for wider Srinagar areas");
+        rawReply = rawReply.replace(/\b(?:Zone|Tier)\s*1\s*\((?:0[-–]4\s*km|core\s*zone)\)/gi, "nearby areas");
+        rawReply = rawReply.replace(/\b(?:Zone|Tier)\s*2\s*\(4[-–]7\s*km\)/gi, "mid Srinagar areas");
+        rawReply = rawReply.replace(/\b(?:Zone|Tier)\s*3\s*\(7[-–]11\.5\s*km\)/gi, "central Srinagar areas");
+        rawReply = rawReply.replace(/\b(?:Zone|Tier)\s*4\s*\(11\.5[-–]16\s*km\)/gi, "outer corridor areas");
+        rawReply = rawReply.replace(/\b(?:in\s+)?(?:Zone|Tier)\s*1\b/gi, (m) => (/^\s*in\b/i.test(m) ? "in nearby areas" : "nearby areas"));
+        rawReply = rawReply.replace(/\b(?:in\s+)?(?:Zone|Tier)\s*2\b/gi, (m) => (/^\s*in\b/i.test(m) ? "in mid Srinagar" : "mid Srinagar"));
+        rawReply = rawReply.replace(/\b(?:in\s+)?(?:Zone|Tier)\s*3\b/gi, (m) => (/^\s*in\b/i.test(m) ? "in central Srinagar" : "central Srinagar"));
+        rawReply = rawReply.replace(/\b(?:in\s+)?(?:Zone|Tier)\s*4\b/gi, (m) => (/^\s*in\b/i.test(m) ? "in outer Srinagar" : "outer Srinagar"));
         rawReply = rawReply.replace(/\b(?:in\s+our\s+|in\s+)?greater\s+srinagar\s*(?:express\s*delivery\s*zone|delivery\s*zone|areas?|zone)?\b/gi, "Srinagar");
         rawReply = rawReply.replace(/\bgreater\s+srinagar\b/gi, "Srinagar");
         rawReply = rawReply.replace(/\(\s*greater\s+srinagar\s*(?:area)?\s*\)/gi, "");
         rawReply = rawReply.replace(/\b(?:khyber\s*hospital|masjid\s*aishan\s*sahab\s*sarfi)\b/gi, "Srinagar");
+        const hasVerifiedLocForFeeSan = Boolean(
+          (detectedLoc && detectedLoc.status === "IN_ZONE") ||
+          (chatMetadata[chatId]?.distanceKm != null && chatMetadata[chatId]?.localityName && !/^(?:srinagar|kashmir)$/i.test(chatMetadata[chatId].localityName.trim()))
+        );
+        if (!hasVerifiedLocForFeeSan && !vipProfile && !existingOrder && !todayOrderForCustomer) {
+          rawReply = rawReply.replace(/(?:^|\n)[^\n]*\bSingle\s+trip\s+fee\b[^\n]*/gi, "").trim();
+        }
         // ─── STRICT PROHIBITION ON "AI FLEX" & BOT BOASTING ───
         rawReply = rawReply
           .replace(/[-–—]?\s*(?:Jammu\s*&\s*Kashmir(?:’s|'s)?\s*(?:very\s*)?first\s*startup\s*(?:to\s*integrate|integrating|featuring|with|to\s*deliver)?\s*(?:an\s*)?(?:AI(?:\s*sales)?\s*assistant|AI|fresh)?(?:\s*on\s*WhatsApp)?)[!.,\s–—\-]*/gi, "")
@@ -7422,25 +7590,41 @@ function isChatManuallyPaused(jid, phone = null) {
 }
 
 /** Evaluates whether a conversation should be excluded from an automated follow-up nudge. */
+// Detect automated payment-gateway / banking settlement WhatsApp notifications (Razorpay, Cashfree, HDFC, etc.)
+function isAutomatedGatewayOrSystemAlert(text = "") {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  const hasGatewayAlert = /\b(?:razorpay|cashfree|paytm\s*business|phonepe\s*business|hdfc\s*smarthub|bharatpe|instamojo)\b/i.test(t) &&
+    /\b(?:settlement|utr|mid\b|initiated\s+to\s+your\s+bank|payout|credited|debited|transaction\s*alert|do\s*not\s*reply|noreply|auto[\s-]?generated)\b/i.test(t);
+  const hasSettlementNotice = /\b(?:settlement\s+worth|initiated\s+to\s+your\s+bank\s+account|credited\s+to\s+your\s+bank\s+account|utr\s*(?:no|number|#)|mid\s*-\s*[a-z0-9]{6,})\b/i.test(t) &&
+    !/\b(?:kg|kilos?|trout|fish|order\s*(?:fish|trout)|deliver)\b/i.test(t);
+  return Boolean(hasGatewayAlert || hasSettlementNotice);
+}
+
 function evaluateInactiveFollowUpSkip(meta = {}, history = []) {
   const allHistoryText = (history || []).map(h => h?.text || "").join(" ");
+  const allModelText = (history || []).filter(h => h && h.role === "model").map(h => h.text || "").join(" ");
   const genuineUserMsgs = (history || []).filter(h => h && h.role === "user" && !isSyntheticSystemNote(h.text));
   const userHistoryText = genuineUserMsgs.map(h => h.text || "").join(" ");
   const lastUserText = String(genuineUserMsgs[genuineUserMsgs.length - 1]?.text || "").trim();
   const lastModelText = String((history || []).filter(h => h && h.role === "model").pop()?.text || "");
 
+  const metaOutZoneMatch = Boolean(meta?.localityName && KNOWN_OUT_ZONE_AREAS.some(a => a.pattern.test(String(meta.localityName))));
+  const userMentionedOutZone = KNOWN_OUT_ZONE_AREAS.some(a => a.pattern.test(userHistoryText)) && !(meta.distanceKm != null && meta.distanceKm <= 16.0);
   const isRefusedOutside =
     (meta.distanceKm !== null && meta.distanceKm !== undefined && meta.distanceKm > 16.0) ||
-    /(?:outside\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|delivery\s*(?:perimeter|zone))|beyond\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|express\s+delivery|delivery\s*(?:perimeter|zone|range|area))|not\s+available\s+for\s+your\s+location|limited\s+to\s+16\s*km|do\s+not\s+deliver\s+outside|cannot\s+deliver\s+(?:outside|to\s+(?:jammu|anantnag|baramulla|sopore|pulwama|shopian|kulgam|kupwara|pampore))|strictly\s+within\s+srinagar)/i.test(allHistoryText);
+    metaOutZoneMatch ||
+    userMentionedOutZone ||
+    /(?:outside\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|delivery\s*(?:perimeter|zone|range|area))|beyond\s+(?:our\s+)?(?:\d+(?:\.\d+)?\s*km|express\s+delivery|delivery\s*(?:perimeter|zone|range|area))|not\s+available\s+(?:in|for)\s+(?:your\s+location|[a-z]+)|(?:limited|restricted)\s+to\s+16\s*km|do\s+not\s+deliver\s+outside|cannot\s+deliver\s+(?:outside|to\s+(?:jammu|anantnag|baramulla|sopore|pulwama|shopian|kulgam|kupwara|pampore|budgam|chadoora|harwan|lawaypora))|strictly\s+(?:within\s+srinagar|up\s+to\s+16))/i.test(allHistoryText);
   if (isRefusedOutside) return { skip: true, reason: "outside_zone" };
 
-  const lastBotOfferedWalkinCounter = /(?:visit\s+our\s+Live\s+Vending\s+Center|look\s+forward\s+to\s+welcoming\s+you\s+to\s+our\s+Live\s+Vending\s+Center)/i.test(lastModelText);
+  const anyBotOfferedWalkinCounter = /(?:visit\s+our\s+Live\s+Vending\s+Center|welcome\s+to\s+visit\s+our\s+Live\s+Vending\s+Center|look\s+forward\s+to\s+welcoming\s+you\s+to\s+our\s+Live\s+Vending\s+Center)/i.test(allModelText);
   const isDeclined =
     meta.declined === true ||
     meta.autoResponder === true ||
     /\b(?:no\s*need|no\s*thanks?|not\s*now|cancel\s*(?:it|order)?|nahi\s*chahiye|na\s*bhejo|mat\s*bhejo|expensive|mehenga|khareed\s*liya|already\s*(?:bought|ordered|taken)|don'?t\s*send|rehne\s*do|nahi\s*lena)\b/i.test(userHistoryText) ||
     genuineUserMsgs.some(m => /^(?:no|nope|nah|nahi)[!.,\s]*$/i.test(String(m.text || "").trim())) ||
-    (/^(?:ok|okay|sure|haan|hanji|thanks?|thank\s*you)[!.,\s🙏👍]*$/i.test(lastUserText) && lastBotOfferedWalkinCounter) ||
+    (/^(?:ok|okay|sure|haan|hanji|thanks?|thank\s*you)[!.,\s🙏👍]*$/i.test(lastUserText) && anyBotOfferedWalkinCounter) ||
     /look\s+forward\s+to\s+welcoming\s+you\s+to\s+our\s+Live\s+Vending\s+Center/i.test(lastModelText);
   if (isDeclined) return { skip: true, reason: "declined_or_walkin" };
 
@@ -7493,7 +7677,7 @@ async function checkInactiveLeadsFollowUp(sock) {
       }
 
       const isAdLeadChat = /check\s+delivery\s+time\s+to\s+my\s+area/i.test(meta.lastUserText || "");
-      const minWaitMins = isAdLeadChat ? 15 : 60;
+      const minWaitMins = isAdLeadChat ? 45 : 60;
       if (elapsedMinutes >= minWaitMins && elapsedMinutes <= 1440) {
         const metaDigits = String(meta.phone || resolvedPhone || (chatId.includes("@s.whatsapp.net") ? chatId.split("@")[0] : "")).replace(/\D/g, "");
         const cleanPhone = metaDigits.length >= 10 && !/^\d{14,}$/.test(metaDigits) ? metaDigits.slice(-10) : "";
@@ -7747,33 +7931,61 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
   // Parse weight: matches e.g. 2kg, 2 kg, 2.5kg, 3 kilos, or #2 +89 (excluding +fee, 10-digit phones, road/feet numbers)
   let weightKg = null;
   const weightMatchWithUnit = withoutPhonesAndPlusFees.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?|kgs)\b/i);
+  const withoutWeights = withoutPhonesAndPlusFees
+    .replace(/\b\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\b/gi, " ")
+    .replace(/#\s*(?:qr|scanner|link|pay|order|amount|total|paid|confirm)?/gi, " ");
+
+  let directTotalAmount = null;
+
   if (weightMatchWithUnit) {
     weightKg = Math.round(parseFloat(weightMatchWithUnit[1]) * 100) / 100;
-  } else {
-    // Only treat a bare number <= 50 as weight when there's no flat >=300 total amount right next to command
-    const candidateSmall = withoutPhonesAndPlusFees.match(/#?\s*(?:qr|scanner|link|order|pay|paid|confirm)?\s*(\d+(?:\.\d+)?)\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?))/i);
+  } else if (deliveryFee > 0) {
+    // Explicit "+deliveryFee" without "kg" (e.g. "#2 +89" or "#qr 2 +149") -> leading number <= 25 is kg
+    const candidateSmall = withoutWeights.match(/\b(\d+(?:\.\d+)?)\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?))/i);
     if (candidateSmall) {
       const val = parseFloat(candidateSmall[1]);
-      if (val > 0 && val <= 50) {
+      if (val > 0 && val <= 25) {
         weightKg = Math.round(val * 100) / 100;
+      }
+    }
+  } else {
+    // No explicit weight unit AND no explicit +fee: distinguish e.g. "#qr 2 149" vs "#qr 145" / "#link 145" / "#qr 1740"
+    const numericTokens = [...withoutWeights.matchAll(/(rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?)\b)/gi)]
+      .map(m => ({ hasCurrencyPrefix: Boolean(m[1]), val: parseFloat(m[2]) }))
+      .filter(t => Number.isFinite(t.val) && t.val > 0);
+
+    if (
+      numericTokens.length >= 2 &&
+      !numericTokens[0].hasCurrencyPrefix &&
+      numericTokens[0].val > 0 &&
+      numericTokens[0].val <= 25 &&
+      numericTokens[1].val >= 30 &&
+      numericTokens[1].val <= 599
+    ) {
+      // Owner wrote e.g. "#2 149" (2 kg + ₹149 delivery)
+      weightKg = Math.round(numericTokens[0].val * 100) / 100;
+    } else {
+      const amountTok = numericTokens.find(t =>
+        (t.hasCurrencyPrefix && t.val >= 10 && t.val <= 100000) ||
+        (t.val >= 30 && t.val <= 100000)
+      );
+      if (amountTok) {
+        directTotalAmount = Math.round(amountTok.val);
+      } else if (numericTokens.length >= 1 && numericTokens[0].val > 0 && numericTokens[0].val <= 25) {
+        weightKg = Math.round(numericTokens[0].val * 100) / 100;
       }
     }
   }
 
-  // Extract flat custom total amount:
-  // - With explicit weight (e.g. #paid 2kg 1000): only treat >= 600 as flat agreed total (30..599 remains standalone fee e.g. #2kg 149)
-  // - Without weight (e.g. #Paid 1000, #paid 9876543210 1259, #qr 1740): treat any >= 300 as flat total
-  let directTotalAmount = null;
-  const withoutWeights = withoutPhonesAndPlusFees
-    .replace(/\b\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\b/gi, " ")
-    .replace(/#\s*(?:qr|scanner|link|pay|order|amount|total|paid|confirm)?/gi, " ");
-  const minDirectThreshold = weightKg ? 600 : 300;
-  const flatMatches = withoutWeights.matchAll(/(?:rs\.?|inr|₹)?\s*(\d{3,6})\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?)\b)/gi);
-  for (const m of flatMatches) {
-    const val = parseInt(m[1], 10);
-    if (val >= minDirectThreshold && val <= 100000) {
-      directTotalAmount = val;
-      break;
+  // With explicit weight (e.g. #paid 2kg 1000): treat >= 600 as flat agreed total (30..599 stays standalone fee)
+  if (weightKg && !directTotalAmount) {
+    const flatMatches = withoutWeights.matchAll(/(?:rs\.?|inr|₹)?\s*(\d{3,6})\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?)\b)/gi);
+    for (const m of flatMatches) {
+      const val = parseInt(m[1], 10);
+      if (val >= 600 && val <= 100000) {
+        directTotalAmount = val;
+        break;
+      }
     }
   }
 
@@ -7781,7 +7993,7 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
     weightKg = defaultWeightIfMissing;
   }
 
-  // Fallback standalone delivery fee if owner typed e.g. "#2kg 149" or "#paid 2kg 200" without '+' sign
+  // Fallback standalone delivery fee ONLY when weightKm was given (e.g. "#2kg 149" without '+')
   if (deliveryFee === 0 && weightKg && !directTotalAmount) {
     const stripped = withoutWeights
       .replace(new RegExp(`\\b${weightKg}\\b`, "gi"), " ");
@@ -7796,6 +8008,7 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
   const rate = isWhole ? 540 : 580;
   const prodType = isWhole ? "Whole Fresh Trout" : "Cleaned & Gutted (Pan-ready)";
   const shortProdType = isWhole ? "Whole Fresh Trout" : "Cleaned & Gutted";
+  const isPaymentOnly = Boolean(directTotalAmount && !weightKg);
 
   let totalAmount = null;
   let itemDesc = null;
@@ -7805,7 +8018,7 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
     if (weightKg) {
       itemDesc = `${weightKg} kg ${prodType}${deliveryFee > 0 ? ` (+₹${deliveryFee} Express Delivery)` : ""}`;
     } else {
-      itemDesc = `${prodType} Order`;
+      itemDesc = `Payment Only (₹${totalAmount})`;
     }
   } else if (weightKg) {
     const fishTotal = Math.round(weightKg * rate);
@@ -7834,6 +8047,7 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
     .replace(/(?:delivery|del|d|shipping|charge|charges|fee)\s*(?:fee|charges?)?\s*(?:is|=|:|\+)?\s*(?:rs\.?|inr|₹)?\s*\d+/gi, "")
     .replace(/\b\d+\s*(?:rs\.?|inr|₹)?\s*(?:delivery|del|shipping|charge|charges|fee)\b/gi, "")
     .replace(/\b(?:delivery|charge|charges|fee|shipping|express)\b/gi, "")
+    .replace(/(?:rs\.?|inr|₹)\s*\d+(?:\.\d+)?/gi, "")
     .replace(/\b([3-9]\d|[1-5]\d{2})\b/g, "")
     .replace(/\b\d{3,6}\b/g, "")
     .replace(/[+*#$]/g, " ")
@@ -7861,7 +8075,8 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
     itemDesc,
     targetCustPhone,
     targetCustName,
-    notesText
+    notesText,
+    isPaymentOnly
   };
 }
 
@@ -7871,8 +8086,8 @@ function parsePaymentMessageSnapshot(rawText = "") {
   if (!txt) return null;
 
   const amtMatch =
-    txt.match(/(?:Amount|Total Payable|Total)\s*:\s*₹?\s*([\d,]{3,7})\b/i) ||
-    txt.match(/\[(?:HDFC SmartHub QR|1-Tap Payment Link|Bank Details)\s+₹\s*([\d,]{3,7})\]/i);
+    txt.match(/(?:Amount(?:\s*Payable)?|Total Payable|Total)\s*:\s*₹?\s*([\d,]{2,7})\b/i) ||
+    txt.match(/\[(?:HDFC SmartHub QR|1-Tap Payment Link|Bank Details)\s+₹\s*([\d,]{2,7})\]/i);
   const amount = amtMatch ? parseInt(amtMatch[1].replace(/,/g, ""), 10) : null;
 
   const itemMatch = txt.match(/^\s*[•\-*]?\s*(?:Order|Items?)\s*:\s*([^\n\r]+)/im);
@@ -8265,7 +8480,7 @@ async function startBot() {
     }
   });
 
-  async function dispatchLockedQrImage(sock, remoteJid, { cleanPhone, raw10, customerName, forceAmount, forceRef, forceDesc, forceDeliveryFee = 0, preferHdfcQr = false, bypassLocationGuard = false, bypassHumanOverride = false, triggerUserText = null, chatHist = [] }) {
+  async function dispatchLockedQrImage(sock, remoteJid, { cleanPhone, raw10, customerName, forceAmount, forceRef, forceDesc, forceDeliveryFee = 0, isPaymentOnly = false, preferHdfcQr = false, bypassLocationGuard = false, bypassHumanOverride = false, triggerUserText = null, chatHist = [] }) {
     try {
       if (!bypassHumanOverride && isChatManuallyPaused(remoteJid, cleanPhone || raw10)) {
         console.log(`[Locked QR Shield] Suppressed QR dispatch for ${remoteJid} — owner manual intervention active.`);
@@ -8337,9 +8552,9 @@ async function startBot() {
         return true; // Handled
       }
 
-      // 1. Resolve requested weight & cut type up-front (latest explicit customer weight overrides stale order weight)
+      // 1. Resolve requested weight & cut type up-front (skip for explicit payment-only #qr <amt> mode!)
       let latestUserWeightKg = null;
-      if (!forceAmount && !forceDesc && Array.isArray(chatHist)) {
+      if (!isPaymentOnly && !forceAmount && !forceDesc && Array.isArray(chatHist)) {
         for (let i = chatHist.length - 1; i >= 0; i--) {
           if (chatHist[i].role !== "user") continue; // ← SKIP ALL BOT MESSAGES
           const msgText = chatHist[i].text || "";
@@ -8354,25 +8569,27 @@ async function startBot() {
         }
       }
 
-      const descWeight = (forceDesc || targetOrder?.items || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
+      const descWeight = isPaymentOnly ? null : (forceDesc || targetOrder?.items || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
       const existingOrderWeightKg = descWeight ? parseFloat(descWeight[1]) : null;
-      const detectedWeightKg = (!forceAmount && !forceDesc && latestUserWeightKg)
-        ? latestUserWeightKg
-        : (existingOrderWeightKg || latestUserWeightKg);
-      const weightChangedVsOrder = Boolean(detectedWeightKg && existingOrderWeightKg && Math.abs(detectedWeightKg - existingOrderWeightKg) > 0.01);
+      const detectedWeightKg = isPaymentOnly
+        ? null
+        : ((!forceAmount && !forceDesc && latestUserWeightKg)
+          ? latestUserWeightKg
+          : (existingOrderWeightKg || latestUserWeightKg));
+      const weightChangedVsOrder = Boolean(!isPaymentOnly && detectedWeightKg && existingOrderWeightKg && Math.abs(detectedWeightKg - existingOrderWeightKg) > 0.01);
 
       // Only check explicit forceDesc or targetOrder.items — NEVER bot disclaimers in chatHist!
-      const isWhole = /\b(?:whole|sabut)\b/i.test(forceDesc || targetOrder?.items || "");
+      const isWhole = !isPaymentOnly && /\b(?:whole|sabut)\b/i.test(forceDesc || targetOrder?.items || "");
       const baseUnitRate = isWhole ? 540 : 580;
-      const minExpectedBase = detectedWeightKg ? Math.round(detectedWeightKg * baseUnitRate) : 0;
+      const minExpectedBase = (!isPaymentOnly && detectedWeightKg) ? Math.round(detectedWeightKg * baseUnitRate) : 0;
 
-      // 2. Resolve numeric amount (ignore stale order amount when customer changed weight)
+      // 2. Resolve numeric amount (ignore stale order amount when customer changed weight or payment-only mode)
       let amt = forceAmount ? parseInt(String(forceAmount).replace(/,/g, ""), 10) : null;
-      if (!amt && !weightChangedVsOrder && targetOrder && targetOrder.amount) {
+      if (!isPaymentOnly && !amt && !weightChangedVsOrder && targetOrder && targetOrder.amount) {
         const m = String(targetOrder.amount).replace(/,/g, "").match(/(\d+)/);
         if (m) amt = parseFloat(m[1]);
       }
-      if (!amt && Array.isArray(chatHist)) {
+      if (!isPaymentOnly && !amt && Array.isArray(chatHist)) {
         for (let i = chatHist.length - 1; i >= 0; i--) {
           if (chatHist[i].role !== "user") continue;
           const t = chatHist[i].text || "";
@@ -8391,15 +8608,15 @@ async function startBot() {
       const isSurgeNow = (qrClosedFriday || qrWantsFutureNonEvening || (qrSlotStr && !qrSlotStr.includes("today") && !qrSlotStr.includes("within")))
         ? /\b(?:evening|shaam)\b/i.test(`${qrSlotStr} ${qrTriggerLower}`)
         : isCurrentEveningSurge();
-      const zoneDeliveryFee = (custDist !== null && detectedWeightKg)
+      const zoneDeliveryFee = (!isPaymentOnly && custDist !== null && detectedWeightKg)
         ? getDeliveryFeeForDistance(custDist, detectedWeightKg, isSurgeNow)
         : 0;
-      const effectiveDeliveryFee = Number(forceDeliveryFee) > 0
+      const effectiveDeliveryFee = (!isPaymentOnly && Number(forceDeliveryFee) > 0)
         ? Number(forceDeliveryFee)
         : zoneDeliveryFee;
 
       // If amount not explicitly determined yet, check if the bot previously quoted a total for this order weight
-      if (!amt || amt <= 0) {
+      if (!isPaymentOnly && (!amt || amt <= 0)) {
         if (Array.isArray(chatHist)) {
           for (let i = chatHist.length - 1; i >= 0; i--) {
             if (chatHist[i].role !== "model") continue;
@@ -8425,23 +8642,25 @@ async function startBot() {
       }
 
       // 🛡️ HARD AMOUNT & DELIVERY FEE INTEGRITY GUARD:
-      // Ensure non-manual QR/Link amounts strictly match zone base + effective delivery fee (prevents both undercharges & stale overcharges!)
+      // Ensure non-manual QR/Link amounts strictly match zone base + effective delivery fee (skip for payment-only #qr <amt>!)
       const minRequiredTotal = minExpectedBase + effectiveDeliveryFee;
-      const isCustomOwnerOrder = Boolean(forceAmount) || targetOrder?.createdBy === "OWNER_WHATSAPP_COMMAND";
+      const isCustomOwnerOrder = isPaymentOnly || Boolean(forceAmount) || targetOrder?.createdBy === "OWNER_WHATSAPP_COMMAND";
       let amtWasAutoCorrected = false;
-      if (detectedWeightKg && detectedWeightKg >= 1.0 && (amt < minRequiredTotal || (!isCustomOwnerOrder && custDist !== null && Math.abs(amt - minRequiredTotal) > 2))) {
+      if (!isPaymentOnly && detectedWeightKg && detectedWeightKg >= 1.0 && (amt < minRequiredTotal || (!isCustomOwnerOrder && custDist !== null && Math.abs(amt - minRequiredTotal) > 2))) {
         console.warn(`🚨 [QR AMOUNT GUARD] Resolved amt ₹${amt} differs from expected ₹${minRequiredTotal} for ${detectedWeightKg}kg at ${custDist}km. Auto-correcting to ₹${minRequiredTotal}!`);
         amt = minRequiredTotal;
         amtWasAutoCorrected = true;
       }
 
-      // 3. Resolve order reference (reuse active unpaid ref ONLY if amount/quantity hasn't changed)
-      const prevAmtMatch = targetOrder?.amount ? String(targetOrder.amount).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/) : null;
+      // 3. Resolve order reference (reuse active unpaid ref ONLY if amount/quantity hasn't changed and NOT payment-only)
+      const prevAmtMatch = (!isPaymentOnly && targetOrder?.amount) ? String(targetOrder.amount).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/) : null;
       const prevOrderAmt = prevAmtMatch ? Math.round(parseFloat(prevAmtMatch[1])) : null;
-      const isSameAmountAsPrev = !weightChangedVsOrder && !amtWasAutoCorrected && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
+      const isSameAmountAsPrev = !isPaymentOnly && !weightChangedVsOrder && !amtWasAutoCorrected && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
 
       // 4. Resolve items description
-      let itemsDesc = forceDesc || (isSameAmountAsPrev ? targetOrder?.items : null);
+      let itemsDesc = isPaymentOnly
+        ? (forceDesc || `Payment Only (₹${amt})`)
+        : (forceDesc || (isSameAmountAsPrev ? targetOrder?.items : null));
       if (!itemsDesc) {
         const cutName = isWhole ? "Whole Fresh Trout" : "Cleaned & Gutted";
         if (detectedWeightKg) {
@@ -8454,8 +8673,8 @@ async function startBot() {
       }
 
       // 5. Route between HDFC SmartHub Vyapar UPI QR (explicit QR/scanner ask) vs Cashfree 1-Tap Short Link (default)
-      const reusableQrLink = preferHdfcQr ? null : TodayOrderPool.findReusablePaymentLink(cleanPhone || raw10, remoteJid, amt);
-      let orderRef = forceRef || (reusableQrLink?.orderRef) || (isSameAmountAsPrev ? targetOrder?.orderRef : null) || `UT-WA-${Date.now().toString().slice(-8)}`;
+      const reusableQrLink = (preferHdfcQr || isPaymentOnly) ? null : TodayOrderPool.findReusablePaymentLink(cleanPhone || raw10, remoteJid, amt);
+      let orderRef = forceRef || (reusableQrLink?.orderRef) || (isSameAmountAsPrev ? targetOrder?.orderRef : null) || `${isPaymentOnly ? "UT-PAY" : "UT-WA"}-${Date.now().toString().slice(-8)}`;
 
       let paymentResult;
       if (preferHdfcQr) {
@@ -8562,20 +8781,31 @@ async function startBot() {
       );
       const qrSlotLine = qrResolvedSlot ? `• *Delivery Slot:* ${qrResolvedSlot}\n` : "";
 
-      const caption = (paymentResult.isHdfcQr
-        ? `📸 *URBAN TROUT • HDFC SMARTHUB UPI QR*\n`
-        : paymentResult.payUrl
-        ? `💳 *URBAN TROUT • 1-TAP PAYMENT LINK*\n`
-        : `🐟 *URBAN TROUT • PAYMENT DETAILS*\n`) +
-        `• *Order:* ${cleanItemDesc}\n` +
-        custNameLine +
-        custPhoneLine +
-        deliveryQrLine +
-        `• *Amount:* *₹${amt.toLocaleString("en-IN")}*${(paymentResult.isHdfcQr || paymentResult.payUrl) ? " (Exact Amount Locked)" : ""}\n` +
-        qrSlotLine +
-        `• *Ref:* #${orderRef}\n\n` +
-        payLinkLine +
-        `_Packed fresh in 100% food-grade biodegradable polythene (0% ice). Delivered directly to your shared GPS pin (our rider calls prior to arrival for a prompt handover at your shared pin)._${qrWeatherLine}${bankDetailsLine} 🚀`;
+      const caption = isPaymentOnly
+        ? formatPaymentOnlyCard({
+            orderRef,
+            amount: amt,
+            customerName,
+            customerPhone: custPhoneStr,
+            payUrl: paymentResult.payUrl,
+            bankDetailsText: paymentResult.bankDetailsText,
+            isHdfcQr: Boolean(paymentResult.isHdfcQr),
+            isReused: Boolean(paymentResult.isReused)
+          })
+        : ((paymentResult.isHdfcQr
+            ? `📸 *URBAN TROUT • HDFC SMARTHUB UPI QR*\n`
+            : paymentResult.payUrl
+            ? `💳 *URBAN TROUT • 1-TAP PAYMENT LINK*\n`
+            : `🐟 *URBAN TROUT • PAYMENT DETAILS*\n`) +
+            `• *Order:* ${cleanItemDesc}\n` +
+            custNameLine +
+            custPhoneLine +
+            deliveryQrLine +
+            `• *Amount:* *₹${amt.toLocaleString("en-IN")}*${(paymentResult.isHdfcQr || paymentResult.payUrl) ? " (Exact Amount Locked)" : ""}\n` +
+            qrSlotLine +
+            `• *Ref:* #${orderRef}\n\n` +
+            payLinkLine +
+            `_Packed fresh in 100% food-grade biodegradable polythene (0% ice). Delivered directly to your shared GPS pin (our rider calls prior to arrival for a prompt handover at your shared pin)._${qrWeatherLine}${bankDetailsLine} 🚀`);
 
       const qrMsg = paymentResult.qrBuffer
         ? await sock.sendMessage(remoteJid, { image: paymentResult.qrBuffer, caption })
@@ -8597,33 +8827,55 @@ async function startBot() {
 
       console.log(`💳 [${paymentResult.isHdfcQr ? "HDFC SmartHub UPI QR" : paymentResult.payUrl ? "Cashfree 1-Tap Link" : "Bank Fallback"} Dispatched] Sent ₹${amt} to ${formatPhoneDisplay(cleanPhone || raw10)} for #${orderRef}`);
 
-      // Update orders store (preserve original createdAt on reused link; reset createdAt on new link/amount)
-      const updatedOrder = {
-        ...(targetOrder || {}),
-        orderRef,
-        paymentLinkId: paymentResult.paymentLinkId || (isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null),
-        cashfreeLinkId: paymentResult.cashfreeLinkId || (isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null),
-        ...(paymentResult.isHdfcQr ? { paymentGateway: "HDFC SmartHub UPI", upiVpa: HDFC_COUNTER_VPA } : { paymentGateway: paymentResult.payUrl ? "Cashfree" : (targetOrder?.paymentGateway || "Bank Transfer") }),
-        chatId: remoteJid,
-        phone: cleanPhone || raw10,
-        name: customerName || targetOrder?.name || "Customer",
-        items: itemsDesc,
-        amount: `₹${amt}`,
-        deliveryFee: effectiveQrFee,
-        deliveryArea: targetOrder?.deliveryArea || locDetails?.localityName || savedLoc?.localityName || null,
-        distanceKm: targetOrder?.distanceKm ?? locDetails?.distanceKm ?? savedLoc?.distanceKm ?? null,
-        latitude: targetOrder?.latitude ?? locDetails?.latitude ?? savedLoc?.latitude ?? null,
-        longitude: targetOrder?.longitude ?? locDetails?.longitude ?? savedLoc?.longitude ?? null,
-        googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null,
-        status: targetOrder?.status?.includes("Paid")
-          ? targetOrder.status
-          : (paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
-        deliveryTime: qrResolvedSlot || targetOrder?.deliveryTime || null,
-        payUrl: paymentResult.payUrl || (isSameAmountAsPrev ? (targetOrder?.payUrl || null) : null),
-        ...(paymentResult.isReused ? { createdAt: targetOrder?.createdAt || new Date().toISOString() } : { createdAt: new Date().toISOString() }),
-        updatedAt: new Date().toISOString()
-      };
-      recordNewCustomerOrder((cleanPhone || raw10) || remoteJid, updatedOrder);
+      // Update orders store (for Payment Only, store separately under PAY-<ref> so active paid fish order is never overwritten)
+      const orderStorageKeyQr = isPaymentOnly ? `PAY-${orderRef}` : ((cleanPhone || raw10) || remoteJid);
+      const updatedOrder = isPaymentOnly
+        ? {
+            orderRef,
+            paymentLinkId: paymentResult.paymentLinkId || null,
+            cashfreeLinkId: paymentResult.cashfreeLinkId || null,
+            paymentGateway: paymentResult.isHdfcQr ? "HDFC SmartHub UPI" : (paymentResult.payUrl ? "Cashfree" : "Bank Transfer"),
+            chatId: remoteJid,
+            phone: cleanPhone || raw10,
+            name: customerName || targetOrder?.name || "Customer",
+            items: itemsDesc,
+            amount: `₹${amt}`,
+            deliveryFee: 0,
+            deliveryArea: "Payment Only",
+            isPaymentOnly: true,
+            status: paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : (paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
+            deliveryTime: "Payment Only",
+            payUrl: paymentResult.payUrl || null,
+            createdBy: "OWNER_WHATSAPP_COMMAND",
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          }
+        : {
+            ...(targetOrder || {}),
+            orderRef,
+            paymentLinkId: paymentResult.paymentLinkId || (isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null),
+            cashfreeLinkId: paymentResult.cashfreeLinkId || (isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null),
+            ...(paymentResult.isHdfcQr ? { paymentGateway: "HDFC SmartHub UPI", upiVpa: HDFC_COUNTER_VPA } : { paymentGateway: paymentResult.payUrl ? "Cashfree" : (targetOrder?.paymentGateway || "Bank Transfer") }),
+            chatId: remoteJid,
+            phone: cleanPhone || raw10,
+            name: customerName || targetOrder?.name || "Customer",
+            items: itemsDesc,
+            amount: `₹${amt}`,
+            deliveryFee: effectiveQrFee,
+            deliveryArea: targetOrder?.deliveryArea || locDetails?.localityName || savedLoc?.localityName || null,
+            distanceKm: targetOrder?.distanceKm ?? locDetails?.distanceKm ?? savedLoc?.distanceKm ?? null,
+            latitude: targetOrder?.latitude ?? locDetails?.latitude ?? savedLoc?.latitude ?? null,
+            longitude: targetOrder?.longitude ?? locDetails?.longitude ?? savedLoc?.longitude ?? null,
+            googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null,
+            status: targetOrder?.status?.includes("Paid")
+              ? targetOrder.status
+              : (paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
+            deliveryTime: qrResolvedSlot || targetOrder?.deliveryTime || null,
+            payUrl: paymentResult.payUrl || (isSameAmountAsPrev ? (targetOrder?.payUrl || null) : null),
+            ...(paymentResult.isReused ? { createdAt: targetOrder?.createdAt || new Date().toISOString() } : { createdAt: new Date().toISOString() }),
+            updatedAt: new Date().toISOString()
+          };
+      recordNewCustomerOrder(orderStorageKeyQr, updatedOrder);
 
       // Track in chat histories (persist triggering user message so follow-up turns remember tomorrow/slot context!)
       let hist = chatHistories.get(remoteJid) || [];
@@ -9131,6 +9383,7 @@ async function startBot() {
           forceAmount: finalAmt,
           forceDesc: finalDesc,
           forceDeliveryFee: parsed.deliveryFee || 0,
+          isPaymentOnly: Boolean(parsed.isPaymentOnly),
           preferHdfcQr: true,
           bypassLocationGuard: true,
           bypassHumanOverride: true,
@@ -9146,7 +9399,7 @@ async function startBot() {
               ? ` (${resolvedCustName})`
               : "";
             await sock.sendMessage(ownerDeskJid, {
-              text: `✅ *HDFC SmartHub UPI QR Dispatched!* 🐟\nDelivered ${finalAmt ? `*₹${finalAmt.toLocaleString("en-IN")}*` : "locked"}${parsed.deliveryFee > 0 ? ` (incl. +₹${parsed.deliveryFee} delivery)` : ""} locked HDFC QR directly to ${formatPhoneDisplay(targetPhone)}${nameNote}.\n\n👉 _Once paid on SmartHub, reply *$paid* in chat to confirm._`
+              text: `✅ *HDFC SmartHub UPI QR Dispatched!* 🐟\nDelivered ${finalAmt ? `*₹${finalAmt.toLocaleString("en-IN")}*` : "locked"}${parsed.isPaymentOnly ? " (Payment Only)" : (parsed.deliveryFee > 0 ? ` (incl. +₹${parsed.deliveryFee} delivery)` : "")} locked HDFC QR directly to ${formatPhoneDisplay(targetPhone)}${nameNote}.\n\n👉 _Once paid on SmartHub, reply *$paid* in chat to confirm._`
             });
           }
         } else {
@@ -9475,17 +9728,18 @@ async function startBot() {
             itemDesc,
             targetCustPhone,
             targetCustName,
-            notesText
+            notesText,
+            isPaymentOnly
           } = parsed;
 
-          console.log(`\n⚡ [Owner Quick-Link] Generating link for ${targetCustName}: ${itemDesc} @ ₹${totalAmount} (Delivery: ₹${deliveryFee})`);
+          console.log(`\n⚡ [Owner Quick-Link] Generating ${isPaymentOnly ? "payment-only " : ""}link for ${targetCustName}: ${itemDesc} @ ₹${totalAmount} (Delivery: ₹${deliveryFee})`);
 
           // Generate locked single-use Link with 4-Tier Waterfall
           const waterfallRes = await generatePaymentWithWaterfall({
             amount: totalAmount,
             customerPhone: targetCustPhone,
             customerName: targetCustName,
-            description: `Urban Trout - ${itemDesc}`,
+            description: isPaymentOnly ? `Balance / Payment Only (₹${totalAmount})` : `Urban Trout - ${itemDesc}`,
             preferQr: false
           });
           const payObj = {
@@ -9501,10 +9755,15 @@ async function startBot() {
           const customerJid = targetCustPhone ? `91${targetCustPhone}@s.whatsapp.net` : (!isOwnerAdminDesk ? remoteJid : null);
 
           const linkWeatherPolicy = evaluateWeatherDeliveryPolicy(null);
-          const { slot: linkScheduledSlot } = resolveOrderDeliveryCommitment({ deliveryTime: null }, customerJid || remoteJid, linkWeatherPolicy);
+          const { slot: linkScheduledSlot } = isPaymentOnly
+            ? { slot: "Payment Only" }
+            : resolveOrderDeliveryCommitment({ deliveryTime: null }, customerJid || remoteJid, linkWeatherPolicy);
 
-          // Record in persistent customer orders store
-          recordNewCustomerOrder(targetCustPhone || `QUICK-${payObj.ref}`, {
+          // Record in persistent customer orders store (Payment-Only uses PAY-<ref> so active paid fish order is preserved)
+          const quickOrderStorageKey = isPaymentOnly
+            ? `PAY-${payObj.ref}`
+            : (targetCustPhone || `QUICK-${payObj.ref}`);
+          recordNewCustomerOrder(quickOrderStorageKey, {
             orderRef: payObj.ref,
             paymentLinkId: payObj.paymentLinkId || payObj.id || null,
             cashfreeLinkId: payObj.cashfreeLinkId || null,
@@ -9514,9 +9773,10 @@ async function startBot() {
             name: targetCustName,
             items: itemDesc,
             amount: `₹${totalAmount}`,
-            deliveryFee,
+            deliveryFee: isPaymentOnly ? 0 : deliveryFee,
+            isPaymentOnly: Boolean(isPaymentOnly),
             status: "Payment Link Sent — Awaiting Confirmation",
-            deliveryArea: "Express Delivery",
+            deliveryArea: isPaymentOnly ? "Payment Only" : "Express Delivery",
             deliveryTime: linkScheduledSlot,
             payUrl: payObj.url,
             createdBy: "OWNER_WHATSAPP_COMMAND",
@@ -9534,18 +9794,31 @@ async function startBot() {
             : null;
           const resolvedLocalityForCard = (!explicitPhone && cleanKnownArea) ? cleanKnownArea : (notesText && notesText.length > 1 ? notesText : null);
 
-          let orderCard = formatOrderSummaryCard({
-            orderRef: payObj.ref,
-            amount: totalAmount,
-            desc: `${weightKg ? `${weightKg} kg ` : ""}${prodType}${deliveryFee > 0 ? ` (+₹${deliveryFee} Express Delivery)` : ""}`,
-            deliveryFee,
-            distanceKm: null,
-            localityName: resolvedLocalityForCard,
-            scheduledSlot: linkScheduledSlot,
-            payUrl: payObj.url
-          });
-          if (!payObj.url && payObj.bankDetailsText) {
-            orderCard += `\n\n${payObj.bankDetailsText}`;
+          let orderCard;
+          if (isPaymentOnly) {
+            orderCard = formatPaymentOnlyCard({
+              orderRef: payObj.ref,
+              amount: totalAmount,
+              customerName: targetCustName,
+              customerPhone: targetCustPhone,
+              payUrl: payObj.url,
+              bankDetailsText: payObj.bankDetailsText,
+              isHdfcQr: false
+            });
+          } else {
+            orderCard = formatOrderSummaryCard({
+              orderRef: payObj.ref,
+              amount: totalAmount,
+              desc: `${weightKg ? `${weightKg} kg ` : ""}${prodType}${deliveryFee > 0 ? ` (+₹${deliveryFee} Express Delivery)` : ""}`,
+              deliveryFee,
+              distanceKm: null,
+              localityName: resolvedLocalityForCard,
+              scheduledSlot: linkScheduledSlot,
+              payUrl: payObj.url
+            });
+            if (!payObj.url && payObj.bankDetailsText) {
+              orderCard += `\n\n${payObj.bankDetailsText}`;
+            }
           }
 
           // If customer phone was explicitly provided and differs from the current chat, dispatch to customer!
@@ -9558,13 +9831,15 @@ async function startBot() {
               console.log(`✅ [Direct WhatsApp Link Sent] Delivered directly to customer ${customerJid}!`);
 
               await sock.sendMessage(ownerDeskJid, {
-                text: `✅ *Order #${payObj.ref} Generated & Dispatched!* 🚀\n\n` +
+                text: `✅ *${isPaymentOnly ? `Payment Link #${payObj.ref}` : `Order #${payObj.ref}`} Generated & Dispatched!* 🚀\n\n` +
                   `• *Customer:* ${targetCustName} (+91 ${targetCustPhone})\n` +
-                  `• *Item:* ${weightKg ? `${weightKg} kg ${prodType}` : itemDesc}\n` +
-                  (deliveryFee > 0 ? `• *Express Delivery Fee:* +₹${deliveryFee}\n` : "") +
+                  (isPaymentOnly
+                    ? `• *Type:* Payment Only\n`
+                    : (`• *Item:* ${weightKg ? `${weightKg} kg ${prodType}` : itemDesc}\n` +
+                      (deliveryFee > 0 ? `• *Express Delivery Fee:* +₹${deliveryFee}\n` : ""))) +
                   `• *Total Payable:* *₹${totalAmount}*\n` +
                   `• *Payment Link:* ${payObj.url || "See Bank Details"}\n\n` +
-                  `📩 *Order summary and 1-Tap payment link delivered directly to customer (+91 ${targetCustPhone}) on WhatsApp!*`
+                  `📩 *${isPaymentOnly ? "Payment link" : "Order summary and 1-Tap payment link"} delivered directly to customer (+91 ${targetCustPhone}) on WhatsApp!*`
               });
               return;
             } catch (custSendErr) {
@@ -9714,6 +9989,11 @@ async function startBot() {
     }
 
     const msgStartTime = Date.now();
+    if (!isSelfChat && !isOwner && !msg.key?.fromMe && isAutomatedGatewayOrSystemAlert(text || rawInputText)) {
+      console.log(`🔕 [Automated Gateway/Bank Alert Ignored] Skipped reply & contact sync for ${remoteJid}: "${String(text || rawInputText).slice(0, 120)}"`);
+      return;
+    }
+
     const cleanPushName = !msg.key?.fromMe ? extractCleanWhatsAppName(msg.pushName) : null;
     if (!msg.key?.fromMe && msg.pushName) {
       saveWhatsAppContact(remoteJid, msg.pushName);
@@ -10372,7 +10652,12 @@ async function startBot() {
 
     const activeNewLocality = (locDetected && locDetected.status === "IN_ZONE") ? locDetected.name : detectedLocalityName;
     const activeNewDist = (locDetected && locDetected.status === "IN_ZONE") ? locDetected.dist : null;
-    const shouldOverwriteLoc = Boolean(locDetected && locDetected.status === "IN_ZONE");
+    const existingMetaForLoc = chatMetadata[remoteJid] || (cleanPhone && chatMetadata[cleanPhone]) || (raw10 && chatMetadata[raw10]);
+    const shouldOverwriteLoc = Boolean(
+      locDetected &&
+      locDetected.status === "IN_ZONE" &&
+      shouldAcceptLocalityUpdate(existingMetaForLoc, locDetected, effectiveUserText)
+    );
 
     if (activeNewLocality) {
       if (shouldOverwriteLoc || !chatMetadata[remoteJid].localityName || /^(?:srinagar|kashmir)$/i.test(chatMetadata[remoteJid].localityName)) {
@@ -10931,6 +11216,7 @@ if (require.main === module) {
 } else {
   module.exports = {
     detectSrinagarLocality,
+    shouldAcceptLocalityUpdate,
     resolveUnknownLocalityWithApi,
     generateGeminiReply,
     lookupCustomerVipProfile,
@@ -10945,6 +11231,7 @@ if (require.main === module) {
     customAreas,
     deliveryZoneDb,
     formatOrderSummaryCard,
+    formatPaymentOnlyCard,
     WEATHER_RESTRICT_RADIUS_KM,
     refreshSrinagarWeather,
     getEffectiveSrinagarWeather,
@@ -10989,6 +11276,7 @@ if (require.main === module) {
     isExplicitQrScannerAsk,
     extractMessageText,
     isAutomatedBusinessAutoReply,
+    isAutomatedGatewayOrSystemAlert,
     extractQuotedMessageText,
     isDeliveryPolicyChangeQuestion,
     evaluateInactiveFollowUpSkip,
