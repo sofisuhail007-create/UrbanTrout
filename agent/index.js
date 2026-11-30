@@ -33,10 +33,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.9";
-const BOT_LAST_UPDATED = "30-Nov-2026, 5:45 PM IST";
-const BOT_RELEASE_TITLE = "Audited QR Engine, Customer Contact QR Card & Out-Zone/Slot Hardening";
-const BOT_RELEASE_NOTES = "1. Updated Branded QR Order Summary Card: replaced Delivery Area with customer Contact Number (+91 ...). 2. QR Audit fixes: hoisted dispatchLockedQrImage, enforced OUT_ZONE (Pampore/Jammu) & Whole Trout guards on QR asks, fixed tomorrow/advance slot resolution on triggerUserText & [HDFC_QR] tags, and recovered phone from order/meta for @lid chats.";
+const BOT_VERSION = "3.7.10";
+const BOT_LAST_UPDATED = "30-Nov-2026, 6:05 PM IST";
+const BOT_RELEASE_TITLE = "Strict Unit Parsing (#qr 20 = ₹20, #20kg / #qr 20kg = 20 kg QR)";
+const BOT_RELEASE_NOTES = "1. Fixed parseQuickOrderParams so any unitless number without kg/+fee (including ₹1–₹29 like #qr 20 or #link 20) strictly parses as a Payment-Only rupee amount. 2. Routed #<weight>kg (e.g. #20kg) and #qr <weight>kg directly to Locked HDFC QR with Order Summary while #link remains 1-Tap Cashfree Link.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -8264,7 +8264,9 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
       }
     }
   } else {
-    // No explicit weight unit AND no explicit +fee: distinguish e.g. "#qr 2 149" vs "#qr 145" / "#link 145" / "#qr 1740"
+    // No explicit "kg" unit AND no explicit "+fee":
+    // Unitless single numbers (even 1-29 like "#qr 20" or "#link 20") strictly mean RUPEES (Payment Only)!
+    // Only treat leading number as kg when paired with a standalone fee (e.g. "#2 149") or when "kg" is explicitly written ("#20kg").
     const numericTokens = [...withoutWeights.matchAll(/(rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\b(?!\s*(?:feet|ft|sector|phase|lane|st|road|rd|floor|pin|days?)\b)/gi)]
       .map(m => ({ hasCurrencyPrefix: Boolean(m[1]), val: parseFloat(m[2]) }))
       .filter(t => Number.isFinite(t.val) && t.val > 0);
@@ -8280,14 +8282,9 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
       // Owner wrote e.g. "#2 149" (2 kg + ₹149 delivery)
       weightKg = Math.round(numericTokens[0].val * 100) / 100;
     } else {
-      const amountTok = numericTokens.find(t =>
-        (t.hasCurrencyPrefix && t.val >= 10 && t.val <= 100000) ||
-        (t.val >= 30 && t.val <= 100000)
-      );
+      const amountTok = numericTokens.find(t => t.val >= 1 && t.val <= 100000);
       if (amountTok) {
         directTotalAmount = Math.round(amountTok.val);
-      } else if (numericTokens.length >= 1 && numericTokens[0].val > 0 && numericTokens[0].val <= 25) {
-        weightKg = Math.round(numericTokens[0].val * 100) / 100;
       }
     }
   }
@@ -8369,6 +8366,12 @@ function parseQuickOrderParams(text, defaultPhone = null, { defaultWeightIfMissi
     .replace(/\s+/g, " ")
     .trim();
 
+  if (directTotalAmount != null) {
+    notesText = notesText
+      .replace(new RegExp(`(?:rs\\.?|inr|₹)?\\s*\\b${directTotalAmount}\\b`, "gi"), "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
   if (weightKg && notesText === String(weightKg)) {
     notesText = "";
   }
@@ -8401,8 +8404,8 @@ function parsePaymentMessageSnapshot(rawText = "") {
   if (!txt) return null;
 
   const amtMatch =
-    txt.match(/(?:Amount(?:\s*Payable)?|Total Payable|Total)\s*:\s*₹?\s*([\d,]{2,7})\b/i) ||
-    txt.match(/\[(?:HDFC SmartHub QR|1-Tap Payment Link|Bank Details)\s+₹\s*([\d,]{2,7})\]/i);
+    txt.match(/(?:Amount(?:\s*Payable)?|Total Payable|Total)\s*:\s*₹?\s*([\d,]{1,7})\b/i) ||
+    txt.match(/\[(?:HDFC SmartHub QR|1-Tap Payment Link|Bank Details)\s+₹\s*([\d,]{1,7})\]/i);
   const amount = amtMatch ? parseInt(amtMatch[1].replace(/,/g, ""), 10) : null;
 
   const itemMatch = txt.match(/^\s*[•\-*]?\s*(?:Order|Items?)\s*:\s*([^\n\r]+)/im);
@@ -9525,19 +9528,14 @@ async function startBot() {
             `• *#delivered* (Mark order as delivered & remove from active queue)\n` +
             `• *#delivered 9876543210* (Mark order delivered by phone or ref)\n\n` +
             `⚡ *Instant 1-Tap Payment Link Shortcuts:*\n` +
-            `• *#2kg +149* (2kg Gutted + ₹149 delivery = ₹1,309)\n` +
-            `• *#3kg +200* (3kg Gutted + ₹200 delivery = ₹1,940)\n` +
-            `• *#link 3kg +200* (3kg Gutted + ₹200 delivery)\n` +
-            `• *#link 3kg gutted +200* (Cleaned & Gutted @ ₹580 + ₹200)\n` +
-            `• *#link 3kg whole +200* (Whole Fresh @ ₹540 + ₹200)\n` +
-            `• *#link 2kg* (Standard 2kg Gutted @ ₹1,160 - Free Delivery)\n` +
-            `• *#link 1940* (Direct flat amount of ₹1,940)\n` +
-            `• *#3kg +200 9876543210* (With customer phone number)\n` +
-            `• *#3kg +200 9876543210 Farooq Sb Lalbazar* (With phone & name/address)\n\n` +
+            `• *#link 3kg +200* (3kg Gutted + ₹200 delivery = ₹1,940 link)\n` +
+            `• *#link 3kg whole +200* (Whole Fresh @ ₹540 + ₹200 link)\n` +
+            `• *#link 2kg* (Standard 2kg Gutted @ ₹1,160 - Free Delivery link)\n` +
+            `• *#link 145* or *#link 20* (Payment-Only 1-Tap link for exact rupee amount)\n\n` +
             `📸 *HDFC SmartHub Locked UPI QR Commands:*\n` +
             `• *#qr* or *$qr* (Send locked HDFC SmartHub QR for customer's order in this chat)\n` +
-            `• *#qr 2kg +149* (Locked ₹1,309 HDFC SmartHub QR directly into chat)\n` +
-            `• *#qr 1740* (Locked flat ₹1,740 HDFC SmartHub QR)\n` +
+            `• *#20kg* or *#qr 20kg* or *#2kg +149* (Locked Order Summary HDFC QR for kg weight)\n` +
+            `• *#qr 20* or *#qr 145* or *#qr 1740* (Locked Payment-Only QR for exact ₹ amount)\n` +
             `• *#qr 3kg 9876543210* (Send locked HDFC QR directly to customer phone)\n` +
             `• _After customer pays & shares screenshot, reply *$paid* in chat to confirm!_\n\n` +
             `👥 *Contacts & Nightly Scan:*\n` +
@@ -9716,8 +9714,9 @@ async function startBot() {
         return;
       }
 
-      // Owner Command: #qr or #scanner - Send locked HDFC SmartHub UPI QR image into customer chat (#qr 2kg +149, $qr 1740, etc.)
-      if (lower.startsWith("#qr") || lower.startsWith("#scanner")) {
+      // Owner Command: #qr, #scanner, or #<weight>kg (e.g. #20kg, #2kg +149, #qr 20, #qr 145)
+      const isWeightQrCommand = /^#\s*\d+(?:\.\d+)?\s*(?:kg|kilos?|kgs)\b/i.test(lower);
+      if (lower.startsWith("#qr") || lower.startsWith("#scanner") || isWeightQrCommand) {
         const parsed = parseQuickOrderParams(cmdText, cleanPhone || raw10, { defaultWeightIfMissing: null });
 
         let targetJid = null;
