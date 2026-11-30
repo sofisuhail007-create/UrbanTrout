@@ -7,6 +7,12 @@
 } = require("@whiskeysockets/baileys");
 const qrcodeTerminal = require("qrcode-terminal");
 const QRCode = require("qrcode");
+let sharp = null;
+try {
+  sharp = require("sharp");
+} catch (_) {
+  sharp = null;
+}
 const https = require("https");
 const http = require("http");
 const pino = require("pino");
@@ -27,10 +33,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.7";
-const BOT_LAST_UPDATED = "30-Nov-2026, 5:35 PM IST";
-const BOT_RELEASE_TITLE = "Payment-Only #link/#qr, Hyderpora/Downtown Geo Lock & Multi-Bug Hardening";
-const BOT_RELEASE_NOTES = "1. Fixed #qr/#link <amount> (incl. <₹300 like ₹145) payment-only mode so it never falls back to 2kg orders or Order Summary cards. 2. Scoped Green Avenue Enclave & added Downtown (Kawadara/Chattabal/Nawa Bazar/etc.) + location-downgrade protection. 3. Stripped dual payment URLs/blocks & sanitized Cashfree customer_name. 4. Hardened Smart Upsell Bridge for ready buyers, suppressed price-query [PAY_LINK], scrubbed Tier 1-4 leaks, ignored Razorpay/bank alerts & fixed Pampore Night/Follow-Up skips.";
+const BOT_VERSION = "3.7.8";
+const BOT_LAST_UPDATED = "30-Nov-2026, 5:40 PM IST";
+const BOT_RELEASE_TITLE = "Branded QR Order Summary Card & Unread/No-Blue-Tick Mode";
+const BOT_RELEASE_NOTES = "1. Redesigned HDFC SmartHub UPI QR as a branded Urban Trout visual card showing locked amount, ref, verified VPA, UPI apps, and itemized Order Summary (or clean Payment-Only layout for #qr <amt>). 2. Removed automatic blue-tick read receipts (sock.readMessages) & set markOnlineOnConnect: false + markRead: false sync so open customer chats remain Unread on the farm phone.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -2027,8 +2033,318 @@ function buildHdfcSmartHubUpiUri(amount, orderRef) {
   return `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&am=${numAmt.toFixed(2)}&cu=INR&tn=${tn}`;
 }
 
-async function generateHdfcSmartHubQrBuffer(amount, orderRef) {
+function escapeSvgXml(str = "") {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function fitCardLine(str = "", maxLen = 40) {
+  const clean = String(str ?? "")
+    .replace(/[*_`~]/g, "")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function wrapCardText(str = "", maxCharsPerLine = 34, maxLines = 2) {
+  const clean = fitCardLine(str, maxCharsPerLine * maxLines + 8);
+  if (!clean) return [""];
+  const words = clean.split(" ");
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if (`${cur} ${w}`.length <= maxCharsPerLine) {
+      cur = `${cur} ${w}`;
+    } else {
+      lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
+    lines[maxLines - 1] = fitCardLine(lines[maxLines - 1], maxCharsPerLine - 1);
+    if (!lines[maxLines - 1].endsWith("…")) lines[maxLines - 1] += "…";
+  }
+  return lines;
+}
+
+// Crisp inline SVG path for Indian Rupee sign (independent of host font glyph coverage)
+function buildRupeeSvgPath({ x = 0, y = 0, scale = 1, fill = "#FFFFFF" } = {}) {
+  return `<g transform="translate(${x}, ${y}) scale(${scale})">
+    <path d="M2,2 H20 M2,9 H20 M6,2 H12 C16,2 17,9 12,14 H6 L17,26" fill="none" stroke="${fill}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>`;
+}
+
+async function generateHdfcSmartHubQrBuffer(amount, orderRef, cardMeta = {}) {
   const upiUri = buildHdfcSmartHubUpiUri(amount, orderRef);
+  const numAmt = Number(amount) || 0;
+  const formattedAmt = numAmt.toLocaleString("en-IN");
+  const safeRef = fitCardLine(orderRef || "LIVE", 22);
+
+  if (sharp) {
+    try {
+      const qrModel = QRCode.create(upiUri, { errorCorrectionLevel: "M" });
+      const modules = qrModel.modules;
+      const count = modules.size;
+      const targetQrPx = 372;
+      const cellPx = Math.max(4, Math.floor(targetQrPx / count));
+      const actualQrPx = cellPx * count;
+      const qrStageW = 540;
+      const qrStageX = 210;
+      const qrStageY = 304;
+      const qrOffsetX = qrStageX + Math.round((qrStageW - actualQrPx) / 2);
+      const qrOffsetY = qrStageY + 28;
+      const qrStageH = actualQrPx + 104;
+
+      // Build exact-pixel horizontal run-length SVG path for fast, zero-gap QR scanning
+      let qrRectPath = "";
+      for (let r = 0; r < count; r++) {
+        let c = 0;
+        while (c < count) {
+          if (modules.get(r, c)) {
+            let runEnd = c + 1;
+            while (runEnd < count && modules.get(r, runEnd)) runEnd++;
+            const rx = c * cellPx;
+            const ry = r * cellPx;
+            const rw = (runEnd - c) * cellPx;
+            qrRectPath += `M${rx},${ry}h${rw}v${cellPx}h-${rw}z`;
+            c = runEnd;
+          } else {
+            c++;
+          }
+        }
+      }
+
+      const isPaymentOnly = Boolean(cardMeta.isPaymentOnly);
+      const vpaY = qrOffsetY + actualQrPx + 36;
+      const appsY = qrStageY + qrStageH + 22;
+      const summaryY = appsY + 62;
+
+      const rawCustName = cardMeta.customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(cardMeta.customerName)
+        ? fitCardLine(cardMeta.customerName, 26)
+        : "";
+      const phoneFmt = cardMeta.customerPhone ? formatPhoneDisplay(cardMeta.customerPhone) : "";
+      const custDisplay = [rawCustName, phoneFmt].filter(Boolean).join(" • ") || "Urban Trout Patron";
+
+      let summaryRows = [];
+      if (isPaymentOnly) {
+        summaryRows = [
+          { label: "PAYMENT TYPE", value: "Payment Only (Balance / Direct)", color: "#F8FAFC" },
+          { label: "CUSTOMER", value: fitCardLine(custDisplay, 36), color: "#E2E8F0" },
+          { label: "REFERENCE", value: `#${safeRef}`, color: "#7DD3FC" }
+        ];
+      } else {
+        const itemText = fitCardLine(cardMeta.itemsDesc || "Fresh Rainbow Trout", 36);
+        const areaBase = cardMeta.deliveryArea && !/^(?:srinagar|express delivery|area pending)$/i.test(String(cardMeta.deliveryArea).trim())
+          ? fitCardLine(String(cardMeta.deliveryArea).replace(/\s*\([^)]*\)\s*/g, ""), 26)
+          : "Srinagar";
+        const distTag = (cardMeta.distanceKm != null && Number(cardMeta.distanceKm) < 900)
+          ? ` (~${Number(cardMeta.distanceKm).toFixed(1)} km)`
+          : "";
+        const feeVal = Number(cardMeta.deliveryFee) || 0;
+        const feeDisplay = feeVal > 0 ? `+Rs. ${feeVal.toLocaleString("en-IN")} Express` : "100% FREE";
+        const feeColor = feeVal > 0 ? "#FBBF24" : "#34D399";
+        const slotLines = wrapCardText(
+          cardMeta.scheduledSlot || "Live harvest within 90-120 mins after confirmation",
+          36,
+          2
+        );
+        summaryRows = [
+          { label: "ORDER ITEMS", value: itemText, color: "#F8FAFC" },
+          { label: "DELIVERY TO", value: fitCardLine(`${areaBase}${distTag}`, 36), color: "#E2E8F0" },
+          { label: "DELIVERY FEE", value: feeDisplay, color: feeColor },
+          { label: "DELIVERY SLOT", valueLines: slotLines, color: "#E2E8F0" }
+        ];
+      }
+
+      // Compute dynamic height from summary rows cleanly
+      let rowsHeight = 0;
+      for (const r of summaryRows) {
+        rowsHeight += (r.valueLines && r.valueLines.length > 1) ? 62 : 42;
+      }
+      const summaryHeaderH = 60;
+      const totalRowH = 66;
+      const summaryBoxH = summaryHeaderH + rowsHeight + totalRowH + 18;
+      const footerY = summaryY + summaryBoxH + 34;
+      const cardH = footerY + 34;
+      const cardW = 960;
+
+      let rowsSvg = "";
+      let curRowY = summaryY + summaryHeaderH + 22;
+      for (let idx = 0; idx < summaryRows.length; idx++) {
+        const row = summaryRows[idx];
+        rowsSvg += `<text x="78" y="${curRowY}" fill="#94A3B8" font-size="14" font-weight="700" letter-spacing="1.2">${escapeSvgXml(row.label)}</text>`;
+        if (row.valueLines && row.valueLines.length > 0) {
+          row.valueLines.forEach((ln, li) => {
+            rowsSvg += `<text x="882" y="${curRowY + li * 22}" text-anchor="end" fill="${row.color}" font-size="17" font-weight="600">${escapeSvgXml(ln)}</text>`;
+          });
+          curRowY += row.valueLines.length > 1 ? 62 : 42;
+        } else {
+          rowsSvg += `<text x="882" y="${curRowY}" text-anchor="end" fill="${row.color}" font-size="17" font-weight="600">${escapeSvgXml(row.value)}</text>`;
+          curRowY += 42;
+        }
+        if (idx < summaryRows.length - 1) {
+          rowsSvg += `<line x1="78" y1="${curRowY - 19}" x2="882" y2="${curRowY - 19}" stroke="#16344D" stroke-width="1"/>`;
+        }
+      }
+
+      const dividerTotalY = curRowY - 8;
+      const totalLabelY = dividerTotalY + 42;
+      const commaCount = (formattedAmt.match(/,/g) || []).length;
+      const approxAmtWidth = (formattedAmt.length - commaCount) * 16.5 + commaCount * 8;
+      const rupeeSmallX = Math.round(882 - approxAmtWidth - 22);
+
+      const heroRupeeX = 76;
+      const heroAmtX = heroRupeeX + 34;
+
+      const fontStack = "DejaVu Sans, Liberation Sans, Segoe UI, Helvetica Neue, Arial, sans-serif";
+      const svgCard = `<svg xmlns="http://www.w3.org/2000/svg" width="${cardW}" height="${cardH}" viewBox="0 0 ${cardW} ${cardH}" font-family="${fontStack}">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#04111B"/>
+      <stop offset="55%" stop-color="#071C2C"/>
+      <stop offset="100%" stop-color="#041522"/>
+    </linearGradient>
+    <radialGradient id="tealGlow" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#14B8A6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="badgeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas Background & Subtle Ambient Glow -->
+  <rect width="${cardW}" height="${cardH}" fill="url(#bgGrad)"/>
+  <ellipse cx="480" cy="480" rx="460" ry="380" fill="url(#tealGlow)"/>
+  <path d="M0,132 Q240,104 480,132 T960,126" fill="none" stroke="#14B8A6" stroke-width="1.2" stroke-opacity="0.18"/>
+  <path d="M0,144 Q260,118 520,142 T960,138" fill="none" stroke="#38BDF8" stroke-width="1" stroke-opacity="0.12"/>
+
+  <!-- Top Brand Header -->
+  <g transform="translate(48, 38)">
+    <rect width="58" height="58" rx="16" fill="url(#badgeGrad)"/>
+    <!-- Stylized Trout Emblem -->
+    <path d="M12,31 C20,18 35,18 44,29 C35,40 20,40 12,31 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+    <path d="M41,29 L50,21 L47,29 L50,37 Z" fill="#A7F3D0"/>
+    <circle cx="20" cy="28" r="2.2" fill="#064E3B"/>
+    <path d="M25,25 Q29,29 25,33" fill="none" stroke="#0D9488" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <text x="122" y="64" fill="#FFFFFF" font-size="27" font-weight="800" letter-spacing="2.4">URBAN TROUT</text>
+  <text x="122" y="88" fill="#5EEAD4" font-size="13" font-weight="700" letter-spacing="2.0">AQUACULTURE  •  MALABAGH, SRINAGAR</text>
+
+  <!-- Locked UPI Pill -->
+  <rect x="698" y="44" width="214" height="42" rx="21" fill="#052E2B" stroke="#10B981" stroke-width="1.5"/>
+  <g transform="translate(718, 55)">
+    <rect x="2" y="8" width="12" height="10" rx="2" fill="none" stroke="#6EE7B7" stroke-width="1.8"/>
+    <path d="M4.5,8 V5.5 A3.5,3.5 0 0 1 11.5,5.5 V8" fill="none" stroke="#6EE7B7" stroke-width="1.8"/>
+  </g>
+  <text x="816" y="70" text-anchor="middle" fill="#6EE7B7" font-size="13" font-weight="700" letter-spacing="1.2">LOCKED UPI QR</text>
+
+  <!-- Hero Amount & Ref Card -->
+  <rect x="48" y="156" width="864" height="122" rx="22" fill="#0B2235" stroke="#1E3A5F" stroke-width="1.5"/>
+  <rect x="68" y="156" width="824" height="3" rx="1.5" fill="url(#accentGrad)"/>
+  <text x="78" y="190" fill="#94A3B8" font-size="13" font-weight="700" letter-spacing="1.6">EXACT AMOUNT LOCKED</text>
+  ${buildRupeeSvgPath({ x: heroRupeeX, y: 207, scale: 1.5, fill: "#34D399" })}
+  <text x="${heroAmtX}" y="251" fill="#FFFFFF" font-size="52" font-weight="800" letter-spacing="-0.5">${escapeSvgXml(formattedAmt)}</text>
+
+  <!-- Ref Badge on Right of Hero -->
+  <rect x="634" y="182" width="250" height="36" rx="10" fill="#12304A" stroke="#2A5478" stroke-width="1.2"/>
+  <text x="759" y="205" text-anchor="middle" fill="#7DD3FC" font-size="15" font-weight="700" letter-spacing="0.8">#${escapeSvgXml(safeRef)}</text>
+  <text x="882" y="246" text-anchor="end" fill="#34D399" font-size="13" font-weight="700" letter-spacing="1.1">PRE-FILLED  •  NO EDIT NEEDED</text>
+
+  <!-- White High-Contrast QR Stage -->
+  <rect x="${qrStageX - 6}" y="${qrStageY - 6}" width="${qrStageW + 12}" height="${qrStageH + 12}" rx="32" fill="#14B8A6" fill-opacity="0.16"/>
+  <rect x="${qrStageX}" y="${qrStageY}" width="${qrStageW}" height="${qrStageH}" rx="26" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <g transform="translate(${qrOffsetX}, ${qrOffsetY})">
+    <path d="${qrRectPath}" fill="#020D12"/>
+  </g>
+
+  <!-- Verified VPA Footer inside QR Stage -->
+  <line x1="${qrStageX + 28}" y1="${vpaY - 22}" x2="${qrStageX + qrStageW - 28}" y2="${vpaY - 22}" stroke="#E2E8F0" stroke-width="1.2"/>
+  <g transform="translate(${qrStageX + 46}, ${vpaY - 12})">
+    <circle cx="9" cy="9" r="9" fill="#10B981"/>
+    <path d="M5,9.5 L8,12.5 L13.5,6" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="${qrStageX + 74}" y="${vpaY + 2}" fill="#0F172A" font-size="15" font-weight="700">${escapeSvgXml(HDFC_COUNTER_VPA)}</text>
+  <text x="${qrStageX + qrStageW - 36}" y="${vpaY + 2}" text-anchor="end" fill="#059669" font-size="12" font-weight="700" letter-spacing="0.8">HDFC VERIFIED</text>
+
+  <!-- Accepted UPI Apps Strip -->
+  <g transform="translate(0, ${appsY})">
+    <rect x="132" y="0" width="126" height="36" rx="18" fill="#0D2538" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="152" cy="18" r="5" fill="#4285F4"/>
+    <text x="202" y="23" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">Google Pay</text>
+
+    <rect x="272" y="0" width="116" height="36" rx="18" fill="#0D2538" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="292" cy="18" r="5" fill="#8B5CF6"/>
+    <text x="336" y="23" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">PhonePe</text>
+
+    <rect x="402" y="0" width="106" height="36" rx="18" fill="#0D2538" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="422" cy="18" r="5" fill="#00BAF2"/>
+    <text x="460" y="23" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">Paytm</text>
+
+    <rect x="522" y="0" width="144" height="36" rx="18" fill="#0D2538" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="542" cy="18" r="5" fill="#F59E0B"/>
+    <text x="600" y="23" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">J&amp;K mPay</text>
+
+    <rect x="680" y="0" width="148" height="36" rx="18" fill="#0D2538" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="700" cy="18" r="5" fill="#F97316"/>
+    <text x="760" y="23" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">All UPI Apps</text>
+  </g>
+
+  <!-- Order / Payment Summary Card -->
+  <rect x="48" y="${summaryY}" width="864" height="${summaryBoxH}" rx="22" fill="#0B2235" stroke="#1E3A5F" stroke-width="1.5"/>
+  <rect x="68" y="${summaryY}" width="824" height="3" rx="1.5" fill="url(#accentGrad)"/>
+
+  <!-- Summary Header Row -->
+  <g transform="translate(78, ${summaryY + 23})">
+    <rect x="0" y="0" width="16" height="20" rx="3" fill="none" stroke="#5EEAD4" stroke-width="1.8"/>
+    <line x1="4" y1="6" x2="12" y2="6" stroke="#5EEAD4" stroke-width="1.6"/>
+    <line x1="4" y1="11" x2="12" y2="11" stroke="#5EEAD4" stroke-width="1.6"/>
+    <line x1="4" y1="15" x2="9" y2="15" stroke="#5EEAD4" stroke-width="1.6"/>
+  </g>
+  <text x="104" y="${summaryY + 39}" fill="#5EEAD4" font-size="15" font-weight="800" letter-spacing="1.8">${isPaymentOnly ? "PAYMENT SUMMARY" : "ORDER SUMMARY"}</text>
+  <rect x="720" y="${summaryY + 19}" width="162" height="28" rx="14" fill="#052E2B" stroke="#10B981" stroke-width="1.2"/>
+  <text x="801" y="${summaryY + 38}" text-anchor="middle" fill="#6EE7B7" font-size="11" font-weight="700" letter-spacing="1.1">${isPaymentOnly ? "PAYMENT ONLY" : "PRE-HARVEST LOCK"}</text>
+  <line x1="78" y1="${summaryY + 58}" x2="882" y2="${summaryY + 58}" stroke="#1E3A5F" stroke-width="1.5"/>
+
+  <!-- Summary Key-Value Rows -->
+  ${rowsSvg}
+
+  <!-- Total Payable Row -->
+  <line x1="78" y1="${dividerTotalY}" x2="882" y2="${dividerTotalY}" stroke="#2A5478" stroke-width="1.5" stroke-dasharray="6,5"/>
+  <text x="78" y="${totalLabelY}" fill="#E2E8F0" font-size="17" font-weight="800" letter-spacing="1.2">${isPaymentOnly ? "AMOUNT LOCKED" : "TOTAL PAYABLE"}</text>
+  ${buildRupeeSvgPath({ x: rupeeSmallX, y: totalLabelY - 21, scale: 0.86, fill: "#34D399" })}
+  <text x="882" y="${totalLabelY}" text-anchor="end" fill="#34D399" font-size="27" font-weight="800">${escapeSvgXml(formattedAmt)}</text>
+
+  <!-- Footer Trust Bar -->
+  <text x="480" y="${footerY}" text-anchor="middle" fill="#94A3B8" font-size="13" font-weight="600">${isPaymentOnly
+    ? "Scan with any UPI app  •  Reply with payment screenshot for instant confirmation"
+    : "Live harvest starts upon confirmation  •  100% Food-Grade Biodegradable Pack (0% Ice)"}</text>
+</svg>`;
+
+      const qrBuffer = await sharp(Buffer.from(svgCard))
+        .png({ compressionLevel: 9, palette: false })
+        .toBuffer();
+      return { qrBuffer, upiUri, vpa: HDFC_COUNTER_VPA, isBrandedCard: true };
+    } catch (sharpErr) {
+      console.warn(`⚠️ [Branded QR Card Fallback] Sharp SVG render failed (${sharpErr.message}), falling back to plain QR.`);
+    }
+  }
+
   const qrBuffer = await QRCode.toBuffer(upiUri, {
     type: "png",
     width: 640,
@@ -2036,7 +2352,7 @@ async function generateHdfcSmartHubQrBuffer(amount, orderRef) {
     errorCorrectionLevel: "M",
     color: { dark: "#020d12", light: "#ffffff" }
   });
-  return { qrBuffer, upiUri, vpa: HDFC_COUNTER_VPA };
+  return { qrBuffer, upiUri, vpa: HDFC_COUNTER_VPA, isBrandedCard: false };
 }
 
 const JKB_ACCOUNT_DETAILS = {
@@ -7737,7 +8053,7 @@ async function checkInactiveLeadsFollowUp(sock) {
           await sock.sendPresenceUpdate("composing", chatId).catch(() => {});
           await new Promise(r => setTimeout(r, 1200));
           await sock.sendMessage(chatId, { text: followUpText });
-          await sock.sendPresenceUpdate("available", chatId).catch(() => {});
+          await sock.sendPresenceUpdate("paused", chatId).catch(() => {});
 
           meta.followUpSent = true;
           meta.followUpSentAt = new Date().toISOString();
@@ -8287,7 +8603,8 @@ async function startBot() {
     logger: pino({ level: "silent" }),
     auth: state,
     printQRInTerminal: false,
-    syncFullHistory: false
+    syncFullHistory: false,
+    markOnlineOnConnect: false
   });
 
   // Intercept sock.sendMessage to record message IDs sent by bot to prevent false human override triggers
@@ -8320,6 +8637,22 @@ async function startBot() {
     if (sent && sent.key && sent.key.id) {
       botSentMessageIds.add(sent.key.id);
       setTimeout(() => botSentMessageIds.delete(sent.key.id), 10 * 60 * 1000);
+
+      // Keep open customer conversations marked as Unread on Suhail's farm phone (without sending blue-tick read receipts)
+      const isCustomerChatJid =
+        !normalizedJid.endsWith("@newsletter") &&
+        !normalizedJid.endsWith("@g.us") &&
+        !normalizedJid.includes("7006604148") &&
+        !normalizedJid.includes("174637916885151");
+      if (isCustomerChatJid && typeof sock.chatModify === "function" && !isChatManuallyPaused(normalizedJid)) {
+        const ts = Number(sent.messageTimestamp) || Math.floor(Date.now() / 1000);
+        setTimeout(() => {
+          sock.chatModify(
+            { markRead: false, lastMessages: [{ key: sent.key, messageTimestamp: ts }] },
+            normalizedJid
+          ).catch(() => {});
+        }, 1200);
+      }
     }
     return sent;
   };
@@ -8672,14 +9005,67 @@ async function startBot() {
         else itemsDesc = "1 kg Cleaned & Gutted (Starter Pack)";
       }
 
+      // Pre-compute clean display fields before rendering the Branded QR Summary Card PNG
+      const qrFeeMatch = (itemsDesc || "").match(/\(\s*\+\s*₹?\s*(\d+)\s*(?:Special\s+|Express\s+)?Delivery\s*\)/i);
+      const qrIsWhole = /\b(?:whole|sabut)\b/i.test(itemsDesc || "");
+      const qrWeightMatch = (itemsDesc || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
+      let effectiveQrFee = isPaymentOnly
+        ? 0
+        : (Number(forceDeliveryFee) > 0
+          ? Number(forceDeliveryFee)
+          : (qrFeeMatch ? parseInt(qrFeeMatch[1], 10) : (effectiveDeliveryFee || Number(targetOrder?.deliveryFee) || 0)));
+      // 🛡️ FEE & ZERO-FEE CONSISTENCY GUARD: Guarantee QR card/caption fee strictly matches (Total - Fish Base)
+      if (!isPaymentOnly && qrWeightMatch) {
+        const expectedBase = Math.round(parseFloat(qrWeightMatch[1]) * (qrIsWhole ? 540 : 580));
+        if (amt <= expectedBase) {
+          effectiveQrFee = 0;
+        } else if (Number(forceDeliveryFee) <= 0 && !qrFeeMatch) {
+          const actualFeeDiff = amt - expectedBase;
+          if (effectiveQrFee !== actualFeeDiff) {
+            effectiveQrFee = actualFeeDiff;
+          }
+        }
+      }
+
+      const cleanItemDesc = (itemsDesc || "Cleaned & Gutted Trout")
+        .replace(/\s*\(Pan-Ready\)/i, "")
+        .replace(/\s*\(Family Pack\)/i, "")
+        .replace(/\s*\(Starter Pack\)/i, "")
+        .replace(/\s*\(\s*\+?\s*(?:₹\s*\d+\s*)?(?:Special\s+|Express\s+)?Delivery\s*\)/gi, "")
+        .trim();
+
+      const custPhoneStr = cleanPhone || raw10 || "";
+      const istNowQr = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const qrIsFridayClosed = istNowQr.getDay() === 5 && !isFridayOperationsOpen();
+      const qrIsThuNightClosed = istNowQr.getDay() === 4 && istNowQr.getHours() >= 20 && !isFridayOperationsOpen();
+      const qrSlotHint = targetOrder?.deliveryTime ||
+        ((qrIsFridayClosed || qrIsThuNightClosed) ? "Saturday Delivery (Morning 8–11 AM / Afternoon 12–3 PM / Evening 4–7 PM)" : null);
+      const { slot: qrResolvedSlot } = isPaymentOnly
+        ? { slot: "Payment Only" }
+        : resolveOrderDeliveryCommitment(
+            { deliveryTime: qrSlotHint },
+            remoteJid,
+            qrWeatherPolicy
+          );
+      const qrDestArea = locDetails?.localityName || savedLoc?.localityName || targetOrder?.deliveryArea || "Srinagar";
+
       // 5. Route between HDFC SmartHub Vyapar UPI QR (explicit QR/scanner ask) vs Cashfree 1-Tap Short Link (default)
       const reusableQrLink = (preferHdfcQr || isPaymentOnly) ? null : TodayOrderPool.findReusablePaymentLink(cleanPhone || raw10, remoteJid, amt);
       let orderRef = forceRef || (reusableQrLink?.orderRef) || (isSameAmountAsPrev ? targetOrder?.orderRef : null) || `${isPaymentOnly ? "UT-PAY" : "UT-WA"}-${Date.now().toString().slice(-8)}`;
 
       let paymentResult;
       if (preferHdfcQr) {
-        const hdfcQr = await generateHdfcSmartHubQrBuffer(amt, orderRef);
-        console.log(`📸 [HDFC SmartHub QR Generated] Locked ₹${amt} UPI QR (${HDFC_COUNTER_VPA}) for #${orderRef} -> ${cleanPhone || remoteJid}`);
+        const hdfcQr = await generateHdfcSmartHubQrBuffer(amt, orderRef, {
+          isPaymentOnly,
+          itemsDesc: cleanItemDesc,
+          deliveryFee: effectiveQrFee,
+          deliveryArea: qrDestArea,
+          distanceKm: custDist,
+          scheduledSlot: qrResolvedSlot,
+          customerName,
+          customerPhone: custPhoneStr
+        });
+        console.log(`📸 [HDFC SmartHub QR Generated${hdfcQr.isBrandedCard ? " • Branded Card" : ""}] Locked ₹${amt} UPI QR (${HDFC_COUNTER_VPA}) for #${orderRef} -> ${cleanPhone || remoteJid}`);
         paymentResult = {
           tier: 1,
           mode: "hdfc_smarthub_qr",
@@ -8724,39 +9110,12 @@ async function startBot() {
         throw new Error("Failed to generate payment QR or link");
       }
 
-      const qrFeeMatch = (itemsDesc || "").match(/\(\s*\+\s*₹?\s*(\d+)\s*(?:Special\s+|Express\s+)?Delivery\s*\)/i);
-      const qrIsWhole = /\b(?:whole|sabut)\b/i.test(itemsDesc || "");
-      const qrWeightMatch = (itemsDesc || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
-      let effectiveQrFee = Number(forceDeliveryFee) > 0
-        ? Number(forceDeliveryFee)
-        : (qrFeeMatch ? parseInt(qrFeeMatch[1], 10) : (effectiveDeliveryFee || Number(targetOrder?.deliveryFee) || 0));
-      // 🛡️ FEE & ZERO-FEE CONSISTENCY GUARD: Guarantee QR caption fee strictly matches (Total - Fish Base)
-      if (qrWeightMatch) {
-        const expectedBase = Math.round(parseFloat(qrWeightMatch[1]) * (qrIsWhole ? 540 : 580));
-        if (amt <= expectedBase) {
-          effectiveQrFee = 0;
-        } else if (Number(forceDeliveryFee) <= 0 && !qrFeeMatch) {
-          const actualFeeDiff = amt - expectedBase;
-          if (effectiveQrFee !== actualFeeDiff) {
-            effectiveQrFee = actualFeeDiff;
-          }
-        }
-      }
-
-      const cleanItemDesc = (itemsDesc || "Cleaned & Gutted Trout")
-        .replace(/\s*\(Pan-Ready\)/i, "")
-        .replace(/\s*\(Family Pack\)/i, "")
-        .replace(/\s*\(Starter Pack\)/i, "")
-        .replace(/\s*\(\s*\+?\s*(?:₹\s*\d+\s*)?(?:Special\s+|Express\s+)?Delivery\s*\)/gi, "")
-        .trim();
-
       const deliveryQrLine = effectiveQrFee > 0
         ? `• *Delivery Fee:* +₹${effectiveQrFee} (Express Delivery)\n`
         : "";
 
       const qrWeatherLine = qrWeatherPolicy.shortDelayNote ? `\n${qrWeatherPolicy.shortDelayNote}` : "";
 
-      const custPhoneStr = cleanPhone || raw10 || "";
       const custPhoneLine = custPhoneStr ? `• *Customer Phone:* ${formatPhoneDisplay(custPhoneStr)}\n` : "";
       const custNameLine = (customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(customerName))
         ? `• *Name:* ${customerName}\n`
@@ -8768,18 +9127,7 @@ async function startBot() {
         ? `🔗 *Tap to Pay Instantly:* ${paymentResult.payUrl}\n_(${paymentResult.isReused ? "Same active link for your order — c" : "C"}lick the link to pay directly using Paytm, PhonePe, Google Pay, or J&K Bank mPay!)_\n\n`
         : "";
       const bankDetailsLine = paymentResult.bankDetailsText ? `\n\n${paymentResult.bankDetailsText}` : "";
-
-      const istNowQr = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-      const qrIsFridayClosed = istNowQr.getDay() === 5 && !isFridayOperationsOpen();
-      const qrIsThuNightClosed = istNowQr.getDay() === 4 && istNowQr.getHours() >= 20 && !isFridayOperationsOpen();
-      const qrSlotHint = targetOrder?.deliveryTime ||
-        ((qrIsFridayClosed || qrIsThuNightClosed) ? "Saturday Delivery (Morning 8–11 AM / Afternoon 12–3 PM / Evening 4–7 PM)" : null);
-      const { slot: qrResolvedSlot } = resolveOrderDeliveryCommitment(
-        { deliveryTime: qrSlotHint },
-        remoteJid,
-        qrWeatherPolicy
-      );
-      const qrSlotLine = qrResolvedSlot ? `• *Delivery Slot:* ${qrResolvedSlot}\n` : "";
+      const qrSlotLine = (!isPaymentOnly && qrResolvedSlot) ? `• *Delivery Slot:* ${qrResolvedSlot}\n` : "";
 
       const caption = isPaymentOnly
         ? formatPaymentOnlyCard({
@@ -8815,7 +9163,7 @@ async function startBot() {
         botSentMessageIds.add(qrMsg.key.id);
         setTimeout(() => botSentMessageIds.delete(qrMsg.key.id), 10 * 60 * 1000);
       }
-      await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+      await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
       appendDailyChatLog({
         jid: remoteJid,
         phone: cleanPhone || raw10,
@@ -10143,7 +10491,7 @@ async function startBot() {
           botSentMessageIds.add(sentSanity.key.id);
           setTimeout(() => botSentMessageIds.delete(sentSanity.key.id), 10 * 60 * 1000);
         }
-        await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+        await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
         appendDailyChatLog({ jid: remoteJid, phone: cleanPhone || raw10, name: customerName, role: "ai_bot", text: locReply, meta: { gpsSanityFail: true, distanceKm: distRounded } });
         console.log(`└─────────────────────────────────────────────────────────────`);
         return;
@@ -10463,7 +10811,7 @@ async function startBot() {
         botSentMessageIds.add(sentLocReply.key.id);
         setTimeout(() => botSentMessageIds.delete(sentLocReply.key.id), 10 * 60 * 1000);
       }
-      await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+      await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
       if (chatMetadata[remoteJid]) {
         chatMetadata[remoteJid].lastBotMsgTime = Date.now();
         chatMetadata[remoteJid].lastMsgRole = "model";
@@ -10561,7 +10909,7 @@ async function startBot() {
             botSentMessageIds.add(sentVoicePrompt.key.id);
             setTimeout(() => botSentMessageIds.delete(sentVoicePrompt.key.id), 10 * 60 * 1000);
           }
-          await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+          await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
           appendDailyChatLog({
             jid: remoteJid,
             phone: cleanPhone || raw10,
@@ -10604,7 +10952,7 @@ async function startBot() {
           botSentMessageIds.add(sentImgReply.key.id);
           setTimeout(() => botSentMessageIds.delete(sentImgReply.key.id), 10 * 60 * 1000);
         }
-        await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+        await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
         appendDailyChatLog({
           jid: remoteJid,
           phone: cleanPhone || raw10,
@@ -10726,7 +11074,7 @@ async function startBot() {
         botSentMessageIds.add(callSent.key.id);
         setTimeout(() => botSentMessageIds.delete(callSent.key.id), 10 * 60 * 1000);
       }
-      await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+      await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
       appendDailyChatLog({
         jid: remoteJid,
         phone: cleanPhone || raw10,
@@ -10811,7 +11159,7 @@ async function startBot() {
           botSentMessageIds.add(sentMsg.key.id);
           setTimeout(() => botSentMessageIds.delete(sentMsg.key.id), 10 * 60 * 1000);
         }
-        await sock.sendPresenceUpdate("available", remoteJid).catch(() => {});
+        await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
         appendDailyChatLog({
           jid: remoteJid,
           phone: cleanPhone || raw10,
@@ -10943,15 +11291,10 @@ async function startBot() {
     }
   });
 
-  // Send blue double-tick ("Seen") read receipt once an incoming message is cleared for AI handling
-  function markMessageSeen(msgObj) {
-    try {
-      const k = msgObj?.key;
-      if (!k || k.fromMe || !k.id || !k.remoteJid || k.remoteJid.endsWith("@newsletter")) return;
-      setTimeout(() => {
-        sock.readMessages([k]).catch(() => {});
-      }, 350);
-    } catch (_) {}
+  // Blue double-tick ("Seen") read receipts are intentionally DISABLED so incoming customer
+  // messages remain Unread on Suhail's WhatsApp Business farm phone until opened manually.
+  function markMessageSeen(_msgObj) {
+    // Intentionally a no-op: do NOT call sock.readMessages()
   }
 
   // Concurrent WhatsApp message ingress: Process with smart rapid-fire debouncing per customer
@@ -11059,7 +11402,7 @@ async function startBot() {
             console.log(`🤖 [Own Auto-Greeting Ignored] WhatsApp Business automated message in ${remoteJid}: "${rawText.slice(0, 60)}..." — AI remains active.`);
             continue;
           }
-          markMessageSeen(msg);
+          // Leave read state untouched so customer sees no blue tick & chat stays visible on farm phone
           // If owner sends a message in a customer chat, immediately cancel any pending customer debounce buffer!
           if (chatDebounceBuffers.has(remoteJid)) {
             clearTimeout(chatDebounceBuffers.get(remoteJid).timer);
@@ -11101,9 +11444,7 @@ async function startBot() {
           }
         }
 
-        // Mark customer message as Seen (blue double ticks) once cleared for AI handling
-        markMessageSeen(msg);
-
+        // Do NOT mark incoming customer message as Seen (preserves Unread indicator on farm phone & avoids blue ticks)
         // 4. WhatsApp Location Pin or Live Location: coalesce briefly (2.0s) so simultaneous Pin + "2kg" merge cleanly!
         const locMsg = inner.locationMessage || inner.liveLocationMessage;
         if (locMsg) {
