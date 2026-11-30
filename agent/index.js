@@ -33,10 +33,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.8";
-const BOT_LAST_UPDATED = "30-Nov-2026, 5:40 PM IST";
-const BOT_RELEASE_TITLE = "Branded QR Order Summary Card & Unread/No-Blue-Tick Mode";
-const BOT_RELEASE_NOTES = "1. Redesigned HDFC SmartHub UPI QR as a branded Urban Trout visual card showing locked amount, ref, verified VPA, UPI apps, and itemized Order Summary (or clean Payment-Only layout for #qr <amt>). 2. Removed automatic blue-tick read receipts (sock.readMessages) & set markOnlineOnConnect: false + markRead: false sync so open customer chats remain Unread on the farm phone.";
+const BOT_VERSION = "3.7.9";
+const BOT_LAST_UPDATED = "30-Nov-2026, 5:45 PM IST";
+const BOT_RELEASE_TITLE = "Audited QR Engine, Customer Contact QR Card & Out-Zone/Slot Hardening";
+const BOT_RELEASE_NOTES = "1. Updated Branded QR Order Summary Card: replaced Delivery Area with customer Contact Number (+91 ...). 2. QR Audit fixes: hoisted dispatchLockedQrImage, enforced OUT_ZONE (Pampore/Jammu) & Whole Trout guards on QR asks, fixed tomorrow/advance slot resolution on triggerUserText & [HDFC_QR] tags, and recovered phone from order/meta for @lid chats.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -2130,26 +2130,22 @@ async function generateHdfcSmartHubQrBuffer(amount, orderRef, cardMeta = {}) {
       const summaryY = appsY + 62;
 
       const rawCustName = cardMeta.customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(cardMeta.customerName)
-        ? fitCardLine(cardMeta.customerName, 26)
+        ? fitCardLine(cardMeta.customerName, 24)
         : "";
-      const phoneFmt = cardMeta.customerPhone ? formatPhoneDisplay(cardMeta.customerPhone) : "";
-      const custDisplay = [rawCustName, phoneFmt].filter(Boolean).join(" • ") || "Urban Trout Patron";
+      const phoneDigits = String(cardMeta.customerPhone || "").replace(/\D/g, "").slice(-10);
+      const phoneFmt = phoneDigits.length === 10 ? formatPhoneDisplay(phoneDigits) : "";
+      const custContactDisplay = phoneFmt || rawCustName || "Verified WhatsApp";
+      const payOnlyCustDisplay = [rawCustName, phoneFmt].filter(Boolean).join(" • ") || "Urban Trout Patron";
 
       let summaryRows = [];
       if (isPaymentOnly) {
         summaryRows = [
           { label: "PAYMENT TYPE", value: "Payment Only (Balance / Direct)", color: "#F8FAFC" },
-          { label: "CUSTOMER", value: fitCardLine(custDisplay, 36), color: "#E2E8F0" },
+          { label: "CONTACT NUMBER", value: fitCardLine(payOnlyCustDisplay, 36), color: "#E2E8F0" },
           { label: "REFERENCE", value: `#${safeRef}`, color: "#7DD3FC" }
         ];
       } else {
         const itemText = fitCardLine(cardMeta.itemsDesc || "Fresh Rainbow Trout", 36);
-        const areaBase = cardMeta.deliveryArea && !/^(?:srinagar|express delivery|area pending)$/i.test(String(cardMeta.deliveryArea).trim())
-          ? fitCardLine(String(cardMeta.deliveryArea).replace(/\s*\([^)]*\)\s*/g, ""), 26)
-          : "Srinagar";
-        const distTag = (cardMeta.distanceKm != null && Number(cardMeta.distanceKm) < 900)
-          ? ` (~${Number(cardMeta.distanceKm).toFixed(1)} km)`
-          : "";
         const feeVal = Number(cardMeta.deliveryFee) || 0;
         const feeDisplay = feeVal > 0 ? `+Rs. ${feeVal.toLocaleString("en-IN")} Express` : "100% FREE";
         const feeColor = feeVal > 0 ? "#FBBF24" : "#34D399";
@@ -2160,7 +2156,7 @@ async function generateHdfcSmartHubQrBuffer(amount, orderRef, cardMeta = {}) {
         );
         summaryRows = [
           { label: "ORDER ITEMS", value: itemText, color: "#F8FAFC" },
-          { label: "DELIVERY TO", value: fitCardLine(`${areaBase}${distTag}`, 36), color: "#E2E8F0" },
+          { label: "CONTACT NUMBER", value: fitCardLine(custContactDisplay, 36), color: "#E2E8F0" },
           { label: "DELIVERY FEE", value: feeDisplay, color: feeColor },
           { label: "DELIVERY SLOT", valueLines: slotLines, color: "#E2E8F0" }
         ];
@@ -2774,7 +2770,7 @@ function buildPaymentConfirmedReceipt({ orderRef, itemsDesc, paidAmt, finalSlot,
 function normalizeOrderStorageKey(phoneOrKey) {
   const raw = String(phoneOrKey || "").trim();
   if (!raw || /^(?:customer|n\/a|unknown|null|undefined)$/i.test(raw)) return "";
-  if (raw.startsWith("QUICK-") || /_ADD_\d+$/.test(raw)) return raw;
+  if (raw.startsWith("QUICK-") || raw.startsWith("PAY-") || /_ADD_\d+$/.test(raw)) return raw;
   const digits = raw.replace(/\D/g, "");
   if (digits.length === 10 || (digits.length >= 11 && digits.length <= 13)) return digits.slice(-10);
   if (raw.includes("@lid")) return raw;
@@ -3421,7 +3417,7 @@ async function sendTelegramDispatchCard(order, paymentInfo = {}) {
 
 // Helper to resolve delivery slot and commitment message accurately
 // Prevents confusing customer who requested tomorrow/advance delivery with "within 2 hours"
-function resolveOrderDeliveryCommitment(order, targetJid, weatherPolicy) {
+function resolveOrderDeliveryCommitment(order, targetJid, weatherPolicy, extraMsgs = []) {
   let isAdvance = false;
   let slot = order?.deliveryTime || "";
 
@@ -3431,8 +3427,10 @@ function resolveOrderDeliveryCommitment(order, targetJid, weatherPolicy) {
   }
 
   // Check recent genuine customer messages in reverse chronological order (most recent preference wins)
-  if (!isAdvance && targetJid && chatHistories && chatHistories.has(targetJid)) {
-    const recent = (chatHistories.get(targetJid) || []).slice(-8);
+  const storedHist = (targetJid && chatHistories && chatHistories.has(targetJid)) ? (chatHistories.get(targetJid) || []) : [];
+  const combinedHist = [...storedHist, ...(Array.isArray(extraMsgs) ? extraMsgs : [])];
+  if (!isAdvance && combinedHist.length > 0) {
+    const recent = combinedHist.slice(-8);
     for (let i = recent.length - 1; i >= 0; i--) {
       const m = recent[i];
       if (!m || m.role !== "user") continue;
@@ -4470,6 +4468,7 @@ function findActiveCustomerOrder(ordersMap, phoneNum, jid) {
   const candidates = [];
   for (const [key, ord] of Object.entries(ordersMap)) {
     if (!ord || !isOrderActivePending(ord)) continue;
+    if (key.startsWith("PAY-") || ord.isPaymentOnly) continue;
     const isOwnerCmd = ord.createdBy === "OWNER_WHATSAPP_COMMAND";
     const ordPhone = String(ord.phone || "").replace(/\D/g, "").slice(-10);
 
@@ -8585,6 +8584,482 @@ function resolveManualPaidOrderDetails({ cmdText, targetPhone, targetJid, orders
   };
 }
 
+async function dispatchLockedQrImage(sock, remoteJid, { cleanPhone, raw10, customerName, forceAmount, forceRef, forceDesc, forceDeliveryFee = 0, forceSlot = null, isPaymentOnly = false, preferHdfcQr = false, bypassLocationGuard = false, bypassHumanOverride = false, triggerUserText = null, chatHist = [] }) {
+  try {
+    if (!bypassHumanOverride && isChatManuallyPaused(remoteJid, cleanPhone || raw10)) {
+      console.log(`[Locked QR Shield] Suppressed QR dispatch for ${remoteJid} — owner manual intervention active.`);
+      return false;
+    }
+
+    const savedLoc = (remoteJid && chatMetadata[remoteJid]) ||
+      (cleanPhone && chatMetadata[cleanPhone]) ||
+      (raw10 && chatMetadata[raw10]) ||
+      null;
+
+    const ordersFilePath = path.join(__dirname, "customer_orders.json");
+    let orders = {};
+    if (fs.existsSync(ordersFilePath)) {
+      try { orders = JSON.parse(fs.readFileSync(ordersFilePath, "utf8")); } catch (_) {}
+    }
+
+    const targetOrder = findActiveCustomerOrder(orders, cleanPhone || raw10, remoteJid);
+
+    // Guard against sending a duplicate QR for an order that is already Paid & Confirmed
+    if (!bypassHumanOverride && targetOrder && isOrderActiveAndPaid(targetOrder) && (!forceRef || forceRef === targetOrder.orderRef)) {
+      console.log(`[Locked QR Shield] Suppressed duplicate QR for already paid order #${targetOrder.orderRef} (${remoteJid}).`);
+      return false;
+    }
+
+    const effectiveHist = [
+      ...(Array.isArray(chatHist) ? chatHist : []),
+      ...(triggerUserText ? [{ role: "user", text: triggerUserText }] : [])
+    ];
+
+    // STRICT WHOLE-TROUT DELIVERY GUARD FOR QR REQUESTS
+    if (!bypassLocationGuard && !isPaymentOnly && /\b(?:whole|sabut)\b/i.test(triggerUserText || forceDesc || "")) {
+      console.log(`[QR Guard] Blocked delivery QR for Whole Trout request (${remoteJid}).`);
+      const wholeNotice = `We don't deliver Whole Trout anymore — Whole Trout (₹540/kg) is available exclusively for in-person self-pickup at our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Sat–Thu 8 AM–8 PM).\n\nFor express delivery across Srinagar, we supply exclusively *Cleaned & Gutted* pan-ready steaks at *₹580/kg*. Would you like Cleaned & Gutted delivered instead? 🐟`;
+      await sock.sendMessage(remoteJid, { text: wholeNotice });
+      const hWhole = chatHistories.get(remoteJid) || [];
+      hWhole.push({ role: "model", text: wholeNotice });
+      if (hWhole.length > 8) hWhole.splice(0, hWhole.length - 8);
+      chatHistories.set(remoteJid, hWhole);
+      saveChatHistories();
+      return true;
+    }
+
+    // STRICT LOCATION-FIRST & OUT-OF-ZONE GUARD FOR QR CODE DISPATCH
+    const locDetails = resolveConfirmedCustomerLocationDetails({
+      remoteJid,
+      cleanPhone: cleanPhone || raw10,
+      chatHist: effectiveHist,
+      targetOrder
+    });
+
+    if (!bypassLocationGuard && !isPaymentOnly && !locDetails.confirmed) {
+      let outZoneMatch = null;
+      for (let i = effectiveHist.length - 1; i >= 0; i--) {
+        const m = effectiveHist[i];
+        if (!m || m.role !== "user" || isSyntheticSystemNote(m.text)) continue;
+        const det = detectSrinagarLocality(m.text || "");
+        if (det && det.status === "OUT_ZONE") {
+          outZoneMatch = det;
+          break;
+        }
+      }
+      if (!outZoneMatch && savedLoc?.distanceKm != null && Number(savedLoc.distanceKm) > 16.0) {
+        outZoneMatch = { status: "OUT_ZONE", name: savedLoc.localityName || "your location" };
+      } else if (!outZoneMatch && savedLoc?.localityName) {
+        const metaDet = detectSrinagarLocality(savedLoc.localityName);
+        if (metaDet && metaDet.status === "OUT_ZONE") outZoneMatch = metaDet;
+      }
+
+      if (outZoneMatch) {
+        console.log(`[QR Guard] Blocked QR dispatch for OUT_ZONE (${outZoneMatch.name}) on ${remoteJid}.`);
+        const isJammuOrFar = /\b(?:jammu|delhi|punjab|bangalore|mumbai)\b/i.test(`${outZoneMatch.name} ${triggerUserText || ""}`);
+        const outMsg = isJammuOrFar
+          ? `📍 *Outside Delivery Zone:* Express delivery is restricted to Srinagar and immediate surrounding areas (within 16 km of our Recirculatory Aquaculture System at Malabagh) to preserve live-harvest freshness with 0% ice. We do not deliver to ${outZoneMatch.name} or outside Kashmir.`
+          : `📍 *Outside Delivery Zone:* Express delivery is restricted to 16 km from Malabagh, Srinagar (${outZoneMatch.name} is outside our delivery perimeter).\n\nHowever, you are warmly welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday) where you can pick live trout and get it cleaned on the spot! 🐟\nMaps: https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9`;
+        await sock.sendMessage(remoteJid, { text: outMsg });
+        const hOut = chatHistories.get(remoteJid) || [];
+        hOut.push({ role: "model", text: outMsg });
+        if (hOut.length > 8) hOut.splice(0, hOut.length - 8);
+        chatHistories.set(remoteJid, hOut);
+        saveChatHistories();
+        return true;
+      }
+    }
+
+    const locationConfirmed = locDetails.confirmed;
+    const qrWeatherPolicy = evaluateWeatherDeliveryPolicy(locDetails.distanceKm);
+
+    if (!bypassLocationGuard && !isPaymentOnly && !locationConfirmed) {
+      console.log(`[QR Guard] Blocked QR dispatch for ${remoteJid} — location is unverified.`);
+      const askLocText = `📍 *To send your ${preferHdfcQr ? "HDFC SmartHub UPI QR" : "1-Tap Payment Link"}:* Which area, locality, or landmark in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)?\n\nOr drop a quick WhatsApp location pin so I can share your exact ${preferHdfcQr ? "locked UPI QR" : "payment link"} right away! 🐟`;
+      const sentLocPrompt = await sock.sendMessage(remoteJid, { text: askLocText });
+      if (sentLocPrompt?.key?.id) {
+        botSentMessageIds.add(sentLocPrompt.key.id);
+        const tLoc = setTimeout(() => botSentMessageIds.delete(sentLocPrompt.key.id), 10 * 60 * 1000);
+        if (typeof tLoc.unref === "function") tLoc.unref();
+      }
+      const hLoc = chatHistories.get(remoteJid) || [];
+      hLoc.push({ role: "model", text: askLocText });
+      if (hLoc.length > 8) hLoc.splice(0, hLoc.length - 8);
+      chatHistories.set(remoteJid, hLoc);
+      saveChatHistories();
+      return true;
+    }
+
+    if (!bypassLocationGuard && !isPaymentOnly && qrWeatherPolicy.blockedByWeather) {
+      console.log(`[QR Guard] Blocked QR dispatch for ${remoteJid} — ${locDetails.distanceKm}km > ${WEATHER_RESTRICT_RADIUS_KM}km during active ${qrWeatherPolicy.weather.condition}.`);
+      const qrAreaName = locDetails.localityName || "Your Area";
+      const qrHoldMsg = hasRecentWeatherAdvisory(chatHist, qrAreaName)
+        ? qrWeatherPolicy.buildConciseWeatherHoldReminder(qrAreaName, locDetails.distanceKm)
+        : qrWeatherPolicy.buildWetWeatherOutOfZoneMessage(qrAreaName, locDetails.distanceKm);
+      await sock.sendMessage(remoteJid, { text: qrHoldMsg });
+      const hWeather = chatHistories.get(remoteJid) || [];
+      hWeather.push({ role: "model", text: qrHoldMsg });
+      if (hWeather.length > 8) hWeather.splice(0, hWeather.length - 8);
+      chatHistories.set(remoteJid, hWeather);
+      saveChatHistories();
+      return true;
+    }
+
+    // 1. Resolve requested weight & cut type up-front (skip for explicit payment-only #qr <amt> mode!)
+    let latestUserWeightKg = null;
+    if (!isPaymentOnly && !forceAmount && !forceDesc && effectiveHist.length > 0) {
+      for (let i = effectiveHist.length - 1; i >= 0; i--) {
+        if (effectiveHist[i]?.role !== "user" || isSyntheticSystemNote(effectiveHist[i]?.text)) continue;
+        const msgText = effectiveHist[i].text || "";
+        const wm = msgText.match(/(?:need|want|send|order|pack|give|for|chahiye|chahie)?\s*(\d+(?:\.\d+)?)\s*(?:kg|kilos?|kgs)\b/i);
+        if (wm) {
+          const w = parseFloat(wm[1]);
+          if (w >= 1 && w <= 50) {
+            latestUserWeightKg = w;
+            break;
+          }
+        }
+      }
+    }
+
+    const descWeight = isPaymentOnly ? null : (forceDesc || targetOrder?.items || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
+    const existingOrderWeightKg = descWeight ? parseFloat(descWeight[1]) : null;
+    const detectedWeightKg = isPaymentOnly
+      ? null
+      : ((!forceAmount && !forceDesc && latestUserWeightKg)
+        ? latestUserWeightKg
+        : (existingOrderWeightKg || latestUserWeightKg));
+    const weightChangedVsOrder = Boolean(!isPaymentOnly && detectedWeightKg && existingOrderWeightKg && Math.abs(detectedWeightKg - existingOrderWeightKg) > 0.01);
+
+    const isWhole = !isPaymentOnly && /\b(?:whole|sabut)\b/i.test(forceDesc || targetOrder?.items || "");
+    const baseUnitRate = isWhole ? 540 : 580;
+    const minExpectedBase = (!isPaymentOnly && detectedWeightKg) ? Math.round(detectedWeightKg * baseUnitRate) : 0;
+
+    // 2. Resolve numeric amount
+    let amt = forceAmount ? parseInt(String(forceAmount).replace(/,/g, ""), 10) : null;
+    if (!isPaymentOnly && !amt && !weightChangedVsOrder && targetOrder && targetOrder.amount) {
+      const m = String(targetOrder.amount).replace(/,/g, "").match(/(\d+)/);
+      if (m) amt = parseFloat(m[1]);
+    }
+    if (!isPaymentOnly && !amt && effectiveHist.length > 0) {
+      for (let i = effectiveHist.length - 1; i >= 0; i--) {
+        if (effectiveHist[i]?.role !== "user") continue;
+        const t = effectiveHist[i].text || "";
+        const mPayable = t.match(/(?:Total\s*Payable|Total\s*Amount|Amount|Total)[^0-9\n\r]{0,25}?₹?\s*([\d,]{3,7})\b(?!\s*\/\s*kg)/i);
+        if (mPayable) { amt = parseFloat(mPayable[1].replace(/,/g, "")); break; }
+      }
+    }
+
+    const custDist = locDetails?.distanceKm ?? (savedLoc?.distanceKm != null ? savedLoc.distanceKm : null);
+    const istQrNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    const qrClosedFriday = istQrNow.getDay() === 5 && !isFridayOperationsOpen();
+    const qrSlotStr = String(forceSlot || targetOrder?.deliveryTime || "").toLowerCase();
+    const qrTriggerLower = `${triggerUserText || ""} ${effectiveHist.filter(h => h?.role === "user").slice(-2).map(h => h.text || "").join(" ")}`.toLowerCase();
+    const qrWantsFutureNonEvening = /\b(?:tomorrow|tomm?or?ro?w|tmrw|2moro|kal|saturday|morning|subah|afternoon)\b/i.test(qrTriggerLower) && !/\b(?:evening|shaam|sham|4\s*pm|5\s*pm|6\s*pm)\b/i.test(qrTriggerLower);
+    const isSurgeNow = (qrClosedFriday || qrWantsFutureNonEvening || (qrSlotStr && !qrSlotStr.includes("today") && !qrSlotStr.includes("within")))
+      ? /\b(?:evening|shaam)\b/i.test(`${qrSlotStr} ${qrTriggerLower}`)
+      : isCurrentEveningSurge();
+    const zoneDeliveryFee = (!isPaymentOnly && custDist !== null && detectedWeightKg)
+      ? getDeliveryFeeForDistance(custDist, detectedWeightKg, isSurgeNow)
+      : 0;
+    const effectiveDeliveryFee = (!isPaymentOnly && Number(forceDeliveryFee) > 0)
+      ? Number(forceDeliveryFee)
+      : zoneDeliveryFee;
+
+    if (!isPaymentOnly && (!amt || amt <= 0)) {
+      for (let i = effectiveHist.length - 1; i >= 0; i--) {
+        if (effectiveHist[i]?.role !== "model") continue;
+        const bText = effectiveHist[i].text || "";
+        const mBotTot = bText.match(/(?:total\s*payable|total)[^0-9\n\r]{0,25}?₹?\s*([\d,]{3,7})\s*(?:total)?\b/i);
+        if (mBotTot) {
+          const parsedBotTot = parseFloat(mBotTot[1].replace(/,/g, ""));
+          if (detectedWeightKg && parsedBotTot >= minExpectedBase) {
+            amt = parsedBotTot;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!amt || amt <= 0) {
+      amt = detectedWeightKg
+        ? (minExpectedBase + effectiveDeliveryFee)
+        : (1160 + (custDist !== null ? getDeliveryFeeForDistance(custDist, 2, isSurgeNow) : 0));
+    }
+
+    const minRequiredTotal = minExpectedBase + effectiveDeliveryFee;
+    const isCustomOwnerOrder = isPaymentOnly || Boolean(forceAmount) || targetOrder?.createdBy === "OWNER_WHATSAPP_COMMAND";
+    let amtWasAutoCorrected = false;
+    if (!isPaymentOnly && detectedWeightKg && detectedWeightKg >= 1.0 && (amt < minRequiredTotal || (!isCustomOwnerOrder && custDist !== null && Math.abs(amt - minRequiredTotal) > 2))) {
+      console.warn(`🚨 [QR AMOUNT GUARD] Resolved amt ₹${amt} differs from expected ₹${minRequiredTotal} for ${detectedWeightKg}kg at ${custDist}km. Auto-correcting to ₹${minRequiredTotal}!`);
+      amt = minRequiredTotal;
+      amtWasAutoCorrected = true;
+    }
+
+    const prevAmtMatch = (!isPaymentOnly && targetOrder?.amount) ? String(targetOrder.amount).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/) : null;
+    const prevOrderAmt = prevAmtMatch ? Math.round(parseFloat(prevAmtMatch[1])) : null;
+    const isSameAmountAsPrev = !isPaymentOnly && !weightChangedVsOrder && !amtWasAutoCorrected && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
+
+    let itemsDesc = isPaymentOnly
+      ? (forceDesc || `Payment Only (₹${amt})`)
+      : (forceDesc || (isSameAmountAsPrev ? targetOrder?.items : null));
+    if (!itemsDesc) {
+      const cutName = isWhole ? "Whole Fresh Trout" : "Cleaned & Gutted";
+      if (detectedWeightKg) {
+        itemsDesc = `${detectedWeightKg} kg × ${cutName}`;
+      } else if (amt >= 2850) itemsDesc = "5 kg Cleaned & Gutted (Family Bulk Pack)";
+      else if (amt >= 2300) itemsDesc = "4 kg Cleaned & Gutted";
+      else if (amt >= 1700) itemsDesc = "3 kg Cleaned & Gutted (Pan-Ready)";
+      else if (amt >= 1160) itemsDesc = "2 kg Cleaned & Gutted (Pan-Ready)";
+      else itemsDesc = "1 kg Cleaned & Gutted (Starter Pack)";
+    }
+
+    const qrFeeMatch = (itemsDesc || "").match(/\(\s*\+\s*₹?\s*(\d+)\s*(?:Special\s+|Express\s+)?Delivery\s*\)/i);
+    const qrIsWhole = /\b(?:whole|sabut)\b/i.test(itemsDesc || "");
+    const qrWeightMatch = (itemsDesc || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
+    let effectiveQrFee = isPaymentOnly
+      ? 0
+      : (Number(forceDeliveryFee) > 0
+        ? Number(forceDeliveryFee)
+        : (qrFeeMatch ? parseInt(qrFeeMatch[1], 10) : (effectiveDeliveryFee || Number(targetOrder?.deliveryFee) || 0)));
+    if (!isPaymentOnly && qrWeightMatch) {
+      const expectedBase = Math.round(parseFloat(qrWeightMatch[1]) * (qrIsWhole ? 540 : 580));
+      if (amt <= expectedBase) {
+        effectiveQrFee = 0;
+      } else if (Number(forceDeliveryFee) <= 0 && !qrFeeMatch) {
+        const actualFeeDiff = amt - expectedBase;
+        if (effectiveQrFee !== actualFeeDiff) {
+          effectiveQrFee = actualFeeDiff;
+        }
+      }
+    }
+
+    const cleanItemDesc = (itemsDesc || "Cleaned & Gutted Trout")
+      .replace(/\s*\(Pan-Ready\)/i, "")
+      .replace(/\s*\(Family Pack\)/i, "")
+      .replace(/\s*\(Starter Pack\)/i, "")
+      .replace(/\s*\(\s*\+?\s*(?:₹\s*\d+\s*)?(?:Special\s+|Express\s+)?Delivery\s*\)/gi, "")
+      .trim();
+
+    const custPhoneStr = String(
+      cleanPhone || raw10 || targetOrder?.phone || savedLoc?.phone || locDetails?.phone || ""
+    ).replace(/\D/g, "").slice(-10);
+
+    const istNowQr = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    const qrIsFridayClosed = istNowQr.getDay() === 5 && !isFridayOperationsOpen();
+    const qrIsThuNightClosed = istNowQr.getDay() === 4 && istNowQr.getHours() >= 20 && !isFridayOperationsOpen();
+    const qrSlotHint = forceSlot || targetOrder?.deliveryTime ||
+      ((qrIsFridayClosed || qrIsThuNightClosed) ? "Saturday Delivery (Morning 8–11 AM / Afternoon 12–3 PM / Evening 4–7 PM)" : null);
+    const { slot: qrResolvedSlot } = isPaymentOnly
+      ? { slot: "Payment Only" }
+      : resolveOrderDeliveryCommitment(
+          { deliveryTime: qrSlotHint },
+          remoteJid,
+          qrWeatherPolicy,
+          effectiveHist
+        );
+
+    const reusableQrLink = (preferHdfcQr || isPaymentOnly) ? null : TodayOrderPool.findReusablePaymentLink(custPhoneStr || cleanPhone || raw10, remoteJid, amt);
+    let orderRef = forceRef || (reusableQrLink?.orderRef) || (isSameAmountAsPrev ? targetOrder?.orderRef : null) || `${isPaymentOnly ? "UT-PAY" : "UT-WA"}-${Date.now().toString().slice(-8)}`;
+
+    let paymentResult;
+    if (preferHdfcQr) {
+      const hdfcQr = await generateHdfcSmartHubQrBuffer(amt, orderRef, {
+        isPaymentOnly,
+        itemsDesc: cleanItemDesc,
+        deliveryFee: effectiveQrFee,
+        scheduledSlot: qrResolvedSlot,
+        customerName,
+        customerPhone: custPhoneStr
+      });
+      console.log(`📸 [HDFC SmartHub QR Generated${hdfcQr.isBrandedCard ? " • Branded Card" : ""}] Locked ₹${amt} UPI QR (${HDFC_COUNTER_VPA}) for #${orderRef} -> ${custPhoneStr || remoteJid}`);
+      paymentResult = {
+        tier: 1,
+        mode: "hdfc_smarthub_qr",
+        qrBuffer: hdfcQr.qrBuffer,
+        upiUri: hdfcQr.upiUri,
+        payUrl: null,
+        cashfreeLinkId: isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null,
+        paymentLinkId: isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null,
+        orderRef,
+        bankDetailsText: null,
+        isHdfcQr: true
+      };
+    } else if (reusableQrLink && reusableQrLink.url) {
+      console.log(`♻️ [Link Reuse QR-Dispatch] Reusing single active payment link ${reusableQrLink.url} (#${orderRef}) for ${custPhoneStr || remoteJid} (₹${amt})`);
+      paymentResult = {
+        tier: 1,
+        mode: "cashfree_link",
+        qrBuffer: null,
+        payUrl: reusableQrLink.url,
+        cashfreeLinkId: reusableQrLink.cashfreeLinkId || reusableQrLink.id || targetOrder?.cashfreeLinkId || null,
+        paymentLinkId: reusableQrLink.paymentLinkId || reusableQrLink.id || targetOrder?.paymentLinkId || null,
+        orderRef,
+        bankDetailsText: null,
+        isReused: true
+      };
+    } else {
+      paymentResult = await generatePaymentWithWaterfall({
+        amount: amt,
+        customerPhone: custPhoneStr,
+        customerName: customerName || targetOrder?.name || "Customer",
+        orderRef: orderRef,
+        description: itemsDesc,
+        preferQr: false,
+        latitude: targetOrder?.latitude || savedLoc?.latitude || locDetails?.latitude || null,
+        longitude: targetOrder?.longitude || savedLoc?.longitude || locDetails?.longitude || null,
+        distanceKm: targetOrder?.distanceKm || savedLoc?.distanceKm || locDetails?.distanceKm || null,
+        googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null
+      });
+    }
+
+    if (!paymentResult.qrBuffer && !paymentResult.payUrl && !paymentResult.bankDetailsText) {
+      throw new Error("Failed to generate payment QR or link");
+    }
+
+    const deliveryQrLine = effectiveQrFee > 0
+      ? `• *Delivery Fee:* +₹${effectiveQrFee} (Express Delivery)\n`
+      : "";
+    const qrWeatherLine = qrWeatherPolicy.shortDelayNote ? `\n${qrWeatherPolicy.shortDelayNote}` : "";
+    const custPhoneLine = custPhoneStr ? `• *Customer Phone:* ${formatPhoneDisplay(custPhoneStr)}\n` : "";
+    const custNameLine = (customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(customerName))
+      ? `• *Name:* ${customerName}\n`
+      : "";
+    const payLinkLine = paymentResult.isHdfcQr
+      ? `📲 *Scan this Locked Amount QR with Any UPI App* (Google Pay, PhonePe, Paytm, or J&K Bank mPay)\n🔒 _Amount is pre-filled & locked automatically upon scanning._\n👉 _Once paid, kindly share your payment screenshot here so our team can confirm on HDFC SmartHub and begin your fresh live harvest immediately!_\n_(Paying from this same phone without scanning? Reply *"Send Link"* for a 1-Tap link.)_\n\n`
+      : paymentResult.payUrl
+      ? `🔗 *Tap to Pay Instantly:* ${paymentResult.payUrl}\n_(${paymentResult.isReused ? "Same active link for your order — c" : "C"}lick the link to pay directly using Paytm, PhonePe, Google Pay, or J&K Bank mPay!)_\n\n`
+      : "";
+    const bankDetailsLine = paymentResult.bankDetailsText ? `\n\n${paymentResult.bankDetailsText}` : "";
+    const qrSlotLine = (!isPaymentOnly && qrResolvedSlot) ? `• *Delivery Slot:* ${qrResolvedSlot}\n` : "";
+
+    const caption = isPaymentOnly
+      ? formatPaymentOnlyCard({
+          orderRef,
+          amount: amt,
+          customerName,
+          customerPhone: custPhoneStr,
+          payUrl: paymentResult.payUrl,
+          bankDetailsText: paymentResult.bankDetailsText,
+          isHdfcQr: Boolean(paymentResult.isHdfcQr),
+          isReused: Boolean(paymentResult.isReused)
+        })
+      : ((paymentResult.isHdfcQr
+          ? `📸 *URBAN TROUT • HDFC SMARTHUB UPI QR*\n`
+          : paymentResult.payUrl
+          ? `💳 *URBAN TROUT • 1-TAP PAYMENT LINK*\n`
+          : `🐟 *URBAN TROUT • PAYMENT DETAILS*\n`) +
+          `• *Order:* ${cleanItemDesc}\n` +
+          custNameLine +
+          custPhoneLine +
+          deliveryQrLine +
+          `• *Amount:* *₹${amt.toLocaleString("en-IN")}*${(paymentResult.isHdfcQr || paymentResult.payUrl) ? " (Exact Amount Locked)" : ""}\n` +
+          qrSlotLine +
+          `• *Ref:* #${orderRef}\n\n` +
+          payLinkLine +
+          `_Packed fresh in 100% food-grade biodegradable polythene (0% ice). Delivered directly to your shared GPS pin (our rider calls prior to arrival for a prompt handover at your shared pin)._${qrWeatherLine}${bankDetailsLine} 🚀`);
+
+    const qrMsg = paymentResult.qrBuffer
+      ? await sock.sendMessage(remoteJid, { image: paymentResult.qrBuffer, caption })
+      : await sock.sendMessage(remoteJid, { text: caption });
+
+    if (qrMsg && qrMsg.key && qrMsg.key.id) {
+      botSentMessageIds.add(qrMsg.key.id);
+      const t = setTimeout(() => botSentMessageIds.delete(qrMsg.key.id), 10 * 60 * 1000);
+      if (typeof t.unref === "function") t.unref();
+    }
+    await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+    appendDailyChatLog({
+      jid: remoteJid,
+      phone: custPhoneStr || cleanPhone || raw10,
+      name: customerName || targetOrder?.name || "Customer",
+      role: "ai_bot",
+      text: `[${paymentResult.isHdfcQr ? "HDFC SmartHub QR" : paymentResult.payUrl ? "1-Tap Payment Link" : "Bank Details"} ₹${amt}] ${caption}`,
+      meta: { payRef: orderRef, amount: amt }
+    });
+
+    console.log(`💳 [${paymentResult.isHdfcQr ? "HDFC SmartHub UPI QR" : paymentResult.payUrl ? "Cashfree 1-Tap Link" : "Bank Fallback"} Dispatched] Sent ₹${amt} to ${formatPhoneDisplay(custPhoneStr)} for #${orderRef}`);
+
+    const orderStorageKeyQr = isPaymentOnly ? `PAY-${orderRef}` : (custPhoneStr || remoteJid);
+    const updatedOrder = isPaymentOnly
+      ? {
+          orderRef,
+          paymentLinkId: paymentResult.paymentLinkId || null,
+          cashfreeLinkId: paymentResult.cashfreeLinkId || null,
+          paymentGateway: paymentResult.isHdfcQr ? "HDFC SmartHub UPI" : (paymentResult.payUrl ? "Cashfree" : "Bank Transfer"),
+          chatId: remoteJid,
+          phone: custPhoneStr,
+          name: customerName || targetOrder?.name || "Customer",
+          items: itemsDesc,
+          amount: `₹${amt}`,
+          deliveryFee: 0,
+          deliveryArea: "Payment Only",
+          isPaymentOnly: true,
+          status: paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : (paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
+          deliveryTime: "Payment Only",
+          payUrl: paymentResult.payUrl || null,
+          createdBy: "OWNER_WHATSAPP_COMMAND",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      : {
+          ...(targetOrder || {}),
+          orderRef,
+          paymentLinkId: paymentResult.paymentLinkId || (isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null),
+          cashfreeLinkId: paymentResult.cashfreeLinkId || (isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null),
+          ...(paymentResult.isHdfcQr ? { paymentGateway: "HDFC SmartHub UPI", upiVpa: HDFC_COUNTER_VPA } : { paymentGateway: paymentResult.payUrl ? "Cashfree" : (targetOrder?.paymentGateway || "Bank Transfer") }),
+          chatId: remoteJid,
+          phone: custPhoneStr,
+          name: customerName || targetOrder?.name || "Customer",
+          items: itemsDesc,
+          amount: `₹${amt}`,
+          deliveryFee: effectiveQrFee,
+          deliveryArea: targetOrder?.deliveryArea || locDetails?.localityName || savedLoc?.localityName || null,
+          distanceKm: targetOrder?.distanceKm ?? locDetails?.distanceKm ?? savedLoc?.distanceKm ?? null,
+          latitude: targetOrder?.latitude ?? locDetails?.latitude ?? savedLoc?.latitude ?? null,
+          longitude: targetOrder?.longitude ?? locDetails?.longitude ?? savedLoc?.longitude ?? null,
+          googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null,
+          status: targetOrder?.status?.includes("Paid")
+            ? targetOrder.status
+            : (paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
+          deliveryTime: qrResolvedSlot || targetOrder?.deliveryTime || null,
+          payUrl: paymentResult.payUrl || (isSameAmountAsPrev ? (targetOrder?.payUrl || null) : null),
+          ...(paymentResult.isReused ? { createdAt: targetOrder?.createdAt || new Date().toISOString() } : { createdAt: new Date().toISOString() }),
+          updatedAt: new Date().toISOString()
+        };
+    recordNewCustomerOrder(orderStorageKeyQr, updatedOrder);
+
+    let hist = chatHistories.get(remoteJid) || [];
+    if (triggerUserText && String(triggerUserText).trim()) {
+      const lastH = hist[hist.length - 1];
+      if (!lastH || lastH.role !== "user" || lastH.text !== triggerUserText) {
+        hist.push({ role: "user", text: triggerUserText });
+      }
+    }
+    hist.push({ role: "model", text: caption });
+    if (hist.length > 8) hist.splice(0, hist.length - 8);
+    chatHistories.set(remoteJid, hist);
+    saveChatHistories();
+
+    if (chatMetadata[remoteJid]) {
+      chatMetadata[remoteJid].lastBotMsgTime = Date.now();
+      chatMetadata[remoteJid].lastMsgRole = "model";
+      chatMetadata[remoteJid].lastBotReply = `[Payment Link Dispatched ₹${amt}]`;
+    }
+    if (custPhoneStr && chatMetadata[custPhoneStr]) {
+      chatMetadata[custPhoneStr].lastBotMsgTime = Date.now();
+      chatMetadata[custPhoneStr].lastMsgRole = "model";
+      chatMetadata[custPhoneStr].lastBotReply = `[Payment Link Dispatched ₹${amt}]`;
+    }
+    saveChatMetadata();
+
+    return true;
+  } catch (qrErr) {
+    console.error("Direct QR dispatch error:", qrErr.message);
+    return false;
+  }
+}
+
 async function startBot() {
   const authDir = path.join(__dirname, "auth_info_baileys");
   if (!fs.existsSync(authDir)) fs.mkdirSync(authDir, { recursive: true });
@@ -8812,451 +9287,6 @@ async function startBot() {
       }, 10 * 60 * 1000);
     }
   });
-
-  async function dispatchLockedQrImage(sock, remoteJid, { cleanPhone, raw10, customerName, forceAmount, forceRef, forceDesc, forceDeliveryFee = 0, isPaymentOnly = false, preferHdfcQr = false, bypassLocationGuard = false, bypassHumanOverride = false, triggerUserText = null, chatHist = [] }) {
-    try {
-      if (!bypassHumanOverride && isChatManuallyPaused(remoteJid, cleanPhone || raw10)) {
-        console.log(`[Locked QR Shield] Suppressed QR dispatch for ${remoteJid} — owner manual intervention active.`);
-        return false;
-      }
-
-      const savedLoc = (remoteJid && chatMetadata[remoteJid]) ||
-        (cleanPhone && chatMetadata[cleanPhone]) ||
-        (raw10 && chatMetadata[raw10]) ||
-        null;
-
-      const ordersFilePath = path.join(__dirname, "customer_orders.json");
-      let orders = {};
-      if (fs.existsSync(ordersFilePath)) {
-        try { orders = JSON.parse(fs.readFileSync(ordersFilePath, "utf8")); } catch (_) {}
-      }
-
-      const targetOrder = findActiveCustomerOrder(orders, cleanPhone || raw10, remoteJid);
-
-      // Guard against sending a duplicate QR for an order that is already Paid & Confirmed
-      if (!bypassHumanOverride && targetOrder && isOrderActiveAndPaid(targetOrder) && (!forceRef || forceRef === targetOrder.orderRef)) {
-        console.log(`[Locked QR Shield] Suppressed duplicate QR for already paid order #${targetOrder.orderRef} (${remoteJid}).`);
-        return false;
-      }
-
-      // STRICT LOCATION-FIRST GUARD FOR QR CODE DISPATCH:
-      // Never send a locked QR scanner image unless the customer's delivery locality is confirmed!
-      const locDetails = resolveConfirmedCustomerLocationDetails({
-        remoteJid,
-        cleanPhone: cleanPhone || raw10,
-        chatHist,
-        targetOrder
-      });
-      const locationConfirmed = locDetails.confirmed;
-      const qrWeatherPolicy = evaluateWeatherDeliveryPolicy(locDetails.distanceKm);
-
-      if (!bypassLocationGuard && !locationConfirmed) {
-        console.log(`[QR Guard] Blocked QR dispatch for ${remoteJid} — location is unverified.`);
-        const askLocText = `📍 *To send your ${preferHdfcQr ? "HDFC SmartHub UPI QR" : "1-Tap Payment Link"}:* Which area, locality, or landmark in Srinagar should we deliver to (e.g. Soura, Lal Chowk, Rajbagh, Hyderpora)?\n\nOr drop a quick WhatsApp location pin so I can share your exact ${preferHdfcQr ? "locked UPI QR" : "payment link"} right away! 🐟`;
-        const sentLocPrompt = await sock.sendMessage(remoteJid, { text: askLocText });
-        if (sentLocPrompt?.key?.id) {
-          botSentMessageIds.add(sentLocPrompt.key.id);
-          setTimeout(() => botSentMessageIds.delete(sentLocPrompt.key.id), 10 * 60 * 1000);
-        }
-        const hLoc = chatHistories.get(remoteJid) || [];
-        hLoc.push({ role: "model", text: askLocText });
-        if (hLoc.length > 8) hLoc.splice(0, hLoc.length - 8);
-        chatHistories.set(remoteJid, hLoc);
-        saveChatHistories();
-        return true; // Handled
-      }
-
-      if (!bypassLocationGuard && qrWeatherPolicy.blockedByWeather) {
-        console.log(`[QR Guard] Blocked QR dispatch for ${remoteJid} — ${locDetails.distanceKm}km > ${WEATHER_RESTRICT_RADIUS_KM}km during active ${qrWeatherPolicy.weather.condition}.`);
-        const qrAreaName = locDetails.localityName || "Your Area";
-        const qrHoldMsg = hasRecentWeatherAdvisory(chatHist, qrAreaName)
-          ? qrWeatherPolicy.buildConciseWeatherHoldReminder(qrAreaName, locDetails.distanceKm)
-          : qrWeatherPolicy.buildWetWeatherOutOfZoneMessage(qrAreaName, locDetails.distanceKm);
-        const sentWeatherMsg = await sock.sendMessage(remoteJid, { text: qrHoldMsg });
-        if (sentWeatherMsg?.key?.id) {
-          botSentMessageIds.add(sentWeatherMsg.key.id);
-          setTimeout(() => botSentMessageIds.delete(sentWeatherMsg.key.id), 10 * 60 * 1000);
-        }
-        const hWeather = chatHistories.get(remoteJid) || [];
-        hWeather.push({ role: "model", text: qrHoldMsg });
-        if (hWeather.length > 8) hWeather.splice(0, hWeather.length - 8);
-        chatHistories.set(remoteJid, hWeather);
-        saveChatHistories();
-        return true; // Handled
-      }
-
-      // 1. Resolve requested weight & cut type up-front (skip for explicit payment-only #qr <amt> mode!)
-      let latestUserWeightKg = null;
-      if (!isPaymentOnly && !forceAmount && !forceDesc && Array.isArray(chatHist)) {
-        for (let i = chatHist.length - 1; i >= 0; i--) {
-          if (chatHist[i].role !== "user") continue; // ← SKIP ALL BOT MESSAGES
-          const msgText = chatHist[i].text || "";
-          const wm = msgText.match(/(?:need|want|send|order|pack|give|for|chahiye|chahie)?\s*(\d+(?:\.\d+)?)\s*(?:kg|kilos?|kgs)\b/i);
-          if (wm) {
-            const w = parseFloat(wm[1]);
-            if (w >= 1 && w <= 50) {
-              latestUserWeightKg = w;
-              break;
-            }
-          }
-        }
-      }
-
-      const descWeight = isPaymentOnly ? null : (forceDesc || targetOrder?.items || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
-      const existingOrderWeightKg = descWeight ? parseFloat(descWeight[1]) : null;
-      const detectedWeightKg = isPaymentOnly
-        ? null
-        : ((!forceAmount && !forceDesc && latestUserWeightKg)
-          ? latestUserWeightKg
-          : (existingOrderWeightKg || latestUserWeightKg));
-      const weightChangedVsOrder = Boolean(!isPaymentOnly && detectedWeightKg && existingOrderWeightKg && Math.abs(detectedWeightKg - existingOrderWeightKg) > 0.01);
-
-      // Only check explicit forceDesc or targetOrder.items — NEVER bot disclaimers in chatHist!
-      const isWhole = !isPaymentOnly && /\b(?:whole|sabut)\b/i.test(forceDesc || targetOrder?.items || "");
-      const baseUnitRate = isWhole ? 540 : 580;
-      const minExpectedBase = (!isPaymentOnly && detectedWeightKg) ? Math.round(detectedWeightKg * baseUnitRate) : 0;
-
-      // 2. Resolve numeric amount (ignore stale order amount when customer changed weight or payment-only mode)
-      let amt = forceAmount ? parseInt(String(forceAmount).replace(/,/g, ""), 10) : null;
-      if (!isPaymentOnly && !amt && !weightChangedVsOrder && targetOrder && targetOrder.amount) {
-        const m = String(targetOrder.amount).replace(/,/g, "").match(/(\d+)/);
-        if (m) amt = parseFloat(m[1]);
-      }
-      if (!isPaymentOnly && !amt && Array.isArray(chatHist)) {
-        for (let i = chatHist.length - 1; i >= 0; i--) {
-          if (chatHist[i].role !== "user") continue;
-          const t = chatHist[i].text || "";
-          const mPayable = t.match(/(?:Total\s*Payable|Total\s*Amount|Amount|Total)[^0-9\n\r]{0,25}?₹?\s*([\d,]{3,7})\b(?!\s*\/\s*kg)/i);
-          if (mPayable) { amt = parseFloat(mPayable[1].replace(/,/g, "")); break; }
-        }
-      }
-
-      // 🛡️ Resolve customer distance and exact zone delivery fee (no evening rush surge on closed Friday / future non-evening slots)
-      const custDist = locDetails?.distanceKm ?? (savedLoc?.distanceKm != null ? savedLoc.distanceKm : null);
-      const istQrNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-      const qrClosedFriday = istQrNow.getDay() === 5 && !isFridayOperationsOpen();
-      const qrSlotStr = String(targetOrder?.deliveryTime || "").toLowerCase();
-      const qrTriggerLower = String(triggerUserText || "").toLowerCase();
-      const qrWantsFutureNonEvening = /\b(?:tomorrow|tomm?or?ro?w|tmrw|2moro|kal|saturday|morning|subah|afternoon)\b/i.test(qrTriggerLower) && !/\b(?:evening|shaam|sham|4\s*pm|5\s*pm|6\s*pm)\b/i.test(qrTriggerLower);
-      const isSurgeNow = (qrClosedFriday || qrWantsFutureNonEvening || (qrSlotStr && !qrSlotStr.includes("today") && !qrSlotStr.includes("within")))
-        ? /\b(?:evening|shaam)\b/i.test(`${qrSlotStr} ${qrTriggerLower}`)
-        : isCurrentEveningSurge();
-      const zoneDeliveryFee = (!isPaymentOnly && custDist !== null && detectedWeightKg)
-        ? getDeliveryFeeForDistance(custDist, detectedWeightKg, isSurgeNow)
-        : 0;
-      const effectiveDeliveryFee = (!isPaymentOnly && Number(forceDeliveryFee) > 0)
-        ? Number(forceDeliveryFee)
-        : zoneDeliveryFee;
-
-      // If amount not explicitly determined yet, check if the bot previously quoted a total for this order weight
-      if (!isPaymentOnly && (!amt || amt <= 0)) {
-        if (Array.isArray(chatHist)) {
-          for (let i = chatHist.length - 1; i >= 0; i--) {
-            if (chatHist[i].role !== "model") continue;
-            const bText = chatHist[i].text || "";
-            // Look for quoted total (e.g. "₹1,299 total" or "Total: ₹1,299" or "Total Payable: *₹1,299*")
-            const mBotTot = bText.match(/(?:total\s*payable|total)[^0-9\n\r]{0,25}?₹?\s*([\d,]{3,7})\s*(?:total)?\b/i);
-            if (mBotTot) {
-              const parsedBotTot = parseFloat(mBotTot[1].replace(/,/g, ""));
-              if (detectedWeightKg && parsedBotTot >= minExpectedBase) {
-                amt = parsedBotTot;
-                break;
-              }
-            }
-          }
-        }
-      }
-
-      // If still not resolved from chat history, calculate based on detected weight + delivery fee
-      if (!amt || amt <= 0) {
-        amt = detectedWeightKg
-          ? (minExpectedBase + effectiveDeliveryFee)
-          : (1160 + (custDist !== null ? getDeliveryFeeForDistance(custDist, 2, isSurgeNow) : 0));
-      }
-
-      // 🛡️ HARD AMOUNT & DELIVERY FEE INTEGRITY GUARD:
-      // Ensure non-manual QR/Link amounts strictly match zone base + effective delivery fee (skip for payment-only #qr <amt>!)
-      const minRequiredTotal = minExpectedBase + effectiveDeliveryFee;
-      const isCustomOwnerOrder = isPaymentOnly || Boolean(forceAmount) || targetOrder?.createdBy === "OWNER_WHATSAPP_COMMAND";
-      let amtWasAutoCorrected = false;
-      if (!isPaymentOnly && detectedWeightKg && detectedWeightKg >= 1.0 && (amt < minRequiredTotal || (!isCustomOwnerOrder && custDist !== null && Math.abs(amt - minRequiredTotal) > 2))) {
-        console.warn(`🚨 [QR AMOUNT GUARD] Resolved amt ₹${amt} differs from expected ₹${minRequiredTotal} for ${detectedWeightKg}kg at ${custDist}km. Auto-correcting to ₹${minRequiredTotal}!`);
-        amt = minRequiredTotal;
-        amtWasAutoCorrected = true;
-      }
-
-      // 3. Resolve order reference (reuse active unpaid ref ONLY if amount/quantity hasn't changed and NOT payment-only)
-      const prevAmtMatch = (!isPaymentOnly && targetOrder?.amount) ? String(targetOrder.amount).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/) : null;
-      const prevOrderAmt = prevAmtMatch ? Math.round(parseFloat(prevAmtMatch[1])) : null;
-      const isSameAmountAsPrev = !isPaymentOnly && !weightChangedVsOrder && !amtWasAutoCorrected && prevOrderAmt !== null && Math.abs(prevOrderAmt - Math.round(amt)) <= 1;
-
-      // 4. Resolve items description
-      let itemsDesc = isPaymentOnly
-        ? (forceDesc || `Payment Only (₹${amt})`)
-        : (forceDesc || (isSameAmountAsPrev ? targetOrder?.items : null));
-      if (!itemsDesc) {
-        const cutName = isWhole ? "Whole Fresh Trout" : "Cleaned & Gutted";
-        if (detectedWeightKg) {
-          itemsDesc = `${detectedWeightKg} kg × ${cutName}`;
-        } else if (amt >= 2850) itemsDesc = "5 kg Cleaned & Gutted (Family Bulk Pack)";
-        else if (amt >= 2300) itemsDesc = "4 kg Cleaned & Gutted";
-        else if (amt >= 1700) itemsDesc = "3 kg Cleaned & Gutted (Pan-Ready)";
-        else if (amt >= 1160) itemsDesc = "2 kg Cleaned & Gutted (Pan-Ready)";
-        else itemsDesc = "1 kg Cleaned & Gutted (Starter Pack)";
-      }
-
-      // Pre-compute clean display fields before rendering the Branded QR Summary Card PNG
-      const qrFeeMatch = (itemsDesc || "").match(/\(\s*\+\s*₹?\s*(\d+)\s*(?:Special\s+|Express\s+)?Delivery\s*\)/i);
-      const qrIsWhole = /\b(?:whole|sabut)\b/i.test(itemsDesc || "");
-      const qrWeightMatch = (itemsDesc || "").match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)/i);
-      let effectiveQrFee = isPaymentOnly
-        ? 0
-        : (Number(forceDeliveryFee) > 0
-          ? Number(forceDeliveryFee)
-          : (qrFeeMatch ? parseInt(qrFeeMatch[1], 10) : (effectiveDeliveryFee || Number(targetOrder?.deliveryFee) || 0)));
-      // 🛡️ FEE & ZERO-FEE CONSISTENCY GUARD: Guarantee QR card/caption fee strictly matches (Total - Fish Base)
-      if (!isPaymentOnly && qrWeightMatch) {
-        const expectedBase = Math.round(parseFloat(qrWeightMatch[1]) * (qrIsWhole ? 540 : 580));
-        if (amt <= expectedBase) {
-          effectiveQrFee = 0;
-        } else if (Number(forceDeliveryFee) <= 0 && !qrFeeMatch) {
-          const actualFeeDiff = amt - expectedBase;
-          if (effectiveQrFee !== actualFeeDiff) {
-            effectiveQrFee = actualFeeDiff;
-          }
-        }
-      }
-
-      const cleanItemDesc = (itemsDesc || "Cleaned & Gutted Trout")
-        .replace(/\s*\(Pan-Ready\)/i, "")
-        .replace(/\s*\(Family Pack\)/i, "")
-        .replace(/\s*\(Starter Pack\)/i, "")
-        .replace(/\s*\(\s*\+?\s*(?:₹\s*\d+\s*)?(?:Special\s+|Express\s+)?Delivery\s*\)/gi, "")
-        .trim();
-
-      const custPhoneStr = cleanPhone || raw10 || "";
-      const istNowQr = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-      const qrIsFridayClosed = istNowQr.getDay() === 5 && !isFridayOperationsOpen();
-      const qrIsThuNightClosed = istNowQr.getDay() === 4 && istNowQr.getHours() >= 20 && !isFridayOperationsOpen();
-      const qrSlotHint = targetOrder?.deliveryTime ||
-        ((qrIsFridayClosed || qrIsThuNightClosed) ? "Saturday Delivery (Morning 8–11 AM / Afternoon 12–3 PM / Evening 4–7 PM)" : null);
-      const { slot: qrResolvedSlot } = isPaymentOnly
-        ? { slot: "Payment Only" }
-        : resolveOrderDeliveryCommitment(
-            { deliveryTime: qrSlotHint },
-            remoteJid,
-            qrWeatherPolicy
-          );
-      const qrDestArea = locDetails?.localityName || savedLoc?.localityName || targetOrder?.deliveryArea || "Srinagar";
-
-      // 5. Route between HDFC SmartHub Vyapar UPI QR (explicit QR/scanner ask) vs Cashfree 1-Tap Short Link (default)
-      const reusableQrLink = (preferHdfcQr || isPaymentOnly) ? null : TodayOrderPool.findReusablePaymentLink(cleanPhone || raw10, remoteJid, amt);
-      let orderRef = forceRef || (reusableQrLink?.orderRef) || (isSameAmountAsPrev ? targetOrder?.orderRef : null) || `${isPaymentOnly ? "UT-PAY" : "UT-WA"}-${Date.now().toString().slice(-8)}`;
-
-      let paymentResult;
-      if (preferHdfcQr) {
-        const hdfcQr = await generateHdfcSmartHubQrBuffer(amt, orderRef, {
-          isPaymentOnly,
-          itemsDesc: cleanItemDesc,
-          deliveryFee: effectiveQrFee,
-          deliveryArea: qrDestArea,
-          distanceKm: custDist,
-          scheduledSlot: qrResolvedSlot,
-          customerName,
-          customerPhone: custPhoneStr
-        });
-        console.log(`📸 [HDFC SmartHub QR Generated${hdfcQr.isBrandedCard ? " • Branded Card" : ""}] Locked ₹${amt} UPI QR (${HDFC_COUNTER_VPA}) for #${orderRef} -> ${cleanPhone || remoteJid}`);
-        paymentResult = {
-          tier: 1,
-          mode: "hdfc_smarthub_qr",
-          qrBuffer: hdfcQr.qrBuffer,
-          upiUri: hdfcQr.upiUri,
-          payUrl: null,
-          cashfreeLinkId: isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null,
-          paymentLinkId: isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null,
-          orderRef,
-          bankDetailsText: null,
-          isHdfcQr: true
-        };
-      } else if (reusableQrLink && reusableQrLink.url) {
-        console.log(`♻️ [Link Reuse QR-Dispatch] Reusing single active payment link ${reusableQrLink.url} (#${orderRef}) for ${cleanPhone || remoteJid} (₹${amt})`);
-        paymentResult = {
-          tier: 1,
-          mode: "cashfree_link",
-          qrBuffer: null,
-          payUrl: reusableQrLink.url,
-          cashfreeLinkId: reusableQrLink.cashfreeLinkId || reusableQrLink.id || targetOrder?.cashfreeLinkId || null,
-          paymentLinkId: reusableQrLink.paymentLinkId || reusableQrLink.id || targetOrder?.paymentLinkId || null,
-          orderRef,
-          bankDetailsText: null,
-          isReused: true
-        };
-      } else {
-        paymentResult = await generatePaymentWithWaterfall({
-          amount: amt,
-          customerPhone: cleanPhone || raw10,
-          customerName: customerName || targetOrder?.name || "Customer",
-          orderRef: orderRef,
-          description: itemsDesc,
-          preferQr: false,
-          latitude: targetOrder?.latitude || savedLoc?.latitude || locDetails?.latitude || null,
-          longitude: targetOrder?.longitude || savedLoc?.longitude || locDetails?.longitude || null,
-          distanceKm: targetOrder?.distanceKm || savedLoc?.distanceKm || locDetails?.distanceKm || null,
-          googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null
-        });
-      }
-
-      if (!paymentResult.qrBuffer && !paymentResult.payUrl && !paymentResult.bankDetailsText) {
-        throw new Error("Failed to generate payment QR or link");
-      }
-
-      const deliveryQrLine = effectiveQrFee > 0
-        ? `• *Delivery Fee:* +₹${effectiveQrFee} (Express Delivery)\n`
-        : "";
-
-      const qrWeatherLine = qrWeatherPolicy.shortDelayNote ? `\n${qrWeatherPolicy.shortDelayNote}` : "";
-
-      const custPhoneLine = custPhoneStr ? `• *Customer Phone:* ${formatPhoneDisplay(custPhoneStr)}\n` : "";
-      const custNameLine = (customerName && !/^(?:Customer|Valued Customer)(?:\s*\(|$)/i.test(customerName))
-        ? `• *Name:* ${customerName}\n`
-        : "";
-
-      const payLinkLine = paymentResult.isHdfcQr
-        ? `📲 *Scan this Locked Amount QR with Any UPI App* (Google Pay, PhonePe, Paytm, or J&K Bank mPay)\n🔒 _Amount is pre-filled & locked automatically upon scanning._\n👉 _Once paid, kindly share your payment screenshot here so our team can confirm on HDFC SmartHub and begin your fresh live harvest immediately!_\n_(Paying from this same phone without scanning? Reply *"Send Link"* for a 1-Tap link.)_\n\n`
-        : paymentResult.payUrl
-        ? `🔗 *Tap to Pay Instantly:* ${paymentResult.payUrl}\n_(${paymentResult.isReused ? "Same active link for your order — c" : "C"}lick the link to pay directly using Paytm, PhonePe, Google Pay, or J&K Bank mPay!)_\n\n`
-        : "";
-      const bankDetailsLine = paymentResult.bankDetailsText ? `\n\n${paymentResult.bankDetailsText}` : "";
-      const qrSlotLine = (!isPaymentOnly && qrResolvedSlot) ? `• *Delivery Slot:* ${qrResolvedSlot}\n` : "";
-
-      const caption = isPaymentOnly
-        ? formatPaymentOnlyCard({
-            orderRef,
-            amount: amt,
-            customerName,
-            customerPhone: custPhoneStr,
-            payUrl: paymentResult.payUrl,
-            bankDetailsText: paymentResult.bankDetailsText,
-            isHdfcQr: Boolean(paymentResult.isHdfcQr),
-            isReused: Boolean(paymentResult.isReused)
-          })
-        : ((paymentResult.isHdfcQr
-            ? `📸 *URBAN TROUT • HDFC SMARTHUB UPI QR*\n`
-            : paymentResult.payUrl
-            ? `💳 *URBAN TROUT • 1-TAP PAYMENT LINK*\n`
-            : `🐟 *URBAN TROUT • PAYMENT DETAILS*\n`) +
-            `• *Order:* ${cleanItemDesc}\n` +
-            custNameLine +
-            custPhoneLine +
-            deliveryQrLine +
-            `• *Amount:* *₹${amt.toLocaleString("en-IN")}*${(paymentResult.isHdfcQr || paymentResult.payUrl) ? " (Exact Amount Locked)" : ""}\n` +
-            qrSlotLine +
-            `• *Ref:* #${orderRef}\n\n` +
-            payLinkLine +
-            `_Packed fresh in 100% food-grade biodegradable polythene (0% ice). Delivered directly to your shared GPS pin (our rider calls prior to arrival for a prompt handover at your shared pin)._${qrWeatherLine}${bankDetailsLine} 🚀`);
-
-      const qrMsg = paymentResult.qrBuffer
-        ? await sock.sendMessage(remoteJid, { image: paymentResult.qrBuffer, caption })
-        : await sock.sendMessage(remoteJid, { text: caption });
-
-      if (qrMsg && qrMsg.key && qrMsg.key.id) {
-        botSentMessageIds.add(qrMsg.key.id);
-        setTimeout(() => botSentMessageIds.delete(qrMsg.key.id), 10 * 60 * 1000);
-      }
-      await sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
-      appendDailyChatLog({
-        jid: remoteJid,
-        phone: cleanPhone || raw10,
-        name: customerName || targetOrder?.name || "Customer",
-        role: "ai_bot",
-        text: `[${paymentResult.isHdfcQr ? "HDFC SmartHub QR" : paymentResult.payUrl ? "1-Tap Payment Link" : "Bank Details"} ₹${amt}] ${caption}`,
-        meta: { payRef: orderRef, amount: amt }
-      });
-
-      console.log(`💳 [${paymentResult.isHdfcQr ? "HDFC SmartHub UPI QR" : paymentResult.payUrl ? "Cashfree 1-Tap Link" : "Bank Fallback"} Dispatched] Sent ₹${amt} to ${formatPhoneDisplay(cleanPhone || raw10)} for #${orderRef}`);
-
-      // Update orders store (for Payment Only, store separately under PAY-<ref> so active paid fish order is never overwritten)
-      const orderStorageKeyQr = isPaymentOnly ? `PAY-${orderRef}` : ((cleanPhone || raw10) || remoteJid);
-      const updatedOrder = isPaymentOnly
-        ? {
-            orderRef,
-            paymentLinkId: paymentResult.paymentLinkId || null,
-            cashfreeLinkId: paymentResult.cashfreeLinkId || null,
-            paymentGateway: paymentResult.isHdfcQr ? "HDFC SmartHub UPI" : (paymentResult.payUrl ? "Cashfree" : "Bank Transfer"),
-            chatId: remoteJid,
-            phone: cleanPhone || raw10,
-            name: customerName || targetOrder?.name || "Customer",
-            items: itemsDesc,
-            amount: `₹${amt}`,
-            deliveryFee: 0,
-            deliveryArea: "Payment Only",
-            isPaymentOnly: true,
-            status: paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : (paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
-            deliveryTime: "Payment Only",
-            payUrl: paymentResult.payUrl || null,
-            createdBy: "OWNER_WHATSAPP_COMMAND",
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          }
-        : {
-            ...(targetOrder || {}),
-            orderRef,
-            paymentLinkId: paymentResult.paymentLinkId || (isSameAmountAsPrev ? (targetOrder?.paymentLinkId || null) : null),
-            cashfreeLinkId: paymentResult.cashfreeLinkId || (isSameAmountAsPrev ? (targetOrder?.cashfreeLinkId || null) : null),
-            ...(paymentResult.isHdfcQr ? { paymentGateway: "HDFC SmartHub UPI", upiVpa: HDFC_COUNTER_VPA } : { paymentGateway: paymentResult.payUrl ? "Cashfree" : (targetOrder?.paymentGateway || "Bank Transfer") }),
-            chatId: remoteJid,
-            phone: cleanPhone || raw10,
-            name: customerName || targetOrder?.name || "Customer",
-            items: itemsDesc,
-            amount: `₹${amt}`,
-            deliveryFee: effectiveQrFee,
-            deliveryArea: targetOrder?.deliveryArea || locDetails?.localityName || savedLoc?.localityName || null,
-            distanceKm: targetOrder?.distanceKm ?? locDetails?.distanceKm ?? savedLoc?.distanceKm ?? null,
-            latitude: targetOrder?.latitude ?? locDetails?.latitude ?? savedLoc?.latitude ?? null,
-            longitude: targetOrder?.longitude ?? locDetails?.longitude ?? savedLoc?.longitude ?? null,
-            googleMapsUrl: targetOrder?.googleMapsUrl || savedLoc?.googleMapsUrl || null,
-            status: targetOrder?.status?.includes("Paid")
-              ? targetOrder.status
-              : (paymentResult.isHdfcQr ? "HDFC UPI QR Sent — Awaiting Confirmation" : paymentResult.payUrl ? "Payment Link Sent" : "Bank Transfer Details Sent"),
-            deliveryTime: qrResolvedSlot || targetOrder?.deliveryTime || null,
-            payUrl: paymentResult.payUrl || (isSameAmountAsPrev ? (targetOrder?.payUrl || null) : null),
-            ...(paymentResult.isReused ? { createdAt: targetOrder?.createdAt || new Date().toISOString() } : { createdAt: new Date().toISOString() }),
-            updatedAt: new Date().toISOString()
-          };
-      recordNewCustomerOrder(orderStorageKeyQr, updatedOrder);
-
-      // Track in chat histories (persist triggering user message so follow-up turns remember tomorrow/slot context!)
-      let hist = chatHistories.get(remoteJid) || [];
-      if (triggerUserText && String(triggerUserText).trim()) {
-        const lastH = hist[hist.length - 1];
-        if (!lastH || lastH.role !== "user" || lastH.text !== triggerUserText) {
-          hist.push({ role: "user", text: triggerUserText });
-        }
-      }
-      hist.push({ role: "model", text: caption });
-      if (hist.length > 8) hist.splice(0, hist.length - 8);
-      chatHistories.set(remoteJid, hist);
-      saveChatHistories();
-
-      // Track in metadata
-      if (chatMetadata[remoteJid]) {
-        chatMetadata[remoteJid].lastBotMsgTime = Date.now();
-        chatMetadata[remoteJid].lastMsgRole = "model";
-        chatMetadata[remoteJid].lastBotReply = `[Payment Link Dispatched ₹${amt}]`;
-      }
-      if (raw10 && chatMetadata[raw10]) {
-        chatMetadata[raw10].lastBotMsgTime = Date.now();
-        chatMetadata[raw10].lastMsgRole = "model";
-        chatMetadata[raw10].lastBotReply = `[Payment Link Dispatched ₹${amt}]`;
-      }
-      saveChatMetadata();
-
-      return true;
-    } catch (qrErr) {
-      console.error("Direct QR dispatch error:", qrErr.message);
-      return false;
-    }
-  }
 
   // Independent per-message processor (Executed concurrently across different customers)
   async function processSingleMessage(sock, msg, remoteJid, explicitText = null) {
@@ -11179,8 +11209,10 @@ async function startBot() {
           forceRef: pendingHdfcQrTagPayload.orderRef,
           forceDesc: pendingHdfcQrTagPayload.desc,
           forceDeliveryFee: pendingHdfcQrTagPayload.deliveryFee || 0,
+          forceSlot: pendingHdfcQrTagPayload.scheduledSlot || null,
           preferHdfcQr: true,
           bypassLocationGuard: true,
+          triggerUserText: effectiveUserText,
           chatHist: [...(chatHistories.get(remoteJid) || [])]
         });
       }
@@ -11628,6 +11660,7 @@ if (require.main === module) {
     HDFC_MERCHANT_REF,
     buildHdfcSmartHubUpiUri,
     generateHdfcSmartHubQrBuffer,
+    dispatchLockedQrImage,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,
