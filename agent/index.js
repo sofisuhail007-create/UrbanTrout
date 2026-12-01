@@ -3,6 +3,7 @@
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage
 } = require("@whiskeysockets/baileys");
 const qrcodeTerminal = require("qrcode-terminal");
@@ -33,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.10";
-const BOT_LAST_UPDATED = "30-Nov-2026, 6:05 PM IST";
-const BOT_RELEASE_TITLE = "Strict Unit Parsing (#qr 20 = ₹20, #20kg / #qr 20kg = 20 kg QR)";
-const BOT_RELEASE_NOTES = "1. Fixed parseQuickOrderParams so any unitless number without kg/+fee (including ₹1–₹29 like #qr 20 or #link 20) strictly parses as a Payment-Only rupee amount. 2. Routed #<weight>kg (e.g. #20kg) and #qr <weight>kg directly to Locked HDFC QR with Order Summary while #link remains 1-Tap Cashfree Link.";
+const BOT_VERSION = "3.7.11";
+const BOT_LAST_UPDATED = "01-Dec-2026, 11:30 AM IST";
+const BOT_RELEASE_TITLE = "Live WhatsApp Web Version Handshake + Reconnect Backoff (Fixes 405 Outage)";
+const BOT_RELEASE_NOTES = "1. Replaced stale static fetchLatestBaileysVersion() ([2,3000,1043857760]) with live fetchLatestWaWebVersion() from WhatsApp Web sw.js plus verified baseline fallback ([2,3000,1056653580]) to fix Status 405 Connection Failure. 2. Added clean reconnect exit backoff (8s on 405, 3s on transient closes) with duplicate-exit guard to prevent PM2 crash loops.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -9063,27 +9064,74 @@ async function dispatchLockedQrImage(sock, remoteJid, { cleanPhone, raw10, custo
   }
 }
 
+const MIN_VERIFIED_WA_WEB_VERSION = [2, 3000, 1056653580];
+
+function isValidWaVersionTuple(version) {
+  return Array.isArray(version) && version.length === 3 && version.every(n => Number.isFinite(n));
+}
+
+function compareWaVersionTuples(a, b) {
+  for (let i = 0; i < 3; i++) {
+    const diff = (Number(a?.[i]) || 0) - (Number(b?.[i]) || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * Resolves the active WhatsApp Web client revision from web.whatsapp.com/sw.js first,
+ * falling back to Baileys' fetcher only if newer than MIN_VERIFIED_WA_WEB_VERSION so
+ * stale bundled revisions cannot trigger Meta 405 handshake rejections.
+ */
+async function resolveWhatsAppWebVersion(
+  fetchWaFn = fetchLatestWaWebVersion,
+  fetchBaileysFn = fetchLatestBaileysVersion
+) {
+  const fetchOpts = typeof AbortSignal?.timeout === "function" ? { signal: AbortSignal.timeout(8000) } : {};
+  try {
+    const waRes = await fetchWaFn(fetchOpts);
+    if (waRes?.isLatest && isValidWaVersionTuple(waRes.version)) {
+      return { version: waRes.version, source: "live_wa_web" };
+    }
+    const reason = waRes?.error?.message || "sw.js revision unavailable";
+    console.warn(`Notice: fetchLatestWaWebVersion returned stale/incomplete version (${reason}); checking fallback...`);
+  } catch (err) {
+    console.warn(`Notice: fetchLatestWaWebVersion failed (${err.message}); checking fallback...`);
+  }
+
+  try {
+    const baileysRes = await fetchBaileysFn(fetchOpts);
+    if (baileysRes && isValidWaVersionTuple(baileysRes.version)) {
+      if (compareWaVersionTuples(baileysRes.version, MIN_VERIFIED_WA_WEB_VERSION) >= 0) {
+        return { version: baileysRes.version, source: "baileys_latest" };
+      }
+      console.warn(`Notice: fetchLatestBaileysVersion returned outdated ${baileysRes.version.join(".")}; pinning minimum verified ${MIN_VERIFIED_WA_WEB_VERSION.join(".")}.`);
+    }
+  } catch (err) {
+    console.warn(`Notice: fetchLatestBaileysVersion failed (${err.message}); pinning minimum verified ${MIN_VERIFIED_WA_WEB_VERSION.join(".")}.`);
+  }
+
+  return { version: [...MIN_VERIFIED_WA_WEB_VERSION], source: "verified_baseline" };
+}
+
 async function startBot() {
   const authDir = path.join(__dirname, "auth_info_baileys");
   if (!fs.existsSync(authDir)) fs.mkdirSync(authDir, { recursive: true });
 
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
-  let waVersion;
-  try {
-    const latest = await fetchLatestBaileysVersion();
-    if (latest && latest.version) waVersion = latest.version;
-  } catch (vErr) {
-    console.warn("Notice: fetchLatestBaileysVersion failed, using Baileys built-in version:", vErr.message);
-  }
+  const { version: waVersion, source: waVersionSource } = await resolveWhatsAppWebVersion();
+  console.log(`🌐 WhatsApp Web Client Version: [${waVersion.join(", ")}] (source: ${waVersionSource})`);
 
   const sock = makeWASocket({
-    ...(waVersion ? { version: waVersion } : {}),
+    version: waVersion,
     logger: pino({ level: "silent" }),
     auth: state,
     printQRInTerminal: false,
     syncFullHistory: false,
     markOnlineOnConnect: false
   });
+
+  let isShuttingDownForReconnect = false;
 
   // Intercept sock.sendMessage to record message IDs sent by bot to prevent false human override triggers
   const originalSendMessage = sock.sendMessage.bind(sock);
@@ -9181,12 +9229,14 @@ async function startBot() {
     }
 
     if (connection === "close") {
+      if (isShuttingDownForReconnect) return;
       const statusCode = (lastDisconnect?.error)?.output?.statusCode;
       const errorMsg = lastDisconnect?.error?.message || "Unknown error";
       const isLoggedOut = statusCode === DisconnectReason.loggedOut;
       const shouldReconnect = !isLoggedOut;
       console.log(`⚠️ Connection closed (Status: ${statusCode || "N/A"} - ${errorMsg}). Automatically reconnecting: ${shouldReconnect}`);
       if (isLoggedOut) {
+        isShuttingDownForReconnect = true;
         console.log("🔴 Logged out from WhatsApp. Resetting session credentials so a fresh QR code is generated on restart...");
         try {
           fs.rmSync(authDir, { recursive: true, force: true });
@@ -9195,9 +9245,11 @@ async function startBot() {
         }
         process.exit(1);
       } else if (shouldReconnect) {
-        console.log("🔄 Triggering clean process exit for watchdog auto-restart...");
+        isShuttingDownForReconnect = true;
+        const restartDelayMs = statusCode === 405 ? 8000 : 3000;
+        console.log(`🔄 Waiting ${Math.round(restartDelayMs / 1000)}s before clean process exit for watchdog auto-restart...`);
         try { sock.end(undefined); } catch (_) {}
-        process.exit(0);
+        setTimeout(() => process.exit(0), restartDelayMs);
       }
     } else if (connection === "open") {
       console.log("\n✅ URBAN TROUT SALES AGENT IS LIVE & CONNECTED TO WHATSAPP!");
@@ -11660,6 +11712,8 @@ if (require.main === module) {
     buildHdfcSmartHubUpiUri,
     generateHdfcSmartHubQrBuffer,
     dispatchLockedQrImage,
+    resolveWhatsAppWebVersion,
+    MIN_VERIFIED_WA_WEB_VERSION,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,
