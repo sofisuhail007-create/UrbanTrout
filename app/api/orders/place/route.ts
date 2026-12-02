@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { getCashfreeOrder, getCashfreeOrderPayments } from "@/lib/cashfree";
+import { notifyCashfreePayment } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -76,24 +78,6 @@ export async function POST(req: NextRequest) {
       successPayment?.cf_payment_id || cashfree_payment_id || cfOrderId
     ).trim();
 
-    // 4. Prevent Replay Attacks: Check if this payment ID was already used
-    const { data: existingOrder } = await supabaseServer
-      .from("orders")
-      .select("id, order_number")
-      .like("customer_address", `%${verifiedPaymentId}%`)
-      .maybeSingle();
-
-    if (existingOrder) {
-      console.warn("[orders/place] Duplicate order placement attempt for payment ID:", verifiedPaymentId);
-      return NextResponse.json({
-        success: true,
-        order: existingOrder,
-        payment_id: verifiedPaymentId,
-        message: "Order was already confirmed.",
-      });
-    }
-
-    // 5. Clean customer data
     const cleanPhone = String(orderData.customer_phone).replace(/\D/g, "").slice(-10);
     const customerEmail = orderData.customer_email ? String(orderData.customer_email).trim() : "";
     let finalAddress = String(orderData.customer_address || "").trim();
@@ -106,6 +90,61 @@ export async function POST(req: NextRequest) {
     const scheduledSlot = orderData.scheduled_slot ? String(orderData.scheduled_slot).trim() : "";
     if (isScheduled && scheduledSlot && !finalAddress.includes("[SCHEDULED DELIVERY:")) {
       finalAddress += `\n📅 [SCHEDULED DELIVERY: ${scheduledDate || "Next Day"} | Slot: ${scheduledSlot}]`;
+    }
+
+    const itemsSummaryStr = Array.isArray(orderData.items)
+      ? orderData.items.map((i: any) => `${i.quantity} ${i.unit || "Kg"} ${i.name}`).join(", ")
+      : "Fresh Rainbow Trout";
+
+    const sendWebsiteTelegramSummary = async (orderNumberVal: string | number) => {
+      await notifyCashfreePayment({
+        paymentId: verifiedPaymentId,
+        orderId: String(orderNumberVal || cfOrderId),
+        orderRef: cfOrderId,
+        amount: Number(orderData.total) || 0,
+        subtotal: Number(orderData.subtotal) || 0,
+        deliveryFee: Number(orderData.delivery_fee) || 0,
+        status: "captured",
+        method: successPayment?.payment_group || "upi",
+        vpa: successPayment?.payment_method?.upi?.upi_id || null,
+        customerName: String(orderData.customer_name || "Valued Customer").trim(),
+        customerPhone: cleanPhone,
+        customerEmail: customerEmail || null,
+        locality: String(orderData.customer_locality || "").trim(),
+        address: finalAddress,
+        pincode: String(orderData.customer_pincode || "").trim(),
+        deliveryZone: orderData.delivery_zone || "express_delivery",
+        description: itemsSummaryStr,
+        channel: "WEBSITE_CHECKOUT",
+        googleMapsUrl: orderData.google_maps_url || null,
+        latitude: orderData.latitude ?? null,
+        longitude: orderData.longitude ?? null,
+        distanceKm: orderData.distance_km ?? null,
+        pinSource: orderData.pin_source || null,
+        accuracyMeters: orderData.gps_accuracy_m ? Number(orderData.gps_accuracy_m) : null,
+        isScheduled,
+        scheduledDate,
+        scheduledSlot,
+      }).catch(() => {});
+    };
+
+    // 4. Prevent Replay Attacks: Check if this payment ID was already used (e.g. Cashfree webhook beat client redirect)
+    const { data: existingOrder } = await supabaseServer
+      .from("orders")
+      .select("id, order_number")
+      .like("customer_address", `%${verifiedPaymentId}%`)
+      .maybeSingle();
+
+    if (existingOrder) {
+      console.warn("[orders/place] Duplicate order placement attempt for payment ID:", verifiedPaymentId);
+      // Guarantee Telegram summary arrived (atomic tg_lock dedup skips immediately if webhook already succeeded)
+      await sendWebsiteTelegramSummary(existingOrder.order_number || cfOrderId);
+      return NextResponse.json({
+        success: true,
+        order: existingOrder,
+        payment_id: verifiedPaymentId,
+        message: "Order was already confirmed.",
+      });
     }
 
     const orderPayload = {
@@ -192,36 +231,8 @@ export async function POST(req: NextRequest) {
       console.warn("[orders/place] Failed to upsert customer:", err);
     }
 
-    // 9. Dispatch Telegram Notification (Only for non-Cashfree / offline orders to avoid double alerts, since Cashfree webhook sends the single official confirmation card)
-    if (!verifiedPaymentId) {
-      try {
-        const origin = req.nextUrl.origin || "https://urbantrout.in";
-        fetch(`${origin}/api/telegram-notify`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "new_order",
-            data: {
-              orderNumber: String(insertedOrder.order_number || "UT-" + Math.floor(1000 + Math.random() * 9000)),
-              customerName: orderPayload.customer_name,
-              phone: cleanPhone,
-              locality: orderPayload.customer_locality,
-              address: orderPayload.customer_address,
-              pincode: orderPayload.customer_pincode,
-              items: orderPayload.items,
-              subtotal: orderPayload.subtotal,
-              deliveryFee: orderPayload.delivery_fee,
-              total: orderPayload.total,
-              status: "confirmed",
-              paymentMethod: "Manual / COD",
-              isScheduled,
-              scheduledDate,
-              scheduledSlot,
-            },
-          }),
-        }).catch(() => {});
-      } catch {}
-    }
+    // 9. Guarantee single Website Order Summary reaches Telegram via atomic dedup (deduplicated against Cashfree webhook)
+    await sendWebsiteTelegramSummary(insertedOrder.order_number || cfOrderId);
 
     return NextResponse.json({
       success: true,

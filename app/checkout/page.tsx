@@ -347,6 +347,10 @@ export default function CheckoutPage() {
   const [detectedCoords, setDetectedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [calculatedDistance, setCalculatedDistance] = useState<number | null>(null);
   const [selectedZoneName, setSelectedZoneName] = useState<string>("");
+  const [pinSource, setPinSource] = useState<"gps" | "manual_pin" | "landmark" | "geocode" | null>(null);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
+  const gpsWatchIdRef = useRef<number | null>(null);
+  const gpsSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deliveryRadiusKm, setDeliveryRadiusKm] = useState<number>(16.0);
   const [farmLat, setFarmLat] = useState<number>(34.144709);
   const [farmLng, setFarmLng] = useState<number>(74.824525);
@@ -720,11 +724,117 @@ export default function CheckoutPage() {
     }
   }, [formData.phone, currentStep, grandTotal, items, captureLead]);
 
-  // ─── Location Detection (Auto-Detect GPS Only) ──────────────
+  // Clean up any active geolocation watcher on unmount
+  useEffect(() => {
+    return () => {
+      if (gpsWatchIdRef.current !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      }
+      if (gpsSettleTimerRef.current) clearTimeout(gpsSettleTimerRef.current);
+    };
+  }, []);
+
+  // Shared coordinate application & live road-distance refinement helper
+  const applyResolvedCoords = useCallback(
+    async (
+      latitude: number,
+      longitude: number,
+      source: "gps" | "manual_pin" | "landmark" | "geocode",
+      accuracyM: number | null = null,
+      options: { updateLocalityIfEmpty?: boolean; customZoneLabel?: string; customPincode?: string } = {}
+    ) => {
+      const cleanLat = Number(latitude.toFixed(6));
+      const cleanLng = Number(longitude.toFixed(6));
+      const dist = calculateDistance(farmLat, farmLng, cleanLat, cleanLng);
+
+      setDetectedCoords({ lat: cleanLat, lng: cleanLng });
+      setPinSource(source);
+      setGpsAccuracyMeters(accuracyM);
+      setCalculatedDistance(dist);
+
+      let resolvedZoneTitle = options.customZoneLabel || selectedZoneName;
+      let resolvedPin = options.customPincode || "";
+      if (source === "gps" || (!resolvedZoneTitle && source === "manual_pin")) {
+        const geo = await reverseGeocodeCoords(cleanLat, cleanLng);
+        resolvedZoneTitle = geo.locality;
+        resolvedPin = geo.pincode;
+        setSelectedZoneName(geo.locality);
+      } else if (options.customZoneLabel) {
+        setSelectedZoneName(options.customZoneLabel);
+      }
+
+      if (options.updateLocalityIfEmpty) {
+        setFormData((prev) => ({
+          ...prev,
+          locality: prev.locality || resolvedZoneTitle || prev.locality,
+          pincode: prev.pincode || resolvedPin || prev.pincode,
+        }));
+      }
+
+      const evalRes = evaluateDeliveryZone({
+        coords: { lat: cleanLat, lng: cleanLng },
+        weightKg: totalWeightKg,
+      });
+
+      const prefixLabel =
+        source === "manual_pin"
+          ? "Pin-Point Locked"
+          : source === "gps" && accuracyM !== null
+          ? `GPS (±${Math.round(accuracyM)}m)`
+          : "Area Estimate";
+
+      if (dist <= deliveryRadiusKm) {
+        setDeliveryMode("under5");
+        setLocatingStep("locked");
+        setLocationMsg(
+          `${prefixLabel} • ${dist.toFixed(1)} km • ${evalRes.zoneConfig.title} • ${
+            evalRes.deliveryFee === 0
+              ? "Express Delivery Included ✓"
+              : `₹${evalRes.deliveryFee} Express Delivery (Included from ${evalRes.zoneConfig.minKgFree} kg)`
+          }`
+        );
+
+        fetch(`/api/route-distance?lat=${cleanLat}&lng=${cleanLng}`)
+          .then((r) => r.json())
+          .then((routeData) => {
+            if (routeData && typeof routeData.distanceKm === "number" && !isNaN(routeData.distanceKm)) {
+              const roadD = routeData.distanceKm;
+              setCalculatedDistance(roadD);
+              const evalLive = evaluateDeliveryZone({
+                coords: { lat: cleanLat, lng: cleanLng },
+                weightKg: totalWeightKg,
+              });
+              setLocationMsg(
+                `${prefixLabel} • ${roadD.toFixed(1)} km road • ${evalLive.zoneConfig.title} • ${
+                  evalLive.deliveryFee === 0
+                    ? "Express Delivery Included ✓"
+                    : `₹${evalLive.deliveryFee} Express Delivery (Included from ${evalLive.zoneConfig.minKgFree} kg)`
+                }`
+              );
+            }
+          })
+          .catch(() => {});
+      } else {
+        setDeliveryMode("unavailable");
+        setLocatingStep("locked");
+        setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
+      }
+    },
+    [farmLat, farmLng, deliveryRadiusKm, totalWeightKg, selectedZoneName]
+  );
+
+  const handleManualPinChange = useCallback(
+    (newLat: number, newLng: number) => {
+      applyResolvedCoords(newLat, newLng, "manual_pin", null, { updateLocalityIfEmpty: false });
+    },
+    [applyResolvedCoords]
+  );
+
+  // ─── Location Detection (Multi-Sample High-Accuracy Satellite Lock) ──────────────
   const detectLocation = () => {
     setIsLocating(true);
     setLocatingStep("requesting");
-    setLocationMsg("Requesting satellite GPS signal…");
+    setLocationMsg("Requesting high-accuracy satellite GPS signal…");
     setPermissionErrorHelp("");
 
     if (!("geolocation" in navigator)) {
@@ -734,92 +844,100 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (gpsWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      gpsWatchIdRef.current = null;
+    }
+    if (gpsSettleTimerRef.current) {
+      clearTimeout(gpsSettleTimerRef.current);
+      gpsSettleTimerRef.current = null;
+    }
+
     const timer = setTimeout(() => {
       setLocatingStep("scanning");
-      setLocationMsg("Pinging GPS satellites for high-accuracy coordinates…");
+      setLocationMsg("Locking onto tightest GPS satellite coordinates…");
     }, 450);
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        clearTimeout(timer);
-        setLocatingStep("verifying");
-        setLocationMsg("Calculating direct distance to Urban Trout Aquaculture Farm (Malabagh, Srinagar)…");
+    let bestPos: GeolocationPosition | null = null;
+    let settled = false;
 
-        const { latitude, longitude } = pos.coords;
-        const dist = calculateDistance(farmLat, farmLng, latitude, longitude);
-        setDetectedCoords({ lat: latitude, lng: longitude });
-        setCalculatedDistance(dist);
+    const finalizeBestReading = async () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (gpsSettleTimerRef.current) {
+        clearTimeout(gpsSettleTimerRef.current);
+        gpsSettleTimerRef.current = null;
+      }
+      if (gpsWatchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+        gpsWatchIdRef.current = null;
+      }
 
-        // Reverse-geocode to get actual human-readable Srinagar neighborhood
-        const geo = await reverseGeocodeCoords(latitude, longitude);
-        setSelectedZoneName(geo.locality);
-        const updatedForm = {
-          ...formData,
-          locality: formData.locality || geo.locality,
-          pincode: formData.pincode || geo.pincode,
-        };
-        setFormData(updatedForm);
-
-        if (dist <= deliveryRadiusKm) {
-          setDeliveryMode("under5");
-          setLocatingStep("locked");
-          const evalRes = evaluateDeliveryZone({
-            coords: { lat: latitude, lng: longitude },
-            weightKg: totalWeightKg,
-          });
-          setLocationMsg(
-            `${dist.toFixed(1)} km from Urban Trout Hub • ${evalRes.zoneConfig.title} • ${
-              evalRes.deliveryFee === 0
-                ? "Express Delivery Included ✓"
-                : `₹${evalRes.deliveryFee} Express Delivery (Included from ${evalRes.zoneConfig.minKgFree} kg)`
-            }`
-          );
-
-          // Asynchronously refine to exact live road distance (OSRM / Google Maps route - same as AI Agent)
-          fetch(`/api/route-distance?lat=${latitude}&lng=${longitude}`)
-            .then((r) => r.json())
-            .then((routeData) => {
-              if (routeData && typeof routeData.distanceKm === "number" && !isNaN(routeData.distanceKm)) {
-                const roadD = routeData.distanceKm;
-                setCalculatedDistance(roadD);
-                const evalLive = evaluateDeliveryZone({
-                  coords: { lat: latitude, lng: longitude },
-                  weightKg: totalWeightKg,
-                });
-                setLocationMsg(
-                  `${roadD.toFixed(1)} km road distance • ${evalLive.zoneConfig.title} • ${
-                    evalLive.deliveryFee === 0
-                      ? "Express Delivery Included ✓"
-                      : `₹${evalLive.deliveryFee} Express Delivery (Included from ${evalLive.zoneConfig.minKgFree} kg)`
-                  }`
-                );
-              }
-            })
-            .catch(() => {});
-        } else {
-          setDeliveryMode("unavailable");
-          setLocatingStep("locked");
-          setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
-        }
-
-        // Immediately sync lead with exact coordinates if phone is already known
-        if (updatedForm.phone && updatedForm.phone.replace(/\D/g, "").length >= 8) {
-          captureLead(updatedForm, grandTotal, items);
-        }
+      if (!bestPos) {
         setIsLocating(false);
+        setLocatingStep("error");
+        setLocationMsg("Unable to acquire GPS fix. Please tap the map directly to place your pin.");
+        return;
+      }
+
+      setLocatingStep("verifying");
+      const { latitude, longitude, accuracy } = bestPos.coords;
+      const accRounded = Number.isFinite(accuracy) ? Math.round(accuracy) : null;
+
+      await applyResolvedCoords(latitude, longitude, "gps", accRounded, {
+        updateLocalityIfEmpty: true,
+      });
+
+      if (formData.phone && formData.phone.replace(/\D/g, "").length >= 8) {
+        captureLead(formData, grandTotal, items);
+      }
+      setIsLocating(false);
+    };
+
+    // Refine up to 3.5s until accuracy <= 20m so coarse IP/tower fixes get replaced by true GPS
+    gpsSettleTimerRef.current = setTimeout(() => {
+      finalizeBestReading();
+    }, 3500);
+
+    gpsWatchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (settled) return;
+        const acc = pos.coords.accuracy ?? 9999;
+        const bestAcc = bestPos?.coords.accuracy ?? 9999;
+        if (!bestPos || acc < bestAcc) {
+          bestPos = pos;
+          setLocationMsg(`Refining GPS lock (±${Math.round(acc)}m)…`);
+        }
+        if (acc <= 20) {
+          finalizeBestReading();
+        }
       },
       (err) => {
+        if (settled) return;
+        // If we already got a reading before a subsequent error, use the best one we captured
+        if (bestPos) {
+          finalizeBestReading();
+          return;
+        }
+        settled = true;
         clearTimeout(timer);
+        if (gpsSettleTimerRef.current) {
+          clearTimeout(gpsSettleTimerRef.current);
+          gpsSettleTimerRef.current = null;
+        }
+        if (gpsWatchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+          gpsWatchIdRef.current = null;
+        }
         setIsLocating(false);
         if (err.code === 1) {
-          // Permission denied
           setLocatingStep("denied");
           setLocationMsg("Location permission was denied.");
           setPermissionErrorHelp("Please tap the lock (🔒) icon next to the URL in your browser and toggle 'Location' to Allow, then tap Retry.");
         } else if (err.code === 3) {
-          // Timeout
           setLocatingStep("error");
-          setLocationMsg("GPS signal timed out. Please retry with high accuracy or Wi-Fi enabled.");
+          setLocationMsg("GPS signal timed out. Please retry or drag the pin manually on the map.");
         } else {
           setLocatingStep("error");
           setLocationMsg("Unable to retrieve GPS coordinates from your device.");
@@ -829,11 +947,13 @@ export default function CheckoutPage() {
     );
   };
 
-  // ─── Reset Location Selection ────────────────────────────────
+    // ─── Reset Location Selection ────────────────────────────────
   const handleResetLocation = () => {
     setDeliveryMode(null);
     setDetectedCoords(null);
     setSelectedZoneName("");
+    setPinSource(null);
+    setGpsAccuracyMeters(null);
     setLocationMsg("");
     setLocatingStep("idle");
     setPermissionErrorHelp("");
@@ -845,6 +965,8 @@ export default function CheckoutPage() {
     setDeliveryMode(null);
     setDetectedCoords(null);
     setSelectedZoneName("");
+    setPinSource(null);
+    setGpsAccuracyMeters(null);
     setCalculatedDistance(null);
     setLocationMsg("");
     setLocatingStep("idle");
@@ -906,32 +1028,12 @@ export default function CheckoutPage() {
         setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
       }
     } else if (formData.locality && formData.locality.trim()) {
-      // Intelligently verify address using our Geolocation Engine / Google Maps API
+      // Intelligently verify address using our Geolocation Engine / Google Maps API (marked as area estimate until pin-pointed)
       const matching = findMatchingLandmark(formData.locality);
       if (matching) {
-        setSelectedZoneName(matching.name);
-        setDetectedCoords({ lat: matching.lat, lng: matching.lng });
-        const dist = calculateDistance(farmLat, farmLng, matching.lat, matching.lng);
-        setCalculatedDistance(dist);
-        const evalRes = evaluateDeliveryZone({
-          coords: { lat: matching.lat, lng: matching.lng },
-          weightKg: totalWeightKg,
+        void applyResolvedCoords(matching.lat, matching.lng, "landmark", null, {
+          customZoneLabel: matching.name,
         });
-        if (dist <= deliveryRadiusKm && evalRes.isDeliverable) {
-          setDeliveryMode("under5");
-          setLocatingStep("locked");
-          setLocationMsg(
-            `${dist.toFixed(1)} km from Urban Trout Hub • ${evalRes.zoneConfig.title} • ${
-              evalRes.deliveryFee === 0
-                ? "Express Delivery Included ✓"
-                : `₹${evalRes.deliveryFee} Express Delivery (Included from ${evalRes.zoneConfig.minKgFree} kg)`
-            }`
-          );
-        } else {
-          setDeliveryMode("unavailable");
-          setLocatingStep("locked");
-          setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
-        }
       } else {
         // Asynchronously geocode via /api/geocode (Google Maps API + Nominatim)
         setDeliveryMode(null);
@@ -945,25 +1047,9 @@ export default function CheckoutPage() {
           .then((res) => res.json())
           .then((geo) => {
             if (geo && typeof geo.lat === "number" && typeof geo.lng === "number") {
-              setSelectedZoneName(geo.name);
-              setDetectedCoords({ lat: geo.lat, lng: geo.lng });
-              const dist = calculateDistance(farmLat, farmLng, geo.lat, geo.lng);
-              setCalculatedDistance(dist);
-              if (dist <= deliveryRadiusKm && geo.isDeliverable) {
-                setDeliveryMode("under5");
-                setLocatingStep("locked");
-                setLocationMsg(
-                  `${dist.toFixed(1)} km from Urban Trout Hub • ${geo.tier} • ${
-                    geo.deliveryFee === 0
-                      ? "Express Delivery Included ✓"
-                      : `₹${geo.deliveryFee} Express Delivery`
-                  }`
-                );
-              } else {
-                setDeliveryMode("unavailable");
-                setLocatingStep("locked");
-                setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
-              }
+              applyResolvedCoords(geo.lat, geo.lng, "geocode", null, {
+                customZoneLabel: geo.name,
+              });
             } else {
               setDeliveryMode(null);
               setLocatingStep("idle");
@@ -988,13 +1074,7 @@ export default function CheckoutPage() {
   };
 
   // ─── Quick Landmark Select Helper for Step 2 ────────────────────
-  const handleSelectLandmarkBeat = (landmark: SrinagarLandmark) => {
-    setSelectedZoneName(landmark.name);
-    setDetectedCoords({ lat: landmark.lat, lng: landmark.lng });
-    const dist = calculateDistance(farmLat, farmLng, landmark.lat, landmark.lng);
-    setCalculatedDistance(dist);
-    setLocatingStep("locked");
-
+  const handleSelectLandmarkBeat = async (landmark: SrinagarLandmark) => {
     const updatedForm = {
       ...formData,
       locality: landmark.name,
@@ -1002,23 +1082,9 @@ export default function CheckoutPage() {
     };
     setFormData(updatedForm);
 
-    if (dist <= deliveryRadiusKm) {
-      setDeliveryMode("under5");
-      const evalRes = evaluateDeliveryZone({
-        coords: { lat: landmark.lat, lng: landmark.lng },
-        weightKg: totalWeightKg,
-      });
-      setLocationMsg(
-        `${dist.toFixed(1)} km from Urban Trout Hub • ${evalRes.zoneConfig.title} • ${
-          evalRes.deliveryFee === 0
-            ? "Express Delivery Included ✓"
-            : `₹${evalRes.deliveryFee} Express Delivery (Included from ${evalRes.zoneConfig.minKgFree} kg)`
-        }`
-      );
-    } else {
-      setDeliveryMode("unavailable");
-      setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
-    }
+    await applyResolvedCoords(landmark.lat, landmark.lng, "landmark", null, {
+      customZoneLabel: landmark.name,
+    });
 
     if (updatedForm.phone && updatedForm.phone.replace(/\D/g, "").length >= 8) {
       captureLead(updatedForm, grandTotal, items);
@@ -1054,6 +1120,8 @@ export default function CheckoutPage() {
       formData: typeof formData;
       detectedCoords: typeof detectedCoords;
       calculatedDistance: typeof calculatedDistance;
+      pinSource?: typeof pinSource;
+      gpsAccuracyMeters?: typeof gpsAccuracyMeters;
       isScheduledOrder: boolean;
       selectedScheduledDate: string;
       selectedScheduledSlot: string;
@@ -1107,6 +1175,12 @@ export default function CheckoutPage() {
       status: "confirmed",
       user_id: user?.id || null,
       customer_email: snap.formData.email?.trim() || user?.email || "",
+      latitude: snap.detectedCoords?.lat ?? null,
+      longitude: snap.detectedCoords?.lng ?? null,
+      distance_km: snap.calculatedDistance ? Number(snap.calculatedDistance.toFixed(1)) : null,
+      google_maps_url: mapsUrl || null,
+      pin_source: snap.pinSource || null,
+      gps_accuracy_m: snap.gpsAccuracyMeters ?? null,
       is_scheduled: snap.isScheduledOrder,
       scheduled_date: snap.isScheduledOrder ? snap.selectedScheduledDate : undefined,
       scheduled_slot: snap.isScheduledOrder ? snap.selectedScheduledSlot : undefined,
@@ -1320,6 +1394,8 @@ export default function CheckoutPage() {
             longitude: detectedCoords ? String(detectedCoords.lng) : "",
             distance_km: calculatedDistance ? calculatedDistance.toFixed(1) : "",
             google_maps_url: detectedCoords ? `https://maps.google.com/?q=${detectedCoords.lat},${detectedCoords.lng}` : "",
+            pin_source: pinSource || "",
+            gps_accuracy_m: gpsAccuracyMeters ?? null,
           },
         }),
       });
@@ -1339,6 +1415,8 @@ export default function CheckoutPage() {
         formData,
         detectedCoords,
         calculatedDistance,
+        pinSource,
+        gpsAccuracyMeters,
         isScheduledOrder,
         selectedScheduledDate,
         selectedScheduledSlot,
@@ -2873,7 +2951,34 @@ export default function CheckoutPage() {
                       </div>
                     </div>
 
-                    {/* Interactive Uber / Ola Live Map */}
+                    {/* Pin-Point Accuracy Callout for Landmark / Coarse Fixes */}
+                    {(pinSource === "landmark" || pinSource === "geocode" || (gpsAccuracyMeters !== null && gpsAccuracyMeters > 60)) && (
+                      <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-left text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                            <span>📌</span>
+                            <span>
+                              {pinSource === "landmark" || pinSource === "geocode"
+                                ? "Area Center Selected — May Be ~300m From Your Gate!"
+                                : `Approximate GPS (±${Math.round(gpsAccuracyMeters || 0)}m) — Let's Pin-Point Your Gate!`}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-amber-100/85 m-0">
+                            Tap <strong>Use My Live GPS</strong> if you are at the delivery spot, or <strong>drag the map pin / tap Satellite 🛰️</strong> directly onto your house rooftop below.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={detectLocation}
+                          disabled={isLocating}
+                          className="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex-shrink-0 cursor-pointer shadow-md"
+                        >
+                          📡 {isLocating ? "Locking GPS…" : "Use My Live GPS"}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Interactive Uber / Ola Live Pin-Point Map */}
                     <CustomerLiveMap
                       customerLat={detectedCoords.lat}
                       customerLng={detectedCoords.lng}
@@ -2883,14 +2988,22 @@ export default function CheckoutPage() {
                       distanceKm={calculatedDistance || undefined}
                       isInZone={deliveryMode === "under5"}
                       localityName={selectedZoneName}
+                      interactivePin={true}
+                      accuracyMeters={gpsAccuracyMeters}
+                      pinSource={pinSource}
+                      onPinChange={handleManualPinChange}
                     />
 
                     {/* Pin-Point Coordinates Bar & Google Maps Direct Link */}
                     <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                       <div className="text-left font-mono">
-                        <span className="text-slate-500 block text-[10px] uppercase tracking-wider">Exact Shared Location Pin</span>
+                        <span className="text-slate-500 block text-[10px] uppercase tracking-wider">
+                          {pinSource === "manual_pin" || (pinSource === "gps" && (!gpsAccuracyMeters || gpsAccuracyMeters <= 35))
+                            ? "🎯 Exact Shared Pin-Point Location"
+                            : "📌 Current Map Pin (Drag on Map Above to Refine)"}
+                        </span>
                         <span className="text-cyan-300 font-semibold">
-                          {detectedCoords.lat.toFixed(5)}° N, {detectedCoords.lng.toFixed(5)}° E
+                          {detectedCoords.lat.toFixed(6)}° N, {detectedCoords.lng.toFixed(6)}° E
                           {calculatedDistance !== null && ` • ~${calculatedDistance.toFixed(1)} km from Urban Trout Aquaculture Farm, Malabagh`}
                         </span>
                       </div>

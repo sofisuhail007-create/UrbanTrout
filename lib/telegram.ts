@@ -44,36 +44,55 @@ export interface InlineKeyboardMarkup {
 }
 
 const TG_DEDUP_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const TG_AMT_DEDUP_TTL_MS = 15 * 60 * 1000; // 15 min window for phone+amount fallback lock
 const inMemoryTgDedup = new Map<string, number>();
 
-export async function isTelegramDuplicate(keys: (string | null | undefined)[]): Promise<boolean> {
-  const validKeys = Array.from(
+export function normalizeTelegramLockKeys(keys: (string | number | null | undefined)[]): string[] {
+  return Array.from(
     new Set(
       keys
-        .filter((k): k is string => typeof k === "string" && k.trim().length > 0)
-        .map((k) => k.trim())
+        .filter((k) => k !== null && k !== undefined && String(k).trim().length > 0)
+        .map((k) => String(k).trim())
     )
   );
+}
 
+/**
+ * Releases acquired Telegram dedup locks if Telegram delivery itself fails, so
+ * a transient error or timeout never blocks retry/fallback routes for 2 hours.
+ */
+export async function releaseTelegramLocks(keys: (string | number | null | undefined)[]): Promise<void> {
+  const validKeys = normalizeTelegramLockKeys(keys);
+  if (validKeys.length === 0) return;
+
+  for (const k of validKeys) {
+    inMemoryTgDedup.delete(k);
+  }
+  try {
+    const dbKeys = validKeys.map((k) => `tg_lock_${k}`);
+    await supabase.from("app_settings").delete().in("key", dbKeys);
+  } catch (err) {
+    console.warn("[Telegram Dedup] Failed to release locks after error:", err);
+  }
+}
+
+export async function isTelegramDuplicate(keys: (string | number | null | undefined)[]): Promise<boolean> {
+  const validKeys = normalizeTelegramLockKeys(keys);
   if (validKeys.length === 0) return false;
 
   const now = Date.now();
+  const ttlForKey = (k: string) => (k.startsWith("amt_ph_") ? TG_AMT_DEDUP_TTL_MS : TG_DEDUP_TTL_MS);
 
   // 1. In-memory fast check (survives within the same node process)
   for (const k of validKeys) {
     const ts = inMemoryTgDedup.get(k);
-    if (ts && now - ts < TG_DEDUP_TTL_MS) {
+    if (ts && now - ts < ttlForKey(k)) {
       console.log(`[Telegram Dedup] In-memory duplicate detected for key: ${k}`);
       return true;
     }
   }
 
   // 2. Persistent Atomic Lock Check via PostgreSQL Primary Key Constraint
-  // In serverless environments, multiple concurrent webhook invocations (e.g. payment_link.paid
-  // and payment.captured) arrive at the exact same millisecond. Non-atomic SELECT-then-UPSERT
-  // suffers from race conditions. Atomic INSERT on primary key (app_settings.key) guarantees
-  // that only ONE concurrent invocation succeeds; all other concurrent invocations receive
-  // Postgres error 23505 (unique_violation) and are immediately rejected as duplicates.
   try {
     const dbKeys = validKeys.map((k) => `tg_lock_${k}`);
 
@@ -83,10 +102,15 @@ export async function isTelegramDuplicate(keys: (string | null | undefined)[]): 
       .select("key, updated_at")
       .in("key", dbKeys);
 
+    let primaryExistsExpired = false;
+    const primaryKey = validKeys[0];
+    const primaryDbKey = `tg_lock_${primaryKey}`;
+
     if (existingRows && existingRows.length > 0) {
       const activeLock = existingRows.find((r) => {
+        const rawKey = String(r.key || "").replace(/^tg_lock_/, "");
         const rowTime = r.updated_at ? new Date(r.updated_at).getTime() : 0;
-        return now - rowTime < TG_DEDUP_TTL_MS;
+        return now - rowTime < ttlForKey(rawKey);
       });
 
       if (activeLock) {
@@ -94,31 +118,48 @@ export async function isTelegramDuplicate(keys: (string | null | undefined)[]): 
         validKeys.forEach((k) => inMemoryTgDedup.set(k, now));
         return true;
       }
+
+      primaryExistsExpired = existingRows.some((r) => r.key === primaryDbKey);
     }
 
-    // Atomic insert of the primary lock key
-    const primaryKey = validKeys[0];
-    const primaryDbKey = `tg_lock_${primaryKey}`;
+    // Atomic insert on primary lock key when absent (or conditional timestamp update if expired > TTL)
+    if (primaryExistsExpired) {
+      const cutoffIso = new Date(now - ttlForKey(primaryKey)).toISOString();
+      const { data: claimedRows } = await supabase
+        .from("app_settings")
+        .update({
+          value: JSON.stringify({ ts: now, keys: validKeys }),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("key", primaryDbKey)
+        .lt("updated_at", cutoffIso)
+        .select("key");
 
-    const { error: insertError } = await supabase.from("app_settings").insert({
-      key: primaryDbKey,
-      value: JSON.stringify({ ts: now, keys: validKeys }),
-      description: "Atomic Telegram Dedup Lock (2hr TTL)",
-      updated_at: new Date().toISOString(),
-    });
-
-    if (insertError) {
-      // 23505 = unique_violation in PostgreSQL
-      if (
-        insertError.code === "23505" ||
-        insertError.message?.toLowerCase().includes("duplicate key") ||
-        insertError.message?.toLowerCase().includes("unique constraint")
-      ) {
-        console.log(`[Telegram Dedup] Atomic lock collision on ${primaryDbKey} — duplicate caught!`);
+      if (!claimedRows || claimedRows.length === 0) {
+        console.log(`[Telegram Dedup] Concurrent lock reclaim collision on ${primaryDbKey} — duplicate caught!`);
         validKeys.forEach((k) => inMemoryTgDedup.set(k, now));
         return true;
       }
-      console.warn("[Telegram Dedup] Lock insert notice:", insertError);
+    } else {
+      const { error: insertError } = await supabase.from("app_settings").insert({
+        key: primaryDbKey,
+        value: JSON.stringify({ ts: now, keys: validKeys }),
+        description: "Atomic Telegram Dedup Lock",
+        updated_at: new Date().toISOString(),
+      });
+
+      if (insertError) {
+        if (
+          insertError.code === "23505" ||
+          insertError.message?.toLowerCase().includes("duplicate key") ||
+          insertError.message?.toLowerCase().includes("unique constraint")
+        ) {
+          console.log(`[Telegram Dedup] Atomic lock collision on ${primaryDbKey} — duplicate caught!`);
+          validKeys.forEach((k) => inMemoryTgDedup.set(k, now));
+          return true;
+        }
+        console.warn("[Telegram Dedup] Lock insert notice:", insertError);
+      }
     }
 
     // Also register secondary keys so future queries on any alternate key match immediately
@@ -426,6 +467,7 @@ export async function notifyNewOrder(order: {
   total: number;
   paymentMethod: string;
   cashfreePaymentId?: string;
+  cashfreeOrderId?: string;
   razorpayPaymentId?: string;
   utrNumber?: string;
   status?: string;
@@ -441,11 +483,13 @@ export async function notifyNewOrder(order: {
 
   // Centralized Telegram Deduplication: prevent duplicate new order alerts
   const amtPhoneKey = cleanPhone && order.total ? `amt_ph_${cleanPhone}_${Math.round(order.total)}` : null;
-  const isDup = await isTelegramDuplicate([
-    order.orderNumber,
+  const dedupKeys = normalizeTelegramLockKeys([
     order.cashfreePaymentId || order.razorpayPaymentId,
+    order.cashfreeOrderId,
+    order.orderNumber,
     amtPhoneKey,
   ]);
+  const isDup = await isTelegramDuplicate(dedupKeys);
   if (isDup) {
     console.log(`[Telegram Dedup] Skipping duplicate new order notification for #${order.orderNumber}`);
     return { ok: true, duplicate: true };
@@ -464,7 +508,11 @@ export async function notifyNewOrder(order: {
   const msg = formatOrderTelegramText(order);
   const keyboard = getOrderKeyboard(order.orderNumber, order.status || "confirmed", cleanPhone, order.customerName, resolvedMapsUrl);
 
-  return sendTelegramMessage(msg, "HTML", keyboard);
+  const tgResult = await sendTelegramMessage(msg, "HTML", keyboard);
+  if (!tgResult || !tgResult.ok) {
+    await releaseTelegramLocks(dedupKeys);
+  }
+  return tgResult;
 }
 
 export async function notifyContactInquiry(inquiry: {
@@ -741,8 +789,12 @@ export function formatPaymentSource(params: {
 
 export async function notifyCashfreePayment(params: {
   paymentId: string;
-  orderId?: string | null;
+  orderId?: string | number | null;
+  orderRef?: string | null;
+  paymentLinkId?: string | null;
   amount: number;
+  subtotal?: number | null;
+  deliveryFee?: number | null;
   status: string;
   method?: string;
   vpa?: string | null;
@@ -759,64 +811,68 @@ export async function notifyCashfreePayment(params: {
   customerName?: string | null;
   customerPhone?: string | null;
   customerEmail?: string | null;
+  locality?: string | null;
+  address?: string | null;
+  pincode?: string | null;
+  deliveryZone?: string | null;
   description?: string | null;
   channel?: string | null;
   googleMapsUrl?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  distanceKm?: number | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  distanceKm?: number | string | null;
+  pinSource?: string | null;
+  accuracyMeters?: number | null;
+  isScheduled?: boolean;
+  scheduledDate?: string | null;
+  scheduledSlot?: string | null;
 }) {
   const cleanPhone = params.customerPhone ? String(params.customerPhone).replace(/\D/g, "").slice(-10) : "";
   const name = params.customerName || "Customer";
   const channel = params.channel || (params.description?.includes("POS") ? "Counter POS QR" : "Website Checkout");
 
-  // Centralized Atomic Telegram Deduplication: prevent duplicate payment alerts across webhooks/lambdas
-  const amtPhoneKey = cleanPhone && params.amount ? `amt_ph_${cleanPhone}_${Math.round(params.amount)}` : null;
-  const isDup = await isTelegramDuplicate([
+  // Centralized Atomic Telegram Deduplication using canonical key priority shared with WhatsApp agent
+  const rawOrderId = params.orderId !== null && params.orderId !== undefined ? String(params.orderId).trim() : "";
+  const rawOrderRef = params.orderRef ? String(params.orderRef).trim() : "";
+  const rawLinkId = params.paymentLinkId ? String(params.paymentLinkId).trim() : "";
+  const amtPhoneKey = cleanPhone && params.amount ? `amt_ph_${cleanPhone}_${Math.round(Number(params.amount))}` : null;
+  const dedupKeys = normalizeTelegramLockKeys([
     params.paymentId,
-    params.orderId,
+    rawOrderRef,
+    rawLinkId,
+    rawOrderId,
     amtPhoneKey,
   ]);
+
+  const isDup = await isTelegramDuplicate(dedupKeys);
   if (isDup) {
-    console.log(`[Telegram Dedup] Skipping duplicate payment notification for ${params.paymentId} / ${params.orderId}`);
+    console.log(`[Telegram Dedup] Skipping duplicate payment notification for ${params.paymentId} / ${rawOrderRef || rawOrderId}`);
     return { ok: true, duplicate: true };
   }
 
-  const { sourceText, feeText, netText } = formatPaymentSource({
-    method: params.method,
-    vpa: params.vpa,
-    bank: params.bank,
-    wallet: params.wallet,
-    card: params.card,
-    fee: params.fee,
-    tax: params.tax,
-    amount: params.amount,
-  });
-
   let resolvedMapsUrl = params.googleMapsUrl || null;
-  if (!resolvedMapsUrl && params.latitude && params.longitude) {
-    resolvedMapsUrl = `https://maps.google.com/?q=${params.latitude},${params.longitude}`;
+  const latNum = params.latitude !== null && params.latitude !== undefined && params.latitude !== "" ? Number(params.latitude) : NaN;
+  const lngNum = params.longitude !== null && params.longitude !== undefined && params.longitude !== "" ? Number(params.longitude) : NaN;
+  if (!resolvedMapsUrl && Number.isFinite(latNum) && Number.isFinite(lngNum)) {
+    resolvedMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${latNum},${lngNum}`;
   }
 
-  const distanceInfo = params.distanceKm !== undefined && params.distanceKm !== null
-    ? ` (~${Number(params.distanceKm).toFixed(1)} km from Malabagh Farm)`
+  const distNum = params.distanceKm !== null && params.distanceKm !== undefined && params.distanceKm !== "" ? Number(params.distanceKm) : NaN;
+  const distanceInfo = Number.isFinite(distNum)
+    ? ` (~${distNum.toFixed(1)} km from Malabagh Farm)`
     : "";
 
-  const istDateTime = new Date().toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-
-  const orderRef = params.orderId || params.paymentId;
+  const displayOrderNum = rawOrderId || rawOrderRef || params.paymentId;
   const isWhatsAppAgent =
     channel.toLowerCase().includes("whatsapp") ||
-    (params.orderId && params.orderId.startsWith("UT-WA-")) ||
-    (params.description && params.description.toLowerCase().includes("whatsapp"));
+    rawOrderId.startsWith("UT-WA-") ||
+    rawOrderRef.startsWith("UT-WA-") ||
+    Boolean(params.description && params.description.toLowerCase().includes("whatsapp"));
+  const isWebsiteOrder =
+    !isWhatsAppAgent &&
+    (channel.toUpperCase().includes("WEBSITE") ||
+      rawOrderRef.startsWith("UT_") ||
+      Boolean(params.address || params.locality || params.pincode));
 
   // 1. Resolve Payment Mode & UPI ID / VPA
   const mRaw = (params.method || "").toLowerCase();
@@ -840,43 +896,104 @@ export async function notifyCashfreePayment(params: {
   } else if (mRaw.includes("wallet")) {
     paymentModeText = `Wallet (${escapeHtml(params.wallet || "")})`;
   } else if (params.method) {
-    paymentModeText = params.method.toUpperCase();
+    paymentModeText = escapeHtml(params.method.toUpperCase());
   }
 
   // 2. Resolve Quantity & Items
   const itemsText = params.description || "Fresh Rainbow Trout";
 
   // 3. Resolve Navigation & Location
+  const pinPrecisionNote =
+    params.pinSource === "manual_pin"
+      ? " [Pin-Pointed on Map 🎯]"
+      : params.pinSource === "gps" && params.accuracyMeters && params.accuracyMeters <= 35
+      ? ` [Live GPS ±${Math.round(params.accuracyMeters)}m]`
+      : params.pinSource === "landmark"
+      ? " [Area Estimate]"
+      : "";
+
   const locationLine = resolvedMapsUrl
-    ? `📍 <b>Delivery:</b> <a href="${resolvedMapsUrl}">1-Tap Google Maps Navigation ↗</a>${distanceInfo}\n`
+    ? `📍 <b>Pin Location:</b> <a href="${resolvedMapsUrl}">1-Tap Google Maps Navigation ↗</a>${distanceInfo}${pinPrecisionNote}\n`
     : "";
 
-  const channelText = isWhatsAppAgent ? "WhatsApp AI Agent" : "Website Checkout";
+  let msg: string;
+  if (isWebsiteOrder) {
+    const totalAmt = Number(params.amount || 0);
+    const feeVal = params.deliveryFee !== null && params.deliveryFee !== undefined ? Number(params.deliveryFee) : null;
+    const subVal = params.subtotal !== null && params.subtotal !== undefined ? Number(params.subtotal) : (feeVal !== null ? Math.max(0, totalAmt - feeVal) : null);
+    const breakdownText =
+      subVal !== null && feeVal !== null
+        ? ` (Fish: ₹${subVal.toLocaleString("en-IN")} | Delivery: ${feeVal === 0 ? "Free" : `₹${feeVal.toLocaleString("en-IN")}`})`
+        : "";
+    const deliveryTypeLabel =
+      params.deliveryZone === "farm_pickup"
+        ? "🏪 <b>Malabagh Farm Pickup</b>"
+        : params.isScheduled && params.scheduledSlot
+        ? `📅 <b>Scheduled Delivery:</b> ${escapeHtml(params.scheduledDate || "Advance")} (${escapeHtml(params.scheduledSlot)})`
+        : "⚡ <b>Express Delivery (90–120 mins)</b>";
 
-  // Brief, high-signal order summary (no fee/tax clutter)
-  const msg = `🐟 <b>ORDER CONFIRMED</b> ✅
+    const cleanAddress = (params.address || "")
+      .replace(/\s*\(Email:[^)]+\)/gi, "")
+      .replace(/\s*\(Cashfree:[^)]+\)/gi, "")
+      .replace(/\s*\|?\s*📍\s*Exact GPS:[^\n|]*/gi, "")
+      .trim();
+
+    const localityFull = [params.locality, params.pincode ? `(${params.pincode})` : ""].filter(Boolean).join(" ").trim();
+    const refTag = rawOrderRef && rawOrderRef !== displayOrderNum ? ` | Ref: <code>${escapeHtml(rawOrderRef)}</code>` : "";
+
+    msg = `🛒 <b>WEBSITE ORDER SUMMARY (#${escapeHtml(displayOrderNum)})</b> ✅
 ━━━━━━━━━━━━━━━━━━━━
-📦 <b>Order Number:</b> <code>#${orderRef}</code>
+${deliveryTypeLabel}
+💳 <b>Payment:</b> <b>${paymentModeText}</b> • Cashfree <code>${escapeHtml(params.paymentId)}</code> [PAID ✅]
+${vpaLine}💰 <b>Total Paid:</b> <b>₹${totalAmt.toLocaleString("en-IN")}</b>${breakdownText}
+
+👤 <b>Customer Details:</b>
+• <b>Name:</b> ${escapeHtml(name)}
+• <b>Phone:</b> ${cleanPhone ? `<a href="tel:+91${cleanPhone}">+91 ${cleanPhone}</a>` : "N/A"}
+${localityFull ? `• <b>Area:</b> ${escapeHtml(localityFull)}\n` : ""}${cleanAddress ? `• <b>House/Lane:</b> ${escapeHtml(cleanAddress)}\n` : ""}${locationLine}
+📦 <b>Order Summary:</b>
+• <b>${escapeHtml(itemsText)}</b>${refTag}
+━━━━━━━━━━━━━━━━━━━━
+👉 ${cleanPhone ? `<a href="https://wa.me/91${cleanPhone}"><b>Open WhatsApp Chat with Customer</b></a>` : "<b>Ready for Live Harvest</b>"}`;
+  } else {
+    const channelText = isWhatsAppAgent ? "WhatsApp AI Agent" : escapeHtml(channel);
+    msg = `🐟 <b>ORDER CONFIRMED</b> ✅
+━━━━━━━━━━━━━━━━━━━━
+📦 <b>Order Number:</b> <code>#${escapeHtml(displayOrderNum)}</code>
 ⚖️ <b>Quantity:</b> <b>${escapeHtml(itemsText)}</b>
-👤 <b>Customer:</b> ${escapeHtml(name)} (<a href="tel:+91${cleanPhone}">+91 ${cleanPhone}</a>)
+👤 <b>Customer:</b> ${escapeHtml(name)} (${cleanPhone ? `<a href="tel:+91${cleanPhone}">+91 ${cleanPhone}</a>` : "N/A"})
 💳 <b>Payment Mode:</b> <b>${paymentModeText}</b>
 ${vpaLine}💰 <b>Total Amount:</b> <b>₹${Number(params.amount || 0).toLocaleString("en-IN")}</b> [PAID ✅]
 🤖 <b>Channel:</b> ${channelText}
 ${locationLine}━━━━━━━━━━━━━━━━━━━━
-👉 <a href="https://wa.me/91${cleanPhone}"><b>Open WhatsApp Chat with Customer</b></a>`;
+👉 ${cleanPhone ? `<a href="https://wa.me/91${cleanPhone}"><b>Open WhatsApp Chat with Customer</b></a>` : "<b>Confirmed</b>"}`;
+  }
 
   const buttons: InlineKeyboardButton[][] = [];
+  const actionRow: InlineKeyboardButton[] = [];
   if (resolvedMapsUrl) {
-    buttons.push([
-      {
-        text: "🗺️ Navigate on Google Maps",
-        url: resolvedMapsUrl,
-      },
-    ]);
+    actionRow.push({
+      text: "🗺️ Navigate on Google Maps",
+      url: resolvedMapsUrl,
+    });
+  }
+  if (cleanPhone && isWebsiteOrder) {
+    const safeCustName = !name || name.toLowerCase() === "customer" ? "there" : name;
+    actionRow.push({
+      text: "💬 WhatsApp Customer",
+      url: `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(`Hello ${safeCustName}! Urban Trout here regarding your fresh trout order #${displayOrderNum}.`)}`,
+    });
+  }
+  if (actionRow.length > 0) {
+    buttons.push(actionRow);
   }
 
   const keyboard: InlineKeyboardMarkup | undefined = buttons.length > 0 ? { inline_keyboard: buttons } : undefined;
-  return sendTelegramMessage(msg, "HTML", keyboard);
+  const tgResult = await sendTelegramMessage(msg, "HTML", keyboard);
+  if (!tgResult || !tgResult.ok) {
+    await releaseTelegramLocks(dedupKeys);
+  }
+  return tgResult;
 }
 
 export async function notifyPosInvoice(params: {

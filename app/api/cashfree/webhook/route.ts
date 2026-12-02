@@ -13,6 +13,7 @@ import {
 } from "@/lib/cashfree";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -90,16 +91,39 @@ async function autoPoolOrderToSupabase(params: {
 }) {
   try {
     const cleanPhone = String(params.customerPhone || "").replace(/\D/g, "").slice(-10);
-    if (!cleanPhone && !params.paymentId) return;
+    if (!cleanPhone && !params.paymentId) return null;
 
-    const { data: existingByPay } = await supabase
-      .from("orders")
-      .select("id, order_number")
-      .like("customer_address", `%${params.paymentId}%`)
-      .maybeSingle();
+    // Prevent race duplicate rows between WhatsApp agent & Cashfree webhook via atomic pool lock
+    const poolLockKey = params.paymentId || params.orderRef;
+    if (poolLockKey) {
+      try {
+        const { error: poolLockErr } = await supabase.from("app_settings").insert({
+          key: `order_pool_lock_${poolLockKey}`,
+          value: JSON.stringify({ ts: Date.now(), source: "cashfree_webhook" }),
+          description: "Atomic Order Pool Lock",
+          updated_at: new Date().toISOString(),
+        });
+        if (poolLockErr && (poolLockErr.code === "23505" || poolLockErr.message?.toLowerCase().includes("duplicate"))) {
+          await new Promise((r) => setTimeout(r, 450));
+        }
+      } catch (_) {}
+    }
 
-    if (existingByPay) {
-      return existingByPay;
+    const matchFilters: string[] = [];
+    if (params.paymentId) matchFilters.push(`customer_address.ilike.%${params.paymentId}%`);
+    if (params.orderRef) matchFilters.push(`customer_address.ilike.%${params.orderRef}%`);
+    if (matchFilters.length > 0) {
+      const { data: existingByPay } = await supabase
+        .from("orders")
+        .select("id, order_number")
+        .or(matchFilters.join(","))
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingByPay) {
+        return { order: existingByPay, finalizeSideEffects: async () => {} };
+      }
     }
 
     let items = params.items;
@@ -161,51 +185,51 @@ async function autoPoolOrderToSupabase(params: {
       return null;
     }
 
-    await logOrderToVendingSales(
-      {
-        id: insertedOrder.id,
-        order_number: insertedOrder.order_number,
-        customer_name: params.customerName || "Valued Customer",
-        customer_phone: cleanPhone,
-        items,
-        total: Number(params.amount || 0),
-        subtotal,
-        is_scheduled: Boolean(params.isScheduled),
-        scheduled_date: params.scheduledDate || undefined,
-        scheduled_slot: params.scheduledSlot || undefined,
-      },
-      params.paymentId,
-      supabase
-    );
+    // Run slow inventory/lead/customer updates after Telegram has already been dispatched cleanly
+    const finalizeSideEffects = async () => {
+      await logOrderToVendingSales(
+        {
+          id: insertedOrder.id,
+          order_number: insertedOrder.order_number,
+          customer_name: params.customerName || "Valued Customer",
+          customer_phone: cleanPhone,
+          items,
+          total: Number(params.amount || 0),
+          subtotal,
+          is_scheduled: Boolean(params.isScheduled),
+          scheduled_date: params.scheduledDate || undefined,
+          scheduled_slot: params.scheduledSlot || undefined,
+        },
+        params.paymentId,
+        supabase
+      ).catch(() => {});
 
-    if (cleanPhone.length === 10) {
-      try {
-        await supabase
-          .from("leads")
-          .update({
-            status: "converted",
-            notes: `Converted to Order #${insertedOrder.order_number || params.orderRef}. Cashfree: ${params.paymentId}`,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("customer_phone", cleanPhone);
-      } catch (_) {}
+      if (cleanPhone.length === 10) {
+        await Promise.allSettled([
+          supabase
+            .from("leads")
+            .update({
+              status: "converted",
+              notes: `Converted to Order #${insertedOrder.order_number || params.orderRef}. Cashfree: ${params.paymentId}`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("customer_phone", cleanPhone),
+          supabase.from("customers").upsert(
+            {
+              phone: cleanPhone,
+              name: params.customerName || "Valued Customer",
+              locality: params.locality || "Srinagar",
+              pincode: params.pincode || "",
+              notes: `Order #${insertedOrder.order_number || params.orderRef}`,
+              last_order_at: new Date().toISOString(),
+            },
+            { onConflict: "phone" }
+          ),
+        ]);
+      }
+    };
 
-      try {
-        await supabase.from("customers").upsert(
-          {
-            phone: cleanPhone,
-            name: params.customerName || "Valued Customer",
-            locality: params.locality || "Srinagar",
-            pincode: params.pincode || "",
-            notes: `Order #${insertedOrder.order_number || params.orderRef}`,
-            last_order_at: new Date().toISOString(),
-          },
-          { onConflict: "phone" }
-        );
-      } catch (_) {}
-    }
-
-    return insertedOrder;
+    return { order: insertedOrder, finalizeSideEffects };
   } catch (err) {
     console.warn("[Cashfree Webhook] autoPoolOrderToSupabase exception:", err);
     return null;
@@ -419,13 +443,13 @@ export async function POST(request: Request) {
       } catch (_) {}
     }
 
-    // 3. Auto-pool retail Website / WhatsApp / QR orders into `orders` & `vending_sales_log`
-    let pooledOrder: any = null;
+    // 3. Auto-pool retail Website / WhatsApp / QR orders into `orders` fast first, deferring slow stock sync
+    let pooledResult: { order: any; finalizeSideEffects: () => Promise<void> } | null = null;
     const isKhataPayment = khataRes.settled || /^(?:BAL|KHATA|LEDGER)-/i.test(orderRef);
     const isCounterQr = channel === "COUNTER_POS_QR" || channel === "APPLE_SHORTCUT_QUICK_QR";
 
     if (!isKhataPayment && !isCounterQr) {
-      pooledOrder = await autoPoolOrderToSupabase({
+      pooledResult = await autoPoolOrderToSupabase({
         orderRef,
         paymentId: cfPaymentId,
         amount,
@@ -450,13 +474,18 @@ export async function POST(request: Request) {
       });
     }
 
-    const displayOrderRef = pooledOrder?.order_number || orderRef;
+    const pooledOrder = pooledResult?.order || null;
+    const displayOrderRef = pooledOrder?.order_number ? String(pooledOrder.order_number) : orderRef;
 
-    // 4. Send Telegram notification (atomic dedup prevents duplicates)
+    // 4. Send Telegram notification IMMEDIATELY (before heavy stock/email side-effects) with unified atomic dedup
     await notifyCashfreePayment({
       paymentId: cfPaymentId,
       orderId: displayOrderRef,
+      orderRef,
+      paymentLinkId,
       amount,
+      subtotal: savedCtx?.subtotal ?? null,
+      deliveryFee: savedCtx?.delivery_fee ?? null,
       status: "captured",
       method: methodGroup,
       vpa,
@@ -468,43 +497,61 @@ export async function POST(request: Request) {
       customerName,
       customerPhone,
       customerEmail,
+      locality: savedCtx?.locality || linkNotes.locality || null,
+      address: savedCtx?.address || null,
+      pincode: savedCtx?.pincode || null,
+      deliveryZone: savedCtx?.delivery_zone || null,
       description: itemsSummary,
       channel,
-      googleMapsUrl: savedCtx?.google_maps_url || null,
-      latitude: savedCtx?.latitude || null,
-      longitude: savedCtx?.longitude || null,
-      distanceKm: savedCtx?.distance_km || null,
+      googleMapsUrl: savedCtx?.google_maps_url || linkNotes.google_maps_url || null,
+      latitude: savedCtx?.latitude || linkNotes.latitude || null,
+      longitude: savedCtx?.longitude || linkNotes.longitude || null,
+      distanceKm: savedCtx?.distance_km || linkNotes.distance_km || null,
+      pinSource: savedCtx?.pin_source || null,
+      accuracyMeters: savedCtx?.gps_accuracy_m ? Number(savedCtx.gps_accuracy_m) : null,
+      isScheduled: Boolean(savedCtx?.is_scheduled),
+      scheduledDate: savedCtx?.scheduled_date || null,
+      scheduledSlot: savedCtx?.scheduled_slot || null,
     });
 
-    // 5. Send Confirmation Email via Resend
-    await sendPaymentLinkConfirmationEmail({
-      orderRef: displayOrderRef,
-      customerName,
-      customerPhone,
-      customerEmail,
-      amount,
-      paymentId: cfPaymentId,
-      paymentLinkId: paymentLinkId || undefined,
-      paymentMethod: `Cashfree (${methodGroup.toUpperCase()})`,
-      itemsSummary,
-    }).catch(() => {});
+    // 5. Run deferred Vending Sales Log / Live Stock deduction, Email, and WhatsApp Queue in parallel
+    const backgroundTasks: Promise<any>[] = [];
+    if (pooledResult?.finalizeSideEffects) {
+      backgroundTasks.push(pooledResult.finalizeSideEffects().catch(() => {}));
+    }
+    backgroundTasks.push(
+      sendPaymentLinkConfirmationEmail({
+        orderRef: displayOrderRef,
+        customerName,
+        customerPhone,
+        customerEmail,
+        amount,
+        paymentId: cfPaymentId,
+        paymentLinkId: paymentLinkId || undefined,
+        paymentMethod: `Cashfree (${methodGroup.toUpperCase()})`,
+        itemsSummary,
+      }).catch(() => {})
+    );
 
-    // 6. Enqueue WhatsApp confirmation if non-Khata retail order
     if (!isKhataPayment && !isCounterQr && customerPhone.length === 10) {
       const slotNote = savedCtx?.is_scheduled && savedCtx?.scheduled_slot
         ? `Scheduled Slot: *${savedCtx.scheduled_date || "Advance"} (${savedCtx.scheduled_slot})*`
         : "Express delivery within *90–120 minutes* to your shared GPS location";
       const waMsg = `✅ *Order Confirmed & Paid!* 🐟\n\nThank you! Your payment of *₹${amount.toLocaleString("en-IN")}* via Cashfree has been verified.\n\n• *Order Ref:* #${displayOrderRef}\n• *Items:* ${itemsSummary}\n• *Status:* Fresh live harvest initiated (${slotNote})\n• *Txn ID:* ${cfPaymentId}\n\nThank you for choosing Urban Trout Aquaculture!`;
 
-      await enqueueWhatsAppDispatch({
-        orderRef: displayOrderRef,
-        phone: customerPhone,
-        customerName,
-        status: "payment_confirmed",
-        messageText: waMsg,
-        paymentId: cfPaymentId,
-      }).catch(() => {});
+      backgroundTasks.push(
+        enqueueWhatsAppDispatch({
+          orderRef: displayOrderRef,
+          phone: customerPhone,
+          customerName,
+          status: "payment_confirmed",
+          messageText: waMsg,
+          paymentId: cfPaymentId,
+        }).catch(() => {})
+      );
     }
+
+    await Promise.allSettled(backgroundTasks);
 
     return NextResponse.json({
       received: true,

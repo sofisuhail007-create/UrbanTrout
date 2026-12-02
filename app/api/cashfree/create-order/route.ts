@@ -194,6 +194,8 @@ export async function POST(request: Request) {
             longitude: notes.longitude ?? coords?.lng ?? null,
             distance_km: notes.distance_km ?? null,
             google_maps_url: notes.google_maps_url || null,
+            pin_source: notes.pin_source || null,
+            gps_accuracy_m: notes.gps_accuracy_m ?? null,
             delivery_zone: deliveryMode === "pickup" ? "farm_pickup" : "express_delivery",
             delivery_fee: deliveryFee,
             subtotal: serverSubtotal,

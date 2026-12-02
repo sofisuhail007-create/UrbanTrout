@@ -34,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.11";
-const BOT_LAST_UPDATED = "01-Dec-2026, 11:30 AM IST";
-const BOT_RELEASE_TITLE = "Live WhatsApp Web Version Handshake + Reconnect Backoff (Fixes 405 Outage)";
-const BOT_RELEASE_NOTES = "1. Replaced stale static fetchLatestBaileysVersion() ([2,3000,1043857760]) with live fetchLatestWaWebVersion() from WhatsApp Web sw.js plus verified baseline fallback ([2,3000,1056653580]) to fix Status 405 Connection Failure. 2. Added clean reconnect exit backoff (8s on 405, 3s on transient closes) with duplicate-exit guard to prevent PM2 crash loops.";
+const BOT_VERSION = "3.7.12";
+const BOT_LAST_UPDATED = "02-Dec-2026, 3:15 PM IST";
+const BOT_RELEASE_TITLE = "1-Alert Telegram Dedup Parity + Website Order Summary & Pin-Point Checkout GPS";
+const BOT_RELEASE_NOTES = "1. Aligned cross-process Telegram atomic dedup lock keys ([paymentId, orderRef, cashfreeLinkId, orderNumber, amt_ph_phone_amt]) between VPS agent and Vercel Cashfree webhook so payment confirmations always trigger exactly 1 Telegram Order Summary. 2. Awaited syncWhatsAppOrderToSupabase before Cashfree dispatch card and enforced 2h/15m TTL with lock rollback on Telegram send error.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -2939,7 +2939,14 @@ async function syncWhatsAppOrderToSupabase(order, paymentId) {
     const cleanPhone = String(order.phone || "").replace(/\D/g, "").slice(-10);
     const dbCustomerPhone = cleanPhone || String(order.chatId || "").replace(/@.*/, "").slice(0, 15) || "WhatsApp";
 
-    // 1. Check if already exists in Supabase orders
+    // 1. Check if already exists in Supabase orders (plus atomic lock to prevent race duplicate rows)
+    const poolKey = pId || ref;
+    if (poolKey) {
+      const lockTry = await tryInsertAppSettingStrict(`order_pool_lock_${poolKey}`, JSON.stringify({ ts: Date.now(), source: "whatsapp_agent" }), "Atomic Order Pool Lock");
+      if (lockTry.status === "conflict") {
+        await new Promise(r => setTimeout(r, 450));
+      }
+    }
     if (ref || pId) {
       const filter = ref && pId
         ? `or=(customer_address.ilike.%25${encodeURIComponent(ref)}%25,customer_address.ilike.%25${encodeURIComponent(pId)}%25)`
@@ -3347,6 +3354,135 @@ function markPaymentProcessed(paymentId) {
   } catch (_) {}
 }
 
+// Strict primary-key INSERT into app_settings (returns "conflict" on PostgreSQL 23505 collision)
+async function tryInsertAppSettingStrict(key, value, description = "Atomic Lock") {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !key) return { status: "error" };
+  const payload = JSON.stringify({
+    key,
+    value,
+    description,
+    updated_at: new Date().toISOString()
+  });
+  return new Promise((resolve) => {
+    const req = https.request(`${SUPABASE_URL}/rest/v1/app_settings`, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Authorization": `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal"
+      },
+      timeout: 5000
+    }, (res) => {
+      let data = "";
+      res.on("data", c => { data += c; });
+      res.on("end", () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) return resolve({ status: "inserted" });
+        if (res.statusCode === 409 || /23505|duplicate\s*key|unique\s*constraint/i.test(data)) {
+          return resolve({ status: "conflict" });
+        }
+        resolve({ status: "error", code: res.statusCode, body: data.slice(0, 200) });
+      });
+    });
+    req.on("error", () => resolve({ status: "error" }));
+    req.on("timeout", () => { req.destroy(); resolve({ status: "error" }); });
+    req.write(payload);
+    req.end();
+  });
+}
+
+async function deleteSupabaseAppSettingsKeys(dbKeys) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !Array.isArray(dbKeys) || dbKeys.length === 0) return false;
+  const encoded = dbKeys.map(k => encodeURIComponent(k)).join(",");
+  return new Promise((resolve) => {
+    const req = https.request(`${SUPABASE_URL}/rest/v1/app_settings?key=in.(${encoded})`, {
+      method: "DELETE",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Authorization": `Bearer ${SUPABASE_KEY}`,
+        "Prefer": "return=minimal"
+      },
+      timeout: 4000
+    }, (res) => {
+      res.on("data", () => {});
+      res.on("end", () => resolve(res.statusCode >= 200 && res.statusCode < 300));
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+}
+
+function normalizeTelegramLockKeys(rawKeys = []) {
+  return Array.from(
+    new Set(
+      rawKeys
+        .filter(k => k !== null && k !== undefined && String(k).trim().length > 0)
+        .map(k => String(k).trim())
+    )
+  );
+}
+
+/**
+ * Shared cross-process atomic Telegram lock aligned with urban-trout-app/lib/telegram.ts.
+ * Prevents duplicate Order Confirmed cards between Vercel Cashfree webhook and VPS agent.
+ */
+async function acquireAtomicTelegramLock(rawKeys, source = "whatsapp_agent", deps = {}) {
+  const validKeys = normalizeTelegramLockKeys(rawKeys);
+  if (validKeys.length === 0) return { acquired: true, dbKeys: [] };
+
+  const ttlMs = (k) => (k.startsWith("amt_ph_") ? 15 * 60 * 1000 : 2 * 60 * 60 * 1000);
+  const now = Date.now();
+  const dbKeys = validKeys.map(k => `tg_lock_${k}`);
+  const queryFn = deps.querySupabase || querySupabase;
+  const insertFn = deps.tryInsertAppSettingStrict || tryInsertAppSettingStrict;
+  const upsertFn = deps.updateSupabaseAppSettings || updateSupabaseAppSettings;
+
+  if (!deps.forceRun && (!SUPABASE_URL || !SUPABASE_KEY)) {
+    return { acquired: true, dbKeys: [] };
+  }
+
+  try {
+    const existingRows = await queryFn(`app_settings?key=in.(${dbKeys.map(k => encodeURIComponent(k)).join(",")})&select=key,updated_at`);
+    let primaryExistsExpired = false;
+    const primaryKey = validKeys[0];
+    const primaryDbKey = `tg_lock_${primaryKey}`;
+
+    if (Array.isArray(existingRows) && existingRows.length > 0) {
+      const activeRow = existingRows.find(r => {
+        const cleanRaw = String(r.key || "").replace(/^tg_lock_/, "");
+        const rowTs = r.updated_at ? new Date(r.updated_at).getTime() : 0;
+        return now - rowTs < ttlMs(cleanRaw);
+      });
+      if (activeRow) {
+        return { acquired: false, duplicate: true, matchedKey: activeRow.key, dbKeys };
+      }
+      primaryExistsExpired = existingRows.some(r => r.key === primaryDbKey);
+    }
+
+    if (primaryExistsExpired) {
+      await upsertFn(primaryDbKey, JSON.stringify({ ts: now, source, keys: validKeys }));
+    } else {
+      const res = await insertFn(
+        primaryDbKey,
+        JSON.stringify({ ts: now, source, keys: validKeys }),
+        "Atomic Telegram Dedup Lock"
+      );
+      if (res?.status === "conflict") {
+        return { acquired: false, duplicate: true, matchedKey: primaryDbKey, dbKeys };
+      }
+    }
+
+    for (const secKey of validKeys.slice(1)) {
+      await upsertFn(`tg_lock_${secKey}`, JSON.stringify({ ts: now, source, primary: primaryKey })).catch(() => {});
+    }
+    return { acquired: true, duplicate: false, dbKeys };
+  } catch (err) {
+    console.warn("[Telegram Dedup] Lock check warning:", err.message);
+    return { acquired: true, duplicate: false, dbKeys };
+  }
+}
+
 // Send Instant Telegram Dispatch Card to Owner for Live Harvest & Delivery Routing
 const notifiedTelegramOrderRefs = new Set();
 
@@ -3363,23 +3499,21 @@ async function sendTelegramDispatchCard(order, paymentInfo = {}) {
   const amt = amtRaw ? String(amtRaw) : "";
   const clean10 = String(phone).replace(/\D/g, "").slice(-10);
 
-  // Cross-process Supabase dedup with Vercel Cashfree webhook (`tg_lock_*` keys)
-  try {
-    const lockKeys = [
-      `tg_lock_${orderRef}`,
-      paymentInfo.paymentId ? `tg_lock_${paymentInfo.paymentId}` : null,
-      (clean10.length === 10 && Number(amt) > 0) ? `tg_lock_amt_ph_${clean10}_${Math.round(Number(amt))}` : null
-    ].filter(Boolean);
-    if (lockKeys.length > 0 && SUPABASE_URL && SUPABASE_KEY) {
-      const lockCheck = await querySupabase(`app_settings?key=in.(${lockKeys.map(k => encodeURIComponent(k)).join(",")})&select=key,updated_at`);
-      if (Array.isArray(lockCheck) && lockCheck.some(r => r.updated_at && (Date.now() - new Date(r.updated_at).getTime() < 2 * 60 * 60 * 1000))) {
-        notifiedTelegramOrderRefs.add(orderRef);
-        console.log(`[Telegram Dedup] Webhook already dispatched Telegram alert for #${orderRef} — skipping duplicate.`);
-        return;
-      }
-      await updateSupabaseAppSettings(`tg_lock_${orderRef}`, JSON.stringify({ ts: Date.now(), source: "whatsapp_agent" }));
-    }
-  } catch (_) {}
+  // Shared canonical key order matching lib/telegram.ts: [paymentId, orderRef, cashfreeLinkId, orderNumber, amt_ph_]
+  const lockKeys = normalizeTelegramLockKeys([
+    paymentInfo.paymentId || order.paymentId,
+    orderRef,
+    paymentInfo.cashfreeLinkId || order.cashfreeLinkId || order.paymentLinkId,
+    paymentInfo.supabaseOrderNumber || order.supabaseOrderNumber,
+    (clean10.length === 10 && Number(amt) > 0) ? `amt_ph_${clean10}_${Math.round(Number(amt))}` : null
+  ]);
+
+  const lockResult = await acquireAtomicTelegramLock(lockKeys, "whatsapp_agent");
+  if (lockResult.duplicate) {
+    notifiedTelegramOrderRefs.add(orderRef);
+    console.log(`[Telegram Dedup] Cross-process lock collision (${lockResult.matchedKey}) for #${orderRef} — skipping duplicate.`);
+    return;
+  }
 
   if (notifiedTelegramOrderRefs.size >= 2000) {
     const oldestRef = notifiedTelegramOrderRefs.values().next().value;
@@ -3409,9 +3543,17 @@ async function sendTelegramDispatchCard(order, paymentInfo = {}) {
     `👉 <a href="https://wa.me/91${clean10}"><b>Open WhatsApp Chat with Customer</b></a>`;
 
   try {
-    await sendTelegramMessage(html);
+    const tgRes = await sendTelegramMessage(html);
+    if (tgRes && tgRes.ok === false) {
+      await deleteSupabaseAppSettingsKeys(lockResult.dbKeys);
+      notifiedTelegramOrderRefs.delete(orderRef);
+      console.error("Telegram API returned error for dispatch card:", tgRes.description);
+      return;
+    }
     console.log(`📢 [Telegram Dispatch Card Sent] Dispatched brief order card for #${orderRef} to Telegram.`);
   } catch (tgErr) {
+    await deleteSupabaseAppSettingsKeys(lockResult.dbKeys).catch(() => {});
+    notifiedTelegramOrderRefs.delete(orderRef);
     console.error("Failed to send Telegram dispatch alert:", tgErr.message);
   }
 }
@@ -3670,8 +3812,8 @@ async function checkPendingCashfreePayments(sock) {
             saveChatMetadata();
           }
 
-          // Sync to Supabase
-          syncWhatsAppOrderToSupabase(order, order.paymentId).catch(() => {});
+          // Sync to Supabase first (so order_number is shared with Cashfree webhook dedup)
+          const syncedSupaOrd = await syncWhatsAppOrderToSupabase(order, order.paymentId).catch(() => null);
 
           if (targetPhone && paidAmt > 0) {
             autoSettleKhataInSupabase(targetPhone, paidAmt, order.paymentId, targetOrderRef);
@@ -3712,6 +3854,8 @@ async function checkPendingCashfreePayments(sock) {
             amount: paidAmt,
             phone: targetPhone,
             paymentId: order.paymentId,
+            cashfreeLinkId: cfId,
+            supabaseOrderNumber: syncedSupaOrd?.order_number ? String(syncedSupaOrd.order_number) : undefined,
             vpa: upiVpa || "Cashfree Instant UPI",
             mode: "Cashfree 0% Gateway"
           });
@@ -9996,8 +10140,9 @@ async function startBot() {
           updatedOrder.deliveryTime = finalManualSlot;
 
           recordNewCustomerOrder(targetPhone || resolvedTargetJid, updatedOrder);
-          syncWhatsAppOrderToSupabase(updatedOrder, updatedOrder.paymentId).catch((syncErr) => {
+          const syncedManualOrd = await syncWhatsAppOrderToSupabase(updatedOrder, updatedOrder.paymentId).catch((syncErr) => {
             console.warn("[Supabase Order Sync Notice]:", syncErr?.message || syncErr);
+            return null;
           });
           if (targetPhone && paidAmt > 0) {
             autoSettleKhataInSupabase(targetPhone, paidAmt, updatedOrder.paymentId, orderRef);
@@ -10027,6 +10172,8 @@ async function startBot() {
             amount: paidAmt,
             phone: targetPhone,
             paymentId: updatedOrder.paymentId,
+            cashfreeLinkId: existingOrder?.cashfreeLinkId,
+            supabaseOrderNumber: syncedManualOrd?.order_number ? String(syncedManualOrd.order_number) : undefined,
             vpa: isHdfcPayment ? HDFC_COUNTER_VPA : undefined,
             mode: gatewayLabel
           });
@@ -11714,6 +11861,8 @@ if (require.main === module) {
     dispatchLockedQrImage,
     resolveWhatsAppWebVersion,
     MIN_VERIFIED_WA_WEB_VERSION,
+    normalizeTelegramLockKeys,
+    acquireAtomicTelegramLock,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,

@@ -13,6 +13,10 @@ interface CustomerLiveMapProps {
   distanceKm?: number;
   isInZone: boolean;
   localityName?: string;
+  interactivePin?: boolean;
+  accuracyMeters?: number | null;
+  pinSource?: "gps" | "manual_pin" | "landmark" | "geocode" | null;
+  onPinChange?: (lat: number, lng: number) => void;
   onRecenter?: () => void;
 }
 
@@ -25,11 +29,67 @@ export default function CustomerLiveMap({
   distanceKm,
   isInZone,
   localityName,
+  interactivePin = true,
+  accuracyMeters = null,
+  pinSource = null,
+  onPinChange,
 }: CustomerLiveMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<LType.Map | null>(null);
-  const [mapReady, setMapReady] = useState(false);
+  const tileLayerRef = useRef<LType.TileLayer | null>(null);
+  const zoneCircleRef = useRef<LType.Circle | null>(null);
+  const accuracyCircleRef = useRef<LType.Circle | null>(null);
+  const customerMarkerRef = useRef<LType.Marker | null>(null);
+  const routeLineRef = useRef<LType.Polyline | null>(null);
+  const leafletRef = useRef<any>(null);
+  const onPinChangeRef = useRef(onPinChange);
+  onPinChangeRef.current = onPinChange;
 
+  const [mapReady, setMapReady] = useState(false);
+  const [mapStyle, setMapStyle] = useState<"hybrid" | "roadmap">(
+    pinSource === "landmark" ? "hybrid" : "roadmap"
+  );
+
+  const canMovePin = Boolean(interactivePin && onPinChange);
+
+  const buildCustomerPopupHtml = (
+    inZone: boolean,
+    dist?: number,
+    locName?: string,
+    movable?: boolean
+  ) => `
+    <div style="font-family: sans-serif; font-size: 12px; color: #000; padding: 2px;">
+      <strong>${movable ? "📍 Shared Delivery Pin (Drag to Adjust)" : "Shared Delivery Pin"}</strong><br/>
+      ${locName || "Verified GPS Pin"}<br/>
+      <span style="color: ${inZone ? "#16a34a" : "#dc2626"}; font-weight: bold;">
+        ${dist ? `${dist.toFixed(1)} km from Urban Trout Aquaculture Farm` : ""}
+      </span>
+    </div>
+  `;
+
+  const buildCustomerIconHtml = (inZone: boolean) => `
+    <div style="position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
+      <div style="
+        position: absolute;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: ${inZone ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"};
+        animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+      "></div>
+      <div style="
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: ${inZone ? "#22c55e" : "#ef4444"};
+        border: 3px solid #ffffff;
+        box-shadow: 0 0 16px ${inZone ? "rgba(34,197,94,0.85)" : "rgba(239,68,68,0.85)"};
+        z-index: 10;
+      "></div>
+    </div>
+  `;
+
+  // Initialize Leaflet map once and keep user's current zoom when pin moves
   useEffect(() => {
     if (typeof window === "undefined" || !mapContainerRef.current) return;
 
@@ -37,47 +97,59 @@ export default function CustomerLiveMap({
 
     async function setupMap() {
       const L = (await import("leaflet")).default || (await import("leaflet"));
-
       if (!isMounted || !mapContainerRef.current) return;
+      leafletRef.current = L;
 
-      // Clean up previous instance if any
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
 
-      // Initialize Leaflet Map (disable scrollWheelZoom to prevent accidental page scroll hijacking)
+      const initialZoom = pinSource === "landmark" || pinSource === "manual_pin" ? 17 : 15;
       const map = L.map(mapContainerRef.current, {
         center: [customerLat, customerLng],
-        zoom: 13,
+        zoom: initialZoom,
         zoomControl: false,
         attributionControl: false,
-        scrollWheelZoom: false, // Prevents mouse/trackpad scroll trapping
+        scrollWheelZoom: false,
         doubleClickZoom: false,
       });
 
       mapInstanceRef.current = map;
-
-      // Add Zoom Control
       L.control.zoom({ position: "bottomright" }).addTo(map);
 
-      // Google Roadmap Tiles (Uber / Ola style)
-      L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+      const tileUrl =
+        mapStyle === "hybrid"
+          ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+          : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+      tileLayerRef.current = L.tileLayer(tileUrl, {
         maxZoom: 20,
         attribution: "Google Maps",
       }).addTo(map);
 
       // 1. Delivery Zone Circle around Farm
-      L.circle([farmLat, farmLng], {
+      zoneCircleRef.current = L.circle([farmLat, farmLng], {
         radius: deliveryRadiusKm * 1000,
         color: isInZone ? "#22c55e" : "#ef4444",
         fillColor: isInZone ? "#22c55e" : "#ef4444",
-        fillOpacity: 0.1,
+        fillOpacity: 0.08,
         weight: 2,
         dashArray: "6, 6",
       }).addTo(map);
 
-      // 2. Farm Marker (Naseem Bagh Farm)
+      // 2. GPS Uncertainty Halo (when accuracy > 25m)
+      if (accuracyMeters && accuracyMeters > 25) {
+        accuracyCircleRef.current = L.circle([customerLat, customerLng], {
+          radius: accuracyMeters,
+          color: "#f59e0b",
+          fillColor: "#f59e0b",
+          fillOpacity: 0.14,
+          weight: 1.5,
+          dashArray: "4, 4",
+        }).addTo(map);
+      }
+
+      // 3. Farm Marker (Naseem Bagh Farm)
       const farmIcon = L.divIcon({
         className: "custom-farm-icon",
         html: `
@@ -111,60 +183,52 @@ export default function CustomerLiveMap({
           </div>
         `);
 
-      // 3. Customer Uber-Style Live Marker
+      // 4. Customer Marker (Draggable when interactivePin + onPinChange)
       const customerIcon = L.divIcon({
         className: "custom-uber-user-icon",
-        html: `
-          <div style="position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
-            <div style="
-              position: absolute;
-              width: 38px;
-              height: 38px;
-              border-radius: 50%;
-              background: ${isInZone ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"};
-              animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-            "></div>
-            <div style="
-              width: 20px;
-              height: 20px;
-              border-radius: 50%;
-              background: ${isInZone ? "#22c55e" : "#ef4444"};
-              border: 3px solid #ffffff;
-              box-shadow: 0 0 16px ${isInZone ? "rgba(34,197,94,0.8)" : "rgba(239,68,68,0.8)"};
-              z-index: 10;
-            "></div>
-          </div>
-        `,
+        html: buildCustomerIconHtml(isInZone),
         iconSize: [44, 44],
         iconAnchor: [22, 22],
       });
 
-      L.marker([customerLat, customerLng], { icon: customerIcon })
-        .addTo(map)
-        .bindPopup(`
-          <div style="font-family: sans-serif; font-size: 12px; color: #000; padding: 2px;">
-            <strong>Shared Delivery Pin</strong><br/>
-            ${localityName || "Verified GPS Pin"}<br/>
-            <span style="color: ${isInZone ? "#16a34a" : "#dc2626"}; font-weight: bold;">
-              ${distanceKm ? `${distanceKm.toFixed(1)} km from Urban Trout Aquaculture Farm` : ""}
-            </span>
-          </div>
-        `);
+      const customerMarker = L.marker([customerLat, customerLng], {
+        icon: customerIcon,
+        draggable: canMovePin,
+      }).addTo(map);
+      customerMarker.bindPopup(
+        buildCustomerPopupHtml(isInZone, distanceKm, localityName, canMovePin)
+      );
+      customerMarkerRef.current = customerMarker;
 
-      // 4. Trajectory Path connecting Farm to Customer
-      L.polyline([[farmLat, farmLng], [customerLat, customerLng]], {
+      if (canMovePin) {
+        customerMarker.on("dragend", () => {
+          const pos = customerMarker.getLatLng();
+          onPinChangeRef.current?.(pos.lat, pos.lng);
+        });
+        map.on("click", (e: LType.LeafletMouseEvent) => {
+          customerMarker.setLatLng(e.latlng);
+          onPinChangeRef.current?.(e.latlng.lat, e.latlng.lng);
+        });
+      }
+
+      // 5. Trajectory Path connecting Farm to Customer
+      routeLineRef.current = L.polyline([[farmLat, farmLng], [customerLat, customerLng]], {
         color: isInZone ? "#22c55e" : "#ef4444",
         weight: 3,
         dashArray: "6, 8",
         opacity: 0.85,
       }).addTo(map);
 
-      // Fit bounds to comfortably display both points
-      const bounds = L.latLngBounds([
-        [farmLat, farmLng],
-        [customerLat, customerLng],
-      ]);
-      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+      // Focus closely on customer's house/lane when landmark estimate or interactive mode so rooftops are easy to tap
+      if (canMovePin) {
+        map.setView([customerLat, customerLng], 17);
+      } else {
+        const bounds = L.latLngBounds([
+          [farmLat, farmLng],
+          [customerLat, customerLng],
+        ]);
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+      }
 
       setMapReady(true);
     }
@@ -177,12 +241,89 @@ export default function CustomerLiveMap({
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
+      customerMarkerRef.current = null;
+      routeLineRef.current = null;
+      zoneCircleRef.current = null;
+      accuracyCircleRef.current = null;
+      tileLayerRef.current = null;
     };
-  }, [customerLat, customerLng, farmLat, farmLng, deliveryRadiusKm, distanceKm, isInZone, localityName]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [farmLat, farmLng, deliveryRadiusKm, canMovePin]);
+
+  // Update tile layer in-place when user toggles Satellite / Street view
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const L = leafletRef.current;
+    if (!map || !L) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const tileUrl =
+      mapStyle === "hybrid"
+        ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+        : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+    tileLayerRef.current = L.tileLayer(tileUrl, {
+      maxZoom: 20,
+      attribution: "Google Maps",
+    }).addTo(map);
+  }, [mapStyle]);
+
+  // Update pin, accuracy halo, and route line in-place without resetting map zoom
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const L = leafletRef.current;
+    if (!map || !L) return;
+
+    if (customerMarkerRef.current) {
+      customerMarkerRef.current.setLatLng([customerLat, customerLng]);
+      if (pinSource !== "manual_pin") {
+        map.panTo([customerLat, customerLng], { animate: true });
+      }
+      customerMarkerRef.current.setIcon(
+        L.divIcon({
+          className: "custom-uber-user-icon",
+          html: buildCustomerIconHtml(isInZone),
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+        })
+      );
+      customerMarkerRef.current.setPopupContent(
+        buildCustomerPopupHtml(isInZone, distanceKm, localityName, canMovePin)
+      );
+    }
+
+    if (routeLineRef.current) {
+      routeLineRef.current.setLatLngs([[farmLat, farmLng], [customerLat, customerLng]]);
+      routeLineRef.current.setStyle({ color: isInZone ? "#22c55e" : "#ef4444" });
+    }
+
+    if (zoneCircleRef.current) {
+      zoneCircleRef.current.setStyle({
+        color: isInZone ? "#22c55e" : "#ef4444",
+        fillColor: isInZone ? "#22c55e" : "#ef4444",
+      });
+    }
+
+    if (accuracyCircleRef.current) {
+      map.removeLayer(accuracyCircleRef.current);
+      accuracyCircleRef.current = null;
+    }
+    if (accuracyMeters && accuracyMeters > 25 && pinSource !== "manual_pin") {
+      accuracyCircleRef.current = L.circle([customerLat, customerLng], {
+        radius: accuracyMeters,
+        color: "#f59e0b",
+        fillColor: "#f59e0b",
+        fillOpacity: 0.14,
+        weight: 1.5,
+        dashArray: "4, 4",
+      }).addTo(map);
+    }
+  }, [customerLat, customerLng, farmLat, farmLng, distanceKm, isInZone, localityName, accuracyMeters, pinSource, canMovePin]);
 
   const handleCenterCustomer = () => {
     if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo([customerLat, customerLng], 15, { duration: 1 });
+      mapInstanceRef.current.flyTo([customerLat, customerLng], 18, { duration: 0.8 });
     }
   };
 
@@ -200,10 +341,10 @@ export default function CustomerLiveMap({
     <div className="relative w-full rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-[#031018]">
 
       {/* Map Canvas */}
-      <div ref={mapContainerRef} className="w-full h-[280px] sm:h-[320px] z-0" />
+      <div ref={mapContainerRef} className="w-full h-[300px] sm:h-[340px] z-0 cursor-crosshair" />
 
       {/* Floating Uber-Style Top Status Pill */}
-      <div className="absolute top-3 left-3 right-3 z-[400] pointer-events-none flex items-center justify-between">
+      <div className="absolute top-3 left-3 right-3 z-[400] pointer-events-none flex flex-wrap items-center justify-between gap-2">
         <div
           className="pointer-events-auto px-3 py-1.5 rounded-full backdrop-blur-md border shadow-lg flex items-center gap-2 text-xs font-bold"
           style={{
@@ -221,8 +362,8 @@ export default function CustomerLiveMap({
           />
           <span>
             {isInZone
-              ? `Delivery Zone Verified • ${distanceKm?.toFixed(1) || "0"} km from Farm`
-              : `Outside Zone • ${distanceKm?.toFixed(1) || "0"} km (Limit: ${deliveryRadiusKm} km)`}
+              ? `${pinSource === "manual_pin" ? "Pin-Point Locked" : "Zone Verified"} • ${distanceKm?.toFixed(1) || "0"} km`
+              : `Outside Zone • ${distanceKm?.toFixed(1) || "0"} km`}
           </span>
         </div>
 
@@ -230,8 +371,16 @@ export default function CustomerLiveMap({
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setMapStyle((s) => (s === "hybrid" ? "roadmap" : "hybrid"))}
+            title="Switch between Street & Satellite view to spot your house"
+            className="px-2.5 h-8 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-cyan-300 flex items-center justify-center text-[11px] font-mono shadow-md transition-all active:scale-95 cursor-pointer"
+          >
+            {mapStyle === "hybrid" ? "🗺️ Street" : "🛰️ Satellite"}
+          </button>
+          <button
+            type="button"
             onClick={handleCenterCustomer}
-            title="Center on My Location"
+            title="Zoom closely onto delivery pin"
             className="w-8 h-8 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-white flex items-center justify-center text-xs shadow-md transition-all active:scale-95 cursor-pointer"
           >
             🎯
@@ -242,20 +391,26 @@ export default function CustomerLiveMap({
             title="View Full Delivery Route"
             className="px-2.5 h-8 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center text-[11px] font-mono shadow-md transition-all active:scale-95 cursor-pointer"
           >
-            🗺️ Route
+            Route
           </button>
         </div>
       </div>
 
-      {/* Floating Bottom Legend */}
-      <div className="absolute bottom-3 left-3 z-[400] pointer-events-none hidden sm:flex items-center gap-2 text-[10px] font-mono">
-        <div className="px-2 py-1 rounded bg-slate-950/85 border border-slate-800 text-slate-300 backdrop-blur-sm">
-          🐟 Urban Trout Aquaculture Farm (Malabagh)
+      {/* Floating Bottom Drag-Pin Helper */}
+      {canMovePin && (
+        <div className="px-3 py-2 bg-slate-950/95 border-t border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 text-[11px]">
+          <span className="text-cyan-200 font-medium">
+            {pinSource === "manual_pin"
+              ? "✅ Exact gate/house pin locked! Drag or tap map anytime to adjust."
+              : "👆 Drag the pin or tap directly on your exact house / lane above (use Satellite 🛰️ to see rooftops)."}
+          </span>
+          {accuracyMeters && accuracyMeters > 40 && pinSource !== "manual_pin" && (
+            <span className="text-amber-300 font-mono text-[10px] flex-shrink-0">
+              GPS radius ±{Math.round(accuracyMeters)}m
+            </span>
+          )}
         </div>
-        <div className="px-2 py-1 rounded bg-slate-950/85 border border-slate-800 text-slate-300 backdrop-blur-sm">
-          🟢 {deliveryRadiusKm || 8}km Express Catch Zone
-        </div>
-      </div>
+      )}
     </div>
   );
 }
