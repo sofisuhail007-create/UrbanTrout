@@ -34,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.12";
-const BOT_LAST_UPDATED = "02-Dec-2026, 3:15 PM IST";
-const BOT_RELEASE_TITLE = "1-Alert Telegram Dedup Parity + Website Order Summary & Pin-Point Checkout GPS";
-const BOT_RELEASE_NOTES = "1. Aligned cross-process Telegram atomic dedup lock keys ([paymentId, orderRef, cashfreeLinkId, orderNumber, amt_ph_phone_amt]) between VPS agent and Vercel Cashfree webhook so payment confirmations always trigger exactly 1 Telegram Order Summary. 2. Awaited syncWhatsAppOrderToSupabase before Cashfree dispatch card and enforced 2h/15m TTL with lock rollback on Telegram send error.";
+const BOT_VERSION = "3.7.13";
+const BOT_LAST_UPDATED = "02-Dec-2026, 11:15 PM IST";
+const BOT_RELEASE_TITLE = "Real-Time Weather Radar + Full-Day & Tomorrow Srinagar Forecast (#weather)";
+const BOT_RELEASE_NOTES = "1. Expanded Open-Meteo Srinagar radar to fetch current conditions plus 48h hourly and 2-day daily forecasts (Morning, Afternoon, Evening Rush, Late Night). 2. Added wet-weather risk window alerts, actionable dispatch planning verdicts, and #weather tomorrow / #weather forecast views.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -296,7 +296,10 @@ let liveWeatherCache = {
   tempC: null,
   precipMm: 0,
   rainMm: 0,
-  snowCm: 0
+  snowCm: 0,
+  windKmh: null,
+  currentTimeIso: null,
+  forecast: null
 };
 
 function describeWmoWeatherCode(code) {
@@ -364,8 +367,8 @@ function refreshSrinagarWeather(force = false) {
   if (weatherRefreshPromise) return weatherRefreshPromise;
 
   weatherRefreshPromise = new Promise((resolve) => {
-    const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${FARM_LAT}&longitude=${FARM_LNG}&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code&timezone=Asia%2FKolkata`;
-    const req = https.get(apiUrl, { timeout: 3500 }, (res) => {
+    const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${FARM_LAT}&longitude=${FARM_LNG}&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,snowfall_sum&timezone=Asia%2FKolkata&forecast_days=2`;
+    const req = https.get(apiUrl, { timeout: 5000 }, (res) => {
       let body = "";
       res.on("data", (chunk) => { body += chunk; });
       res.on("end", () => {
@@ -382,12 +385,19 @@ function refreshSrinagarWeather(force = false) {
               precipMm: c.precipitation,
               tempC: c.temperature_2m
             });
+            const forecast = buildSrinagarDayForecast(data);
             liveWeatherCache = {
               fetchedAt: Date.now(),
               ok: true,
-              ...classified
+              ...classified,
+              windKmh: Number.isFinite(Number(c.wind_speed_10m)) ? Number(c.wind_speed_10m) : null,
+              currentTimeIso: typeof c.time === "string" ? c.time : null,
+              forecast
             };
-            console.log(`🌦️ [Weather Radar] Srinagar (${FARM_LAT.toFixed(3)}, ${FARM_LNG.toFixed(3)}): ${liveWeatherCache.label} (${liveWeatherCache.condition.toUpperCase()}), Temp: ${liveWeatherCache.tempC ?? "?"}°C, Precip: ${liveWeatherCache.precipMm}mm, Snow: ${liveWeatherCache.snowCm}cm`);
+            const todayMeta = forecast && forecast.today
+              ? ` | Today ${formatTempCompact(forecast.today.tempMin)}–${formatTempCompact(forecast.today.tempMax)}°C, Peak Rain ${forecast.today.maxProb}%`
+              : "";
+            console.log(`🌦️ [Weather Radar] Srinagar (${FARM_LAT.toFixed(3)}, ${FARM_LNG.toFixed(3)}): ${liveWeatherCache.label} (${liveWeatherCache.condition.toUpperCase()}), Temp: ${liveWeatherCache.tempC ?? "?"}°C, Precip: ${liveWeatherCache.precipMm}mm, Snow: ${liveWeatherCache.snowCm}cm${todayMeta}`);
           }
         } catch (e) {
           console.warn("⚠️ [Weather Radar] Failed parsing Open-Meteo response:", e.message);
@@ -433,12 +443,415 @@ function setWeatherOverrideMode(mode, updatedBy = "Owner") {
 
 function __setLiveWeatherCacheForTest(data = {}) {
   const classified = classifyWeatherMetrics(data);
+  const forecast = data.forecast !== undefined
+    ? data.forecast
+    : (data.rawForecastPayload ? buildSrinagarDayForecast(data.rawForecastPayload, { nowMs: data.nowMs }) : null);
   liveWeatherCache = {
     fetchedAt: Date.now(),
     ok: true,
-    ...classified
+    ...classified,
+    windKmh: Number.isFinite(Number(data.windKmh)) ? Number(data.windKmh) : null,
+    currentTimeIso: typeof data.currentTimeIso === "string" ? data.currentTimeIso : null,
+    forecast
   };
   return liveWeatherCache;
+}
+
+const SRINAGAR_DAYPART_SPECS = [
+  { key: "morning", icon: "🌅", label: "Morning (8–11 AM)", compactLabel: "8–11 AM", startHour: 8, endHour: 11 },
+  { key: "afternoon", icon: "☀️", label: "Afternoon (12–3 PM)", compactLabel: "12–3 PM", startHour: 12, endHour: 15 },
+  { key: "evening", icon: "🌆", label: "Evening (4–8 PM)", compactLabel: "4–8 PM", startHour: 16, endHour: 20 },
+  { key: "night", icon: "🌙", label: "Night (9–11 PM)", compactLabel: "9–11 PM", startHour: 21, endHour: 23 }
+];
+
+function getIstNowParts(nowMs = Date.now()) {
+  const istMs = nowMs + (5.5 * 60 * 60 * 1000);
+  const d = new Date(istMs);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = d.getUTCHours();
+  const min = String(d.getUTCMinutes()).padStart(2, "0");
+  return {
+    dateStr: `${yyyy}-${mm}-${dd}`,
+    hour: hh,
+    minute: Number(min),
+    timeLabel: `${hh % 12 || 12}:${min} ${hh >= 12 ? "PM" : "AM"} IST`
+  };
+}
+
+function formatIstHourShort(hour24) {
+  const h = ((Number(hour24) % 24) + 24) % 24;
+  return `${h % 12 || 12} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+function formatShortIstDateLabel(dateStr) {
+  if (!dateStr || typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || "";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const parts = dateStr.split("-");
+  const mIdx = parseInt(parts[1], 10) - 1;
+  return `${parts[2]} ${months[mIdx] || parts[1]}`;
+}
+
+function formatTempCompact(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "?";
+  return String(Math.round(n * 10) / 10);
+}
+
+function formatTempRangeText(tempMin, tempMax) {
+  const minTxt = formatTempCompact(tempMin);
+  const maxTxt = formatTempCompact(tempMax);
+  if (minTxt === "?" && maxTxt === "?") return "?°C";
+  if (minTxt === maxTxt || maxTxt === "?") return `${minTxt}°C`;
+  if (minTxt === "?") return `${maxTxt}°C`;
+  return `${minTxt}–${maxTxt}°C`;
+}
+
+function formatHourSpans(hours) {
+  if (!Array.isArray(hours) || hours.length === 0) return "";
+  const sorted = [...new Set(hours)].sort((a, b) => a - b);
+  const spans = [];
+  let start = sorted[0];
+  let end = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === end + 1) {
+      end = sorted[i];
+    } else {
+      spans.push(start === end ? formatIstHourShort(start) : `${formatIstHourShort(start)}–${formatIstHourShort(end)}`);
+      start = sorted[i];
+      end = sorted[i];
+    }
+  }
+  spans.push(start === end ? formatIstHourShort(start) : `${formatIstHourShort(start)}–${formatIstHourShort(end)}`);
+  return spans.join(", ");
+}
+
+function classifyWeatherSeverityAndIcon(code, precipMm = 0, snowCm = 0, precipProb = 0) {
+  const c = Number(code) || 0;
+  const p = Number(precipMm) || 0;
+  const s = Number(snowCm) || 0;
+  const prob = Number(precipProb) || 0;
+  if (s > 0 || SNOW_WMO_CODES.has(c) || [56, 57, 66, 67].includes(c)) {
+    return { severity: 6, icon: "❄️" };
+  }
+  if (c >= 95) return { severity: 6, icon: "⛈️" };
+  if (RAIN_WMO_CODES.has(c) || p >= 0.3) {
+    return { severity: (c >= 61 || c >= 80 || p >= 0.5) ? 4.5 : 3.5, icon: "🌧️" };
+  }
+  if (p > 0 || prob >= 45) return { severity: 2.5, icon: "🌦️" };
+  if (c === 45 || c === 48) return { severity: 2, icon: "🌫️" };
+  if (c === 3) return { severity: 1, icon: "☁️" };
+  if (c === 2) return { severity: 0.5, icon: "⛅" };
+  if (c === 1) return { severity: 0.2, icon: "🌤️" };
+  return { severity: 0, icon: "☀️" };
+}
+
+function isWetRiskHourEntry(h) {
+  if (!h) return false;
+  return Boolean(SNOW_WMO_CODES.has(h.code) || RAIN_WMO_CODES.has(h.code) || h.snow > 0 || h.precip >= 0.2 || h.prob >= 50);
+}
+
+/** Summarize hourly and daily Open-Meteo metrics into Srinagar operational blocks for one IST date. */
+function summarizeForecastDay(hourly, daily, targetDateStr, dailyIndex, currentHourIst = null, isToday = false) {
+  const times = Array.isArray(hourly?.time) ? hourly.time : [];
+  const dayHours = [];
+  for (let i = 0; i < times.length; i++) {
+    const tStr = String(times[i] || "");
+    if (!tStr.startsWith(`${targetDateStr}T`)) continue;
+    const hour = parseInt(tStr.slice(11, 13), 10);
+    if (!Number.isFinite(hour)) continue;
+    const rawPrecip = Number(hourly.precipitation?.[i] || 0) || 0;
+    const rawRainPlusShowers = (Number(hourly.rain?.[i] || 0) || 0) + (Number(hourly.showers?.[i] || 0) || 0);
+    dayHours.push({
+      hour,
+      temp: Number.isFinite(Number(hourly.temperature_2m?.[i])) ? Number(hourly.temperature_2m[i]) : null,
+      prob: Math.max(0, Math.min(100, Math.round(Number(hourly.precipitation_probability?.[i] || 0) || 0))),
+      precip: Math.round(Math.max(rawPrecip, rawRainPlusShowers) * 100) / 100,
+      snow: Math.round((Number(hourly.snowfall?.[i] || 0) || 0) * 100) / 100,
+      code: Number.isFinite(Number(hourly.weather_code?.[i])) ? Number(hourly.weather_code[i]) : 0,
+      wind: Number.isFinite(Number(hourly.wind_speed_10m?.[i])) ? Number(hourly.wind_speed_10m[i]) : 0
+    });
+  }
+
+  const blocks = SRINAGAR_DAYPART_SPECS.map((spec) => {
+    const slice = dayHours.filter((h) => h.hour >= spec.startHour && h.hour <= spec.endHour);
+    if (slice.length === 0) {
+      return {
+        ...spec,
+        ok: false,
+        icon: "☁️",
+        labelText: "N/A",
+        tempMin: null,
+        tempMax: null,
+        maxProb: 0,
+        precipSum: 0,
+        snowSum: 0,
+        maxWindKmh: 0,
+        isSnowRisk: false,
+        isRainRisk: false,
+        isNow: isToday && Number.isFinite(currentHourIst) && currentHourIst >= spec.startHour && currentHourIst <= spec.endHour
+      };
+    }
+    const temps = slice.map((h) => h.temp).filter((v) => v !== null);
+    const tempMin = temps.length ? Math.min(...temps) : null;
+    const tempMax = temps.length ? Math.max(...temps) : null;
+    const precipSum = Math.round(slice.reduce((s, h) => s + h.precip, 0) * 10) / 10;
+    const snowSum = Math.round(slice.reduce((s, h) => s + h.snow, 0) * 10) / 10;
+    const maxProb = Math.max(...slice.map((h) => h.prob), 0);
+    const maxWindKmh = Math.round(Math.max(...slice.map((h) => h.wind), 0) * 10) / 10;
+
+    let worstCode = slice[0].code;
+    let worstSeverity = -1;
+    let worstIcon = "☀️";
+    for (const h of slice) {
+      const meta = classifyWeatherSeverityAndIcon(h.code, h.precip, h.snow, h.prob);
+      if (meta.severity > worstSeverity) {
+        worstSeverity = meta.severity;
+        worstCode = h.code;
+        worstIcon = meta.icon;
+      }
+    }
+    const blockMeta = classifyWeatherSeverityAndIcon(worstCode, precipSum, snowSum, maxProb);
+    const isSnowRisk = snowSum > 0 || SNOW_WMO_CODES.has(worstCode);
+    const isRainRisk = !isSnowRisk && (precipSum >= 0.3 || RAIN_WMO_CODES.has(worstCode) || maxProb >= 55);
+    return {
+      ...spec,
+      ok: true,
+      icon: blockMeta.severity >= worstSeverity ? blockMeta.icon : worstIcon,
+      worstCode,
+      labelText: describeWmoWeatherCode(worstCode),
+      tempMin,
+      tempMax,
+      maxProb,
+      precipSum,
+      snowSum,
+      maxWindKmh,
+      isSnowRisk,
+      isRainRisk,
+      isNow: isToday && Number.isFinite(currentHourIst) && currentHourIst >= spec.startHour && currentHourIst <= spec.endHour
+    };
+  });
+
+  const allTemps = dayHours.map((h) => h.temp).filter((v) => v !== null);
+  const dailyTempMin = Number.isFinite(Number(daily?.temperature_2m_min?.[dailyIndex]))
+    ? Number(daily.temperature_2m_min[dailyIndex])
+    : (allTemps.length ? Math.min(...allTemps) : null);
+  const dailyTempMax = Number.isFinite(Number(daily?.temperature_2m_max?.[dailyIndex]))
+    ? Number(daily.temperature_2m_max[dailyIndex])
+    : (allTemps.length ? Math.max(...allTemps) : null);
+  const dailyPrecipSum = Number.isFinite(Number(daily?.precipitation_sum?.[dailyIndex]))
+    ? Math.round(Number(daily.precipitation_sum[dailyIndex]) * 10) / 10
+    : Math.round(dayHours.reduce((s, h) => s + h.precip, 0) * 10) / 10;
+  const dailySnowSum = Number.isFinite(Number(daily?.snowfall_sum?.[dailyIndex]))
+    ? Math.round(Number(daily.snowfall_sum[dailyIndex]) * 10) / 10
+    : Math.round(dayHours.reduce((s, h) => s + h.snow, 0) * 10) / 10;
+  const dailyMaxProb = Number.isFinite(Number(daily?.precipitation_probability_max?.[dailyIndex]))
+    ? Math.round(Number(daily.precipitation_probability_max[dailyIndex]))
+    : (dayHours.length ? Math.max(...dayHours.map((h) => h.prob)) : 0);
+  const dailyCode = Number.isFinite(Number(daily?.weather_code?.[dailyIndex]))
+    ? Number(daily.weather_code[dailyIndex])
+    : (blocks.reduce((best, b) => {
+        if (!b.ok) return best;
+        const s = classifyWeatherSeverityAndIcon(b.worstCode, b.precipSum, b.snowSum, b.maxProb).severity;
+        return s > best.severity ? { severity: s, code: b.worstCode } : best;
+      }, { severity: -1, code: 0 }).code);
+
+  const opsHours = dayHours.filter((h) => h.hour >= 7 && h.hour <= 22);
+  const riskHours = opsHours.filter(isWetRiskHourEntry);
+  const upcomingRiskHours = isToday && Number.isFinite(currentHourIst)
+    ? riskHours.filter((h) => h.hour >= currentHourIst)
+    : riskHours;
+  const remainingOpsHours = isToday && Number.isFinite(currentHourIst)
+    ? opsHours.filter((h) => h.hour >= currentHourIst)
+    : opsHours;
+  const remainingMaxProb = remainingOpsHours.length
+    ? Math.max(...remainingOpsHours.map((h) => h.prob))
+    : dailyMaxProb;
+
+  const hasSnowRisk = dailySnowSum > 0 || riskHours.some((h) => h.snow > 0 || SNOW_WMO_CODES.has(h.code));
+  const hasUpcomingSnow = upcomingRiskHours.some((h) => h.snow > 0 || SNOW_WMO_CODES.has(h.code));
+  const riskWindowLabel = formatHourSpans(riskHours.map((h) => h.hour));
+  const upcomingRiskWindowLabel = formatHourSpans(upcomingRiskHours.map((h) => h.hour));
+  const riskMaxProb = riskHours.length ? Math.max(...riskHours.map((h) => h.prob)) : dailyMaxProb;
+  const riskPrecipMm = riskHours.length
+    ? Math.round(riskHours.reduce((s, h) => s + h.precip, 0) * 10) / 10
+    : dailyPrecipSum;
+
+  let planningNote;
+  if (isToday) {
+    if (hasSnowRisk) {
+      planningNote = (hasUpcomingSnow || upcomingRiskHours.length > 0)
+        ? `❄️ Snow risk *${upcomingRiskWindowLabel || riskWindowLabel}* — hold >${WEATHER_RESTRICT_RADIUS_KM} km once snowfall starts & insulate packs.`
+        : `✅ Earlier snow risk (${riskWindowLabel}) passed; remaining hours dry (max ${remainingMaxProb}% chance).`;
+    } else if (riskHours.length > 0) {
+      if (upcomingRiskHours.length > 0) {
+        const upProb = Math.max(...upcomingRiskHours.map((h) => h.prob));
+        const upMm = Math.round(upcomingRiskHours.reduce((s, h) => s + h.precip, 0) * 10) / 10;
+        planningNote = `🌧️ Rain risk *${upcomingRiskWindowLabel}* (peak ${upProb}%${upMm > 0 ? ` / ${upMm} mm` : ""}) — push >${WEATHER_RESTRICT_RADIUS_KM} km orders before wet hours; Auto pauses >${WEATHER_RESTRICT_RADIUS_KM} km in rain.`;
+      } else {
+        planningNote = `✅ Earlier rain risk (${riskWindowLabel}) passed — rest of today clear (max ${remainingMaxProb}% chance).`;
+      }
+    } else {
+      planningNote = `✅ Dry delivery window all day (max ${dailyMaxProb}% rain chance) — full 0–16 km dispatch safe.`;
+    }
+  } else {
+    if (hasSnowRisk) {
+      planningNote = `❄️ Snow window likely *${riskWindowLabel || "tomorrow"}* — keep >${WEATHER_RESTRICT_RADIUS_KM} km slots flexible & run *#weather auto*.`;
+    } else if (riskHours.length > 0) {
+      planningNote = `🌧️ Wet spell expected *${riskWindowLabel}* tomorrow (peak ${riskMaxProb}%${riskPrecipMm > 0 ? ` / ${riskPrecipMm} mm` : ""}) — prioritize early far-zone runs.`;
+    } else {
+      planningNote = `✅ Tomorrow looks dry across ops hours (max ${dailyMaxProb}% rain chance) — full 0–16 km schedule clear.`;
+    }
+  }
+
+  const dailyIcon = classifyWeatherSeverityAndIcon(dailyCode, dailyPrecipSum, dailySnowSum, dailyMaxProb).icon;
+  return {
+    dateStr: targetDateStr,
+    dateLabel: formatShortIstDateLabel(targetDateStr),
+    icon: dailyIcon,
+    code: dailyCode,
+    label: describeWmoWeatherCode(dailyCode),
+    tempMin: dailyTempMin,
+    tempMax: dailyTempMax,
+    precipSum: dailyPrecipSum,
+    snowSum: dailySnowSum,
+    maxProb: dailyMaxProb,
+    hasSnowRisk,
+    hasRainRisk: !hasSnowRisk && (riskHours.length > 0 || dailyPrecipSum >= 0.5 || dailyMaxProb >= 55),
+    riskWindowLabel,
+    riskMaxProb,
+    riskPrecipMm,
+    blocks,
+    planningNote
+  };
+}
+
+/** Build structured today + tomorrow Srinagar dispatch forecast from Open-Meteo API payload. */
+function buildSrinagarDayForecast(data, options = {}) {
+  if (!data || (!data.hourly && !data.daily)) return null;
+  const nowMs = options.nowMs ?? Date.now();
+  const istNow = getIstNowParts(nowMs);
+  const istTomorrow = getIstNowParts(nowMs + 24 * 60 * 60 * 1000);
+  const todayStr = (typeof data.daily?.time?.[0] === "string" && data.daily.time[0]) || istNow.dateStr;
+  const tomorrowStr = (typeof data.daily?.time?.[1] === "string" && data.daily.time[1]) || istTomorrow.dateStr;
+
+  const today = summarizeForecastDay(data.hourly, data.daily, todayStr, 0, istNow.hour, true);
+  const tomorrow = tomorrowStr
+    ? summarizeForecastDay(data.hourly, data.daily, tomorrowStr, 1, null, false)
+    : null;
+
+  return {
+    generatedAtIst: istNow.timeLabel,
+    currentHourIst: istNow.hour,
+    today,
+    tomorrow
+  };
+}
+
+function formatDaypartLine(block) {
+  if (!block || !block.ok) {
+    return `• ${block?.icon || "🌤️"} *${block?.label || "Slot"}:* Forecast unavailable`;
+  }
+  const nowTag = block.isNow ? " *(Now)*" : "";
+  const tempTxt = formatTempRangeText(block.tempMin, block.tempMax);
+  const precipTxt = block.snowSum > 0
+    ? ` • Snow ${block.snowSum} cm`
+    : (block.precipSum > 0 ? ` (${block.precipSum} mm)` : "");
+  const probLabel = block.snowSum > 0
+    ? `Precip ${block.maxProb}%${precipTxt}`
+    : `Rain ${block.maxProb}%${precipTxt}`;
+  const riskFlag = block.isSnowRisk || block.isRainRisk ? " ⚠️" : "";
+  return `• ${block.icon} *${block.label}:* ${block.labelText} • ${tempTxt} • ${probLabel}${riskFlag}${nowTag}`;
+}
+
+/** Format full #weather / #weather tomorrow WhatsApp radar + whole-day forecast card. */
+function formatWeatherRadarMessage(options = {}) {
+  const effW = getEffectiveSrinagarWeather();
+  const effPolicy = evaluateWeatherDeliveryPolicy(null);
+  const view = String(options.view || "today").toLowerCase();
+  const istNow = getIstNowParts(options.nowMs ?? Date.now());
+
+  let updatedLabel = istNow.timeLabel;
+  if (typeof liveWeatherCache.currentTimeIso === "string" && liveWeatherCache.currentTimeIso.length >= 16) {
+    const hh = parseInt(liveWeatherCache.currentTimeIso.slice(11, 13), 10);
+    const min = liveWeatherCache.currentTimeIso.slice(14, 16);
+    if (Number.isFinite(hh)) {
+      updatedLabel = `${hh % 12 || 12}:${min} ${hh >= 12 ? "PM" : "AM"} IST`;
+    }
+  }
+
+  const liveIcon = classifyWeatherSeverityAndIcon(
+    liveWeatherCache.code,
+    liveWeatherCache.precipMm,
+    liveWeatherCache.snowCm,
+    0
+  ).icon;
+  const windBit = liveWeatherCache.windKmh !== null ? ` • Wind ${formatTempCompact(liveWeatherCache.windKmh)} km/h` : "";
+  const snowBit = liveWeatherCache.snowCm > 0 ? ` • Snow ${liveWeatherCache.snowCm} cm` : "";
+  const liveNowText = liveWeatherCache.ok
+    ? `${liveIcon} ${liveWeatherCache.label} • *${liveWeatherCache.tempC ?? "?"}°C*${windBit} • Precip ${liveWeatherCache.precipMm} mm${snowBit}`
+    : "Using default fallback (Open-Meteo unavailable)";
+
+  const modeNote = effW.mode === "auto"
+    ? "*AUTO* (Live radar)"
+    : `*${effW.mode.toUpperCase()}* (Manual override)`;
+  const perimeterRule = effW.isBadWeather
+    ? `*0–${effPolicy.maxAllowedKm} km* ONLY (>${WEATHER_RESTRICT_RADIUS_KM} km paused)`
+    : `*0–${effPolicy.maxAllowedKm} km* OPEN`;
+
+  const lines = [
+    `${effPolicy.weatherIcon} *URBAN TROUT WEATHER RADAR & FORECAST*`,
+    `📍 *Malabagh, Srinagar* (Updated ${updatedLabel})`,
+    ``,
+    `• *Live Now:* ${liveNowText}`,
+    `• *Mode / Perimeter:* ${modeNote} → ${perimeterRule}`
+  ];
+
+  const forecast = liveWeatherCache.forecast;
+  const activeDay = (view === "tomorrow" && forecast?.tomorrow) ? forecast.tomorrow : forecast?.today;
+
+  if (activeDay) {
+    const isTmrView = view === "tomorrow" && forecast?.tomorrow;
+    const sectionTitle = isTmrView
+      ? `📆 *TOMORROW'S FORECAST (${activeDay.dateLabel}):*`
+      : `📅 *TODAY'S FORECAST (${activeDay.dateLabel}):*`;
+    const riskRange = activeDay.riskWindowLabel ? ` • Risk: *${activeDay.riskWindowLabel}*` : "";
+    const sumPrecipTxt = activeDay.snowSum > 0
+      ? ` (${activeDay.snowSum} cm snow)`
+      : ` (${activeDay.precipSum} mm)`;
+    lines.push(``);
+    lines.push(sectionTitle);
+    lines.push(`• Range: *${formatTempRangeText(activeDay.tempMin, activeDay.tempMax)}* • Peak Rain: *${activeDay.maxProb}%*${sumPrecipTxt}${riskRange}`);
+    for (const block of activeDay.blocks) {
+      lines.push(formatDaypartLine(block));
+    }
+    lines.push(``);
+    lines.push(`🧭 *Dispatch Plan (${isTmrView ? "Tomorrow" : "Today"}):* ${activeDay.planningNote}`);
+
+    if (!isTmrView && forecast?.tomorrow) {
+      const tmr = forecast.tomorrow;
+      const tmrSumTxt = tmr.snowSum > 0 ? `${tmr.snowSum} cm snow` : `${tmr.precipSum} mm`;
+      const compactSlots = tmr.blocks
+        .slice(0, 3)
+        .filter((b) => b.ok)
+        .map((b) => `${b.icon} ${b.compactLabel}: ${formatTempRangeText(b.tempMin, b.tempMax)} (${b.maxProb}%)`)
+        .join(" | ");
+      lines.push(``);
+      lines.push(`📆 *TOMORROW (${tmr.dateLabel}):* ${tmr.icon} ${tmr.label} • *${formatTempRangeText(tmr.tempMin, tmr.tempMax)}* • Peak *${tmr.maxProb}%* (${tmrSumTxt})`);
+      if (compactSlots) lines.push(`• ${compactSlots}`);
+      if (tmr.hasSnowRisk || tmr.hasRainRisk) {
+        lines.push(`• ⚠️ *Plan Ahead:* ${tmr.planningNote}`);
+      }
+    }
+  } else {
+    lines.push(``);
+    lines.push(`• *Forecast:* Hourly forecast unavailable right now — send *#weather* to retry Open-Meteo.`);
+  }
+
+  lines.push(``);
+  lines.push(`_Switch: *#weather auto*, *#weather rain*, *#weather snow*, *#weather clear*, *#weather tomorrow*_`);
+  return lines.join("\n");
 }
 
 function getEffectiveSrinagarWeather() {
@@ -9738,7 +10151,8 @@ async function startBot() {
             `• *#contacts* or *#scanchats* (Scan all chats for Name - Location & export .vcf)\n` +
             `• Automated 8:00 PM nightly chat scan runs daily with the executive report\n\n` +
             `🌦️ *Weather Delivery Radar (#weather):*\n` +
-            `• *#weather* (Check live Open-Meteo Srinagar rain/snow status & active radius)\n` +
+            `• *#weather* (Live Open-Meteo + today's whole-day & tomorrow forecast)\n` +
+            `• *#weather tomorrow* (Full Morning/Afternoon/Evening breakdown for tomorrow)\n` +
             `• *#weather auto* (Enable automatic real-time weather switching)\n` +
             `• *#weather rain* / *#weather snow* (Force <=${WEATHER_RESTRICT_RADIUS_KM} km wet-weather hold & delay notice)\n` +
             `• *#weather clear* (Force full 16.0 km delivery perimeter)\n\n` +
@@ -9758,40 +10172,33 @@ async function startBot() {
         return;
       }
 
-      // Owner Command: #weather - Real-time weather status & manual override control (auto | rain | snow | clear)
+      // Owner Command: #weather - Real-time weather + today/tomorrow Srinagar forecast & override control
       if (/^#weather\b/i.test(lower)) {
         const arg = lower.replace(/^#weather\b/i, "").trim().split(/\s+/)[0] || "status";
 
         if (["auto", "rain", "snow", "clear"].includes(arg)) {
-          if (arg === "auto") {
+          if (arg === "auto" || !liveWeatherCache.ok || !liveWeatherCache.forecast) {
             await refreshSrinagarWeather(true);
           }
           setWeatherOverrideMode(arg, cleanPhone || "Suhail");
-        } else if (!arg || arg === "status" || arg === "check" || arg === "refresh") {
+        } else if (!arg || ["status", "check", "refresh", "forecast", "today", "tomorrow", "tmr", "plan"].includes(arg)) {
           await refreshSrinagarWeather(true);
         } else {
           await sock.sendMessage(ownerDeskJid, {
-            text: `🌦️ *Weather Radar Command Usage:*\n\n• *#weather* — Check live Open-Meteo weather in Srinagar\n• *#weather auto* — Automatic live detection (rain/snow => 0–${WEATHER_RESTRICT_RADIUS_KM} km only)\n• *#weather rain* — Force Rain Mode (pause >${WEATHER_RESTRICT_RADIUS_KM} km)\n• *#weather snow* — Force Snow Mode (pause >${WEATHER_RESTRICT_RADIUS_KM} km)\n• *#weather clear* — Force Clear Weather Mode (full 0–16.0 km)`
+            text: `🌦️ *Weather Radar Command Usage:*\n\n• *#weather* — Live Srinagar weather + today's whole-day & tomorrow forecast\n• *#weather tomorrow* — Tomorrow's full Morning/Afternoon/Evening breakdown\n• *#weather auto* — Automatic live detection (rain/snow => 0–${WEATHER_RESTRICT_RADIUS_KM} km only)\n• *#weather rain* — Force Rain Mode (pause >${WEATHER_RESTRICT_RADIUS_KM} km)\n• *#weather snow* — Force Snow Mode (pause >${WEATHER_RESTRICT_RADIUS_KM} km)\n• *#weather clear* — Force Clear Weather Mode (full 0–16.0 km)`
           });
           return;
         }
 
         const effW = getEffectiveSrinagarWeather();
         const effPolicy = evaluateWeatherDeliveryPolicy(null);
-        const liveSummary = liveWeatherCache.ok
-          ? `${liveWeatherCache.label} (${liveWeatherCache.tempC ?? "?"}°C, Precip: ${liveWeatherCache.precipMm} mm, Snow: ${liveWeatherCache.snowCm} cm)`
-          : "Using default fallback (Open-Meteo unavailable)";
+        const view = (arg === "tomorrow" || arg === "tmr") ? "tomorrow" : "today";
+        const radarMessage = formatWeatherRadarMessage({ view });
 
         await sock.sendMessage(ownerDeskJid, {
-          text: `${effPolicy.weatherIcon} *URBAN TROUT WEATHER RADAR*\n\n` +
-            `• *Control Mode:* *${effW.mode.toUpperCase()}*\n` +
-            `• *Effective Policy Status:* *${effPolicy.weatherTitle.toUpperCase()}*\n` +
-            `• *Active Delivery Perimeter:* *0–${effPolicy.maxAllowedKm} km* from Malabagh\n` +
-            `• *Wet-Weather Rule:* ${effW.isBadWeather ? `Deliveries >${WEATHER_RESTRICT_RADIUS_KM} km PAUSED; 0–${WEATHER_RESTRICT_RADIUS_KM} km ACTIVE with delay advisory.` : "Full 0–16.0 km express delivery OPEN."}\n` +
-            `• *Live Open-Meteo (Malabagh):* ${liveSummary}\n\n` +
-            `_Quick switch: *#weather auto*, *#weather rain*, *#weather snow*, or *#weather clear*._`
+          text: radarMessage
         });
-        console.log(`🌦️ [Owner #weather] Mode=${effW.mode} | Policy=${effPolicy.weatherTitle} | MaxRadius=${effPolicy.maxAllowedKm}km`);
+        console.log(`🌦️ [Owner #weather] View=${view} | Mode=${effW.mode} | Policy=${effPolicy.weatherTitle} | MaxRadius=${effPolicy.maxAllowedKm}km`);
         return;
       }
 
@@ -11863,6 +12270,9 @@ if (require.main === module) {
     MIN_VERIFIED_WA_WEB_VERSION,
     normalizeTelegramLockKeys,
     acquireAtomicTelegramLock,
+    getIstNowParts,
+    buildSrinagarDayForecast,
+    formatWeatherRadarMessage,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,
