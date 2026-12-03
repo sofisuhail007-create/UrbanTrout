@@ -124,12 +124,10 @@
   • For locations beyond 16 km inside Kashmir (e.g. Bagati Kanipora / BK Pora, Pampore, Chadoora, Harwan, Lawaypora, Budgam), invite them to our Live Vending Center in Malabagh (NOTE: for distant states/districts like Jammu, do NOT invite them to walk into Malabagh — simply state delivery is limited to 16 km around Srinagar):
     *"However, you are warmly welcome to visit our Live Vending Center in Malabagh (Near R. P. School Girls Wing, open Saturday to Thursday) where you can pick live trout and get it cleaned on the spot! 📍 https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"*
 
-- **4. Real-Time Rain & Snow Weather Perimeter Rule (`<= 6.0 km` Wet-Weather Policy):**
-  • The agent continuously monitors real-time Srinagar weather around Malabagh (`34.144556, 74.824502`) via Open-Meteo (with `#weather auto|rain|snow|clear` owner overrides).
-  • **Clear Weather:** Express delivery operates normally across the full **0–16.0 km** Srinagar perimeter.
-  • **Active Rain or Snowfall:**
-    - **Beyond 6.0 km (`> 6.0 km`):** Express delivery is **temporarily paused** until weather clears to protect live-harvest freshness (`0% ice` in food-grade biodegradable polythene) and rider safety. Invite customers to our Live Vending Center in Malabagh or to reorder when clear (never leak internal courier/Rapido terms).
-    - **Within 6.0 km (`0–6.0 km`, covering all `0–5 km` core areas):** Deliveries operate normally, AND clearly notify customers that delivery may experience a slight weather delay.
+- **4. Live Weather Delivery Perimeter Rule:**
+  • Normal express delivery operates across the full **0–16.0 km** Srinagar perimeter (up to 16 km around Malabagh `34.144556, 74.824502`).
+  • NEVER mention rain, snowfall, wet-weather delays, "once weather clears", or any 6.0 km restriction UNLESS the current turn's `REAL-TIME SRINAGAR WEATHER RADAR` directive explicitly states active Rain or Snowfall mode right now.
+  • Only when live severe rain or snowfall hold is explicitly active in the current turn's directive: express delivery operates within **0–6.0 km** (with weather delay notice), while deliveries **> 6.0 km** can be scheduled for the next clear morning slot or counter pickup at our Live Vending Center in Malabagh.
 
 ---
 

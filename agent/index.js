@@ -34,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.13";
-const BOT_LAST_UPDATED = "02-Dec-2026, 11:15 PM IST";
-const BOT_RELEASE_TITLE = "Real-Time Weather Radar + Full-Day & Tomorrow Srinagar Forecast (#weather)";
-const BOT_RELEASE_NOTES = "1. Expanded Open-Meteo Srinagar radar to fetch current conditions plus 48h hourly and 2-day daily forecasts (Morning, Afternoon, Evening Rush, Late Night). 2. Added wet-weather risk window alerts, actionable dispatch planning verdicts, and #weather tomorrow / #weather forecast views.";
+const BOT_VERSION = "3.7.14";
+const BOT_LAST_UPDATED = "03-Dec-2026, 10:25 PM IST";
+const BOT_RELEASE_TITLE = "False Drizzle Shield + Clear-Mode Carryover Guard + Auto-Radar Flip Alert";
+const BOT_RELEASE_NOTES = "1. Ignored 0.03mm light-drizzle/mist false positives by requiring measurable precipitation (>=0.5mm, or >=0.3mm with rain WMO code / >=0.1mm moderate+ rain) before activating >6km rain hold. 2. Added proactive WhatsApp owner alert whenever Auto-Radar flips between Clear and Rain/Snow. 3. Fixed Qammarwari typo duplicate hold spam and added CLEAR-mode anti-carryover prompt + reply sanitizer + clean KNOWLEDGE_BASE.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -127,9 +127,15 @@ const WEATHER_RESTRICT_RADIUS_KM = 6.0;
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 const WEATHER_STATE_FILE = path.join(__dirname, "weather_state.json");
 const RAIN_WMO_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]);
+const MODERATE_SEVERE_RAIN_WMO_CODES = new Set([63, 65, 66, 67, 81, 82, 95, 96, 99]);
+const THUNDERSTORM_WMO_CODES = new Set([95, 96, 99]);
 const SNOW_WMO_CODES = new Set([71, 73, 75, 77, 85, 86]);
+const HEAVY_SNOW_WMO_CODES = new Set([73, 75, 86]);
+const MEASURABLE_RAIN_MM_THRESHOLD = 0.5;
+const OWNER_ALERT_WHATSAPP_JID = "917006604148@s.whatsapp.net";
+let activeBotSock = null;
 
-let weatherOverride = { mode: "auto", updatedAt: null, updatedBy: null };
+let weatherOverride = { mode: "auto", updatedAt: null, updatedBy: null, lastAutoAlertCondition: null };
 try {
   if (fs.existsSync(WEATHER_STATE_FILE)) {
     const savedWeather = JSON.parse(fs.readFileSync(WEATHER_STATE_FILE, "utf8"));
@@ -137,7 +143,10 @@ try {
       weatherOverride = {
         mode: savedWeather.mode,
         updatedAt: savedWeather.updatedAt || null,
-        updatedBy: savedWeather.updatedBy || null
+        updatedBy: savedWeather.updatedBy || null,
+        lastAutoAlertCondition: ["clear", "rain", "snow"].includes(savedWeather.lastAutoAlertCondition)
+          ? savedWeather.lastAutoAlertCondition
+          : null
       };
     }
   }
@@ -341,8 +350,16 @@ function classifyWeatherMetrics({ code = 0, rainMm = 0, showersMm = 0, snowCm = 
   const totalRain = (Number(rainMm) || 0) + (Number(showersMm) || 0);
   const totalSnow = Number(snowCm) || 0;
   const totalPrecip = Number(precipMm) || 0;
-  const hasSnow = SNOW_WMO_CODES.has(numCode) || totalSnow >= 0.05;
-  const hasRain = !hasSnow && (RAIN_WMO_CODES.has(numCode) || totalRain >= 0.1 || totalPrecip >= 0.2);
+  const measuredLiquidMm = Math.max(totalRain, totalPrecip);
+  const hasSnow =
+    totalSnow >= 0.1 ||
+    (SNOW_WMO_CODES.has(numCode) && (totalSnow >= 0.05 || HEAVY_SNOW_WMO_CODES.has(numCode)));
+  const hasRain = !hasSnow && (
+    measuredLiquidMm >= MEASURABLE_RAIN_MM_THRESHOLD ||
+    THUNDERSTORM_WMO_CODES.has(numCode) ||
+    (MODERATE_SEVERE_RAIN_WMO_CODES.has(numCode) && measuredLiquidMm >= 0.1) ||
+    (RAIN_WMO_CODES.has(numCode) && measuredLiquidMm >= 0.3)
+  );
   const condition = hasSnow ? "snow" : (hasRain ? "rain" : "clear");
   return {
     condition,
@@ -356,6 +373,58 @@ function classifyWeatherMetrics({ code = 0, rainMm = 0, showersMm = 0, snowCm = 
     rainMm: Number(totalRain.toFixed(2)),
     snowCm: Number(totalSnow.toFixed(2))
   };
+}
+
+/** Notify Suhail on WhatsApp once per live Auto-Radar condition transition (clear <-> rain/snow). */
+async function maybeNotifyAutoWeatherFlip({
+  prevCondition = null,
+  nextWeather = liveWeatherCache,
+  mode = weatherOverride?.mode || "auto",
+  sendFn = null
+} = {}) {
+  if (mode !== "auto" || !nextWeather || !nextWeather.ok) {
+    return { alerted: false, reason: "not_auto_or_unavailable" };
+  }
+  const nextCond = nextWeather.condition || "clear";
+  if (prevCondition == null && nextCond === "clear") {
+    return { alerted: false, reason: "boot_clear" };
+  }
+  if (prevCondition != null && prevCondition === nextCond) {
+    return { alerted: false, reason: "unchanged" };
+  }
+  if (weatherOverride.lastAutoAlertCondition === nextCond) {
+    return { alerted: false, reason: "already_alerted" };
+  }
+
+  const alertText = nextCond === "clear"
+    ? (
+      `☀️ *AUTO WEATHER ALL-CLEAR*\n` +
+      `Srinagar live radar cleared (*${nextWeather.label}*, ${nextWeather.tempC ?? "?"}°C, Precip: ${nextWeather.precipMm} mm).\n` +
+      `• Full *0–16 km* express delivery perimeter is automatically OPEN again.`
+    )
+    : (
+      `${nextCond === "snow" ? "❄️" : "🌧️"} *AUTO WEATHER RADAR ALERT*\n` +
+      `Open-Meteo detected *${nextWeather.label}* in Srinagar (${nextWeather.tempC ?? "?"}°C, Precip: ${nextWeather.precipMm} mm${nextWeather.snowCm > 0 ? `, Snow: ${nextWeather.snowCm} cm` : ""}).\n` +
+      `• Auto-policy has paused deliveries *>${WEATHER_RESTRICT_RADIUS_KM} km* (0–${WEATHER_RESTRICT_RADIUS_KM} km open with delay notice).\n\n` +
+      `👉 If Srinagar roads are actually dry, reply *#weather clear* right now to reopen full 0–16 km delivery!`
+    );
+
+  const sender = sendFn || (activeBotSock ? (jid, payload) => activeBotSock.sendMessage(jid, payload) : null);
+  if (!sender) {
+    console.log(`⏳ [Weather Flip Alert Deferred] Pending socket for transition ${prevCondition || "boot"} -> ${nextCond}`);
+    return { alerted: false, reason: "socket_unavailable", alertText };
+  }
+
+  try {
+    await sender(OWNER_ALERT_WHATSAPP_JID, { text: alertText });
+    weatherOverride.lastAutoAlertCondition = nextCond;
+    saveWeatherOverrideState();
+    console.log(`📲 [Weather Flip Alert Sent] ${prevCondition || "boot"} -> ${nextCond} (${nextWeather.label})`);
+    return { alerted: true, transition: `${prevCondition || "boot"}->${nextCond}`, alertText };
+  } catch (err) {
+    console.warn("⚠️ [Weather Flip Alert Failed]:", err?.message || err);
+    return { alerted: false, reason: "send_failed", error: err?.message || String(err) };
+  }
 }
 
 let weatherRefreshPromise = null;
@@ -377,6 +446,7 @@ function refreshSrinagarWeather(force = false) {
           const data = JSON.parse(body);
           const c = data && data.current;
           if (c) {
+            const prevCondition = liveWeatherCache.ok ? liveWeatherCache.condition : null;
             const classified = classifyWeatherMetrics({
               code: c.weather_code,
               rainMm: c.rain,
@@ -398,6 +468,7 @@ function refreshSrinagarWeather(force = false) {
               ? ` | Today ${formatTempCompact(forecast.today.tempMin)}–${formatTempCompact(forecast.today.tempMax)}°C, Peak Rain ${forecast.today.maxProb}%`
               : "";
             console.log(`🌦️ [Weather Radar] Srinagar (${FARM_LAT.toFixed(3)}, ${FARM_LNG.toFixed(3)}): ${liveWeatherCache.label} (${liveWeatherCache.condition.toUpperCase()}), Temp: ${liveWeatherCache.tempC ?? "?"}°C, Precip: ${liveWeatherCache.precipMm}mm, Snow: ${liveWeatherCache.snowCm}cm${todayMeta}`);
+            maybeNotifyAutoWeatherFlip({ prevCondition, nextWeather: liveWeatherCache }).catch(() => {});
           }
         } catch (e) {
           console.warn("⚠️ [Weather Radar] Failed parsing Open-Meteo response:", e.message);
@@ -435,7 +506,10 @@ function setWeatherOverrideMode(mode, updatedBy = "Owner") {
   weatherOverride = {
     mode: clean,
     updatedAt: new Date().toISOString(),
-    updatedBy
+    updatedBy,
+    lastAutoAlertCondition: clean === "auto"
+      ? (liveWeatherCache.ok ? liveWeatherCache.condition : weatherOverride.lastAutoAlertCondition)
+      : clean
   };
   saveWeatherOverrideState();
   return getEffectiveSrinagarWeather();
@@ -789,8 +863,11 @@ function formatWeatherRadarMessage(options = {}) {
   ).icon;
   const windBit = liveWeatherCache.windKmh !== null ? ` • Wind ${formatTempCompact(liveWeatherCache.windKmh)} km/h` : "";
   const snowBit = liveWeatherCache.snowCm > 0 ? ` • Snow ${liveWeatherCache.snowCm} cm` : "";
+  const traceNote = (liveWeatherCache.ok && !liveWeatherCache.isBadWeather && (RAIN_WMO_CODES.has(liveWeatherCache.code) || liveWeatherCache.precipMm > 0 || liveWeatherCache.rainMm > 0))
+    ? ` _(Trace < ${MEASURABLE_RAIN_MM_THRESHOLD} mm — Clear for dispatch)_`
+    : "";
   const liveNowText = liveWeatherCache.ok
-    ? `${liveIcon} ${liveWeatherCache.label} • *${liveWeatherCache.tempC ?? "?"}°C*${windBit} • Precip ${liveWeatherCache.precipMm} mm${snowBit}`
+    ? `${liveIcon} ${liveWeatherCache.label} • *${liveWeatherCache.tempC ?? "?"}°C*${windBit} • Precip ${liveWeatherCache.precipMm} mm${snowBit}${traceNote}`
     : "Using default fallback (Open-Meteo unavailable)";
 
   const modeNote = effW.mode === "auto"
@@ -1004,12 +1081,21 @@ function isBriefAcknowledgement(text = "") {
   return /^(?:ok(?:ay)?|kk?|alright|all\s*right|noted|got\s*it|understood|fine|good|cool|great|sure|thanks?(?:\s*(?:you|u|a\s*lot|so\s*much|ji))?|thx|ty|shukriya|jazakallah(?:\s*khair)?|ji(?:\s*ok(?:ay)?|\s*shukriya|\s*thanks?)?|theek\s*hai|thik\s*hai|no\s*problem|np)(?:\s+(?:ok(?:ay)?|thanks?(?:\s*(?:you|u))?|ji|thx|noted|shukriya))?[\s👍👌🙏🤝✅❤️😊🙂🐟.,!?]*$/iu.test(trimmed);
 }
 
+function normalizeAreaMatchKey(name = "") {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/\b(?:bus\s*stop|chowk|pull?|bridge|road|rd|street|near|colony|enclave)\b/g, "")
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
 function hasRecentWeatherAdvisory(chatHistory, targetAreaName = null, lookback = 12) {
   if (!Array.isArray(chatHistory) || chatHistory.length === 0) return false;
   const recent = chatHistory.slice(-Math.max(1, lookback));
   const cleanTarget = (targetAreaName && !/^(?:srinagar|kashmir|your\s*area)$/i.test(String(targetAreaName).trim()))
     ? String(targetAreaName).trim().toLowerCase()
     : null;
+  const normTarget = cleanTarget ? normalizeAreaMatchKey(cleanTarget) : "";
 
   for (let i = recent.length - 1; i >= 0; i--) {
     const entry = recent[i];
@@ -1026,11 +1112,13 @@ function hasRecentWeatherAdvisory(chatHistory, targetAreaName = null, lookback =
         txt.match(/express delivery to \*([^*]+)\*(?:\s*\([^)]+\))?\s+(?:remains|stays|is)\s+(?:temporarily\s+)?(?:paused|on\s*hold)/i) ||
         txt.match(/Express delivery to \*([^*]+)\*\s+(?:will\s+)?resume/i);
       const advisedArea = (headerMatch && headerMatch[1]) ? headerMatch[1].trim().toLowerCase() : "";
+      const normAdvised = advisedArea ? normalizeAreaMatchKey(advisedArea) : "";
       if (
         advisedArea &&
         !/^(?:srinagar|kashmir|your\s*area)$/i.test(advisedArea) &&
         !advisedArea.includes(cleanTarget) &&
-        !cleanTarget.includes(advisedArea)
+        !cleanTarget.includes(advisedArea) &&
+        (!normAdvised || !normTarget || (!normAdvised.includes(normTarget) && !normTarget.includes(normAdvised)))
       ) {
         continue;
       }
@@ -1038,6 +1126,40 @@ function hasRecentWeatherAdvisory(chatHistory, targetAreaName = null, lookback =
     return true;
   }
   return false;
+}
+
+/** Deterministically strip/override stale rain/snow hold carryover when current Srinagar weather is CLEAR. */
+function sanitizeClearWeatherReply(text, { isOperatingHours = true, isFridayToday = false, userWantsAdvance = false } = {}) {
+  if (!text || typeof text !== "string") return text;
+  let cleaned = text;
+
+  // Remove stale full weather advisory headline lines if echoed from history
+  cleaned = cleaned
+    .split("\n")
+    .filter((line) => !/^(?:🌧️|❄️)?\s*\*?(?:Rain Detected in Nearby Areas|Snowfall Detected in Srinagar|Weather Delivery Advisory)\b/i.test(line.trim()))
+    .join("\n");
+
+  // Fix "schedule for Saturday/tomorrow delivery once the weather clears" triggered solely by cleared weather hold
+  cleaned = cleaned.replace(
+    /\b(?:to\s+schedule\s+)?for\s+(?:tomorrow|saturday)(?:\s+morning)?(?:\s+delivery)?\s+(?:once|when|after)\s+(?:the\s+)?(?:weather|rain|snow(?:fall)?|roads?)\s+(?:clears?|is\s+clear|are\s+clear|stops?)\b/gi,
+    () => (isOperatingHours && !isFridayToday && !userWantsAdvance)
+      ? "for express delivery today (within 2 hours)"
+      : "for your delivery"
+  );
+
+  // Clean remaining trailing "once the weather clears" / "until weather clears" / "due to active rain" clauses
+  cleaned = cleaned.replace(
+    /(?:,\s*)?\b(?:once|when|until|after)\s+(?:the\s+)?(?:weather|rain|snow(?:fall)?|roads?)\s+(?:clears?|is\s+clear|are\s+clear|stops?)\b(?:\s+and\s+roads?\s+are\s+clear)?/gi,
+    ""
+  );
+  cleaned = cleaned.replace(
+    /(?:,\s*)?\b(?:due\s+to|because\s+of)\s+(?:active\s+|ongoing\s+|the\s+)?(?:rain|snowfall|wet\s+weather|bad\s+weather)\b/gi,
+    ""
+  );
+  cleaned = cleaned.replace(/([^.\n]*\bsame-day\s+(?:2-hour\s+)?express\s+delivery\s+beyond\s*\*?6(?:\.0)?\s*km\*?\s+is\s+(?:temporarily\s+)?(?:paused|on\s*hold)[^.\n]*\.?)/gi, "");
+
+  cleaned = cleaned.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.:;!?])/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  return cleaned;
 }
 
 function hasRecentDelayNotice(chatHistory, lookback = 4) {
@@ -1617,7 +1739,7 @@ const KNOWN_IN_ZONE_AREAS = [
   { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
   { pattern: /\b(?:munawar\s*abad|munawarabad|munvar\s*abad|munvarabad|munwar\s*abad|munwarabad|munavar\s*abad|munavarabad|ma\s*link\s*road)\b/i, name: "Munawarabad", dist: 8.5, minKg: 4 },
   { pattern: /\b(?:khyber\s*(?:hospital|medical|institute)|hospital\s*khyber)\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
-  { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:qamm?ar\s*wari|kamm?ar\s*wari)(?:\s*(?:chowk|bus\s*stop|bridge|pull?|road|rd))?\b/i, name: "Qamarwari", dist: 9.5, minKg: 4 },
   { pattern: /\b(?:balgarden|bal\s*garden)\b/i, name: "Balgarden", dist: 9.8, minKg: 4 },
   { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.4, minKg: 4 },
   { pattern: /\b(?:brein(?:\s*nishat)?|brain\s*nishat)\b/i, name: "Brein (Nishat)", dist: 11.2, minKg: 4 },
@@ -6924,6 +7046,7 @@ ${isVipCustomer ? `- 👑 VIP RETURNING CUSTOMER: If customer confirms or says y
 - TERMINOLOGY: Use "Live Vending Center" (located in Malabagh). NEVER say "Malabagh Vending Center".
 - STRICT PROHIBITION: NEVER use the word "Janab".`;
 
+  const hadPriorWeatherAdvisoryInHistory = !currentWeather.isBadWeather && (hasRecentWeatherAdvisory(history, null, 16) || hasRecentDelayNotice(history, 12));
   const weatherContext = `
 ======================================================
 🌦️ REAL-TIME SRINAGAR WEATHER RADAR (RECIRCULATORY AQUACULTURE SYSTEM AT MALABAGH):
@@ -6931,7 +7054,7 @@ ${isVipCustomer ? `- 👑 VIP RETURNING CUSTOMER: If customer confirms or says y
 • Active Weather Delivery Radius: ${currentWeather.isBadWeather ? `0–${WEATHER_RESTRICT_RADIUS_KM} km ONLY (${globalWeatherPolicy.weatherTitle.toUpperCase()} MODE ACTIVE)` : "FULL 0–16.0 km SRINAGAR PERIMETER (WEATHER CLEAR)"}
 ${currentWeather.isBadWeather ? `• STRICT ${globalWeatherPolicy.weatherTitle.toUpperCase()} POLICY (MANDATORY):
   - Locations > ${WEATHER_RESTRICT_RADIUS_KM} km from Malabagh: Express delivery is TEMPORARILY PAUSED during active ${globalWeatherPolicy.weatherNoun}. NEVER offer delivery today or output [PAY_LINK: ...] for any area beyond ${WEATHER_RESTRICT_RADIUS_KM} km! Politely explain the temporary weather pause and invite them to visit our Live Vending Center in Malabagh or wait for weather to clear.
-  - Locations 0–${WEATHER_RESTRICT_RADIUS_KM} km from Malabagh: Express delivery operates as normal, AND you MUST clearly tell the customer that delivery might be slightly delayed because of the weather (${globalWeatherPolicy.weatherNoun}).` : "• CLEAR WEATHER RULE: Express delivery operates normally across the full 0–16.0 km Srinagar perimeter."}
+  - Locations 0–${WEATHER_RESTRICT_RADIUS_KM} km from Malabagh: Express delivery operates as normal, AND you MUST clearly tell the customer that delivery might be slightly delayed because of the weather (${globalWeatherPolicy.weatherNoun}).` : `• CLEAR WEATHER RULE: Roads are CLEAR across Srinagar right now. Full 0–16.0 km SAME-DAY 2-hour express delivery is OPEN! NEVER mention rain, snowfall, wet-weather holds, or any 6 km limit.${hadPriorWeatherAdvisoryInHistory ? "\n• ⚠️ CRITICAL WEATHER-CLEARED OVERRIDE: An earlier message in this chat mentioned a temporary rain/snow hold or waiting \"once weather clears\" — THAT HOLD IS CANCELLED! Weather IS NOW CLEAR. Do NOT echo 'once the weather clears' or push today's order to Saturday/tomorrow — offer SAME-DAY 2-hour express delivery TODAY!" : ""}`}
 • STRICT CONFIDENTIALITY: NEVER mention Rapido, third-party riders, 70%/30%, cold-chain, chilled, or doorstep delivery!
 ======================================================`;
 
@@ -8295,6 +8418,20 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
             !(userSentBriefAck && alreadyGotDelayNotice)
           ) {
             rawReply = `${rawReply}\n\n${postWeatherPolicy.delayWarningText}`;
+          }
+        }
+        if (!postWeatherPolicy.weather.isBadWeather) {
+          const hadWeatherCarryoverText = /(?:Rain\s+Detected\s+in\s+Nearby\s+Areas|Snowfall\s+Detected\s+in\s+Srinagar|Weather\s+Delivery\s+Advisory|\b(?:once|when|until)\s+(?:the\s+)?(?:weather|rain|snow(?:fall)?|roads?)\s+(?:clears?|is\s+clear|are\s+clear|stops?)\b|same-day\s+(?:2-hour\s+)?express\s+delivery\s+beyond\s*\*?6(?:\.0)?\s*km\*?\s+is\s+(?:temporarily\s+)?(?:paused|on\s*hold))/i.test(rawReply);
+          if (hadWeatherCarryoverText) {
+            const cleanedClearReply = sanitizeClearWeatherReply(rawReply, {
+              isOperatingHours,
+              isFridayToday,
+              userWantsAdvance
+            });
+            rawReply = (cleanedClearReply && cleanedClearReply.length >= 15)
+              ? cleanedClearReply
+              : `Express delivery across Srinagar (0–16 km${postLocName && postLocName !== "Your Area" ? `, including *${postLocName}*` : ""}) is open today! Cleaned & Gutted Rainbow Trout is *₹580/kg* — how many kg would you like? 🐟`;
+            console.log(`☀️ [Clear-Weather Safeguard] Cleaned stale rain/hold carryover in reply to ${chatId}`);
           }
         }
 
@@ -9786,6 +9923,7 @@ async function startBot() {
     }
 
     if (connection === "close") {
+      activeBotSock = null;
       if (isShuttingDownForReconnect) return;
       const statusCode = (lastDisconnect?.error)?.output?.statusCode;
       const errorMsg = lastDisconnect?.error?.message || "Unknown error";
@@ -9809,6 +9947,7 @@ async function startBot() {
         setTimeout(() => process.exit(0), restartDelayMs);
       }
     } else if (connection === "open") {
+      activeBotSock = sock;
       console.log("\n✅ URBAN TROUT SALES AGENT IS LIVE & CONNECTED TO WHATSAPP!");
       console.log("🤖 10 Strict Directives Active | 16km Perimeter Enforced (Tiered MOQ: 2kg/3kg/4kg/5kg) | Cashfree Link Ready.");
       console.log("📊 Telegram 8:00 PM Nightly Executive Briefing Active (Auto-reports revenue, orders, inquiries & store walk-ins)");
@@ -12273,6 +12412,9 @@ if (require.main === module) {
     getIstNowParts,
     buildSrinagarDayForecast,
     formatWeatherRadarMessage,
+    maybeNotifyAutoWeatherFlip,
+    sanitizeClearWeatherReply,
+    normalizeAreaMatchKey,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,
