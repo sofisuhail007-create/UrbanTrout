@@ -85,7 +85,7 @@ const faqs = [
   },
   {
     q: "What payment methods do you accept?",
-    a: "We accept all major secure online payment methods including UPI (Google Pay, PhonePe, Paytm), Debit & Credit Cards, and Net Banking for express delivery orders. Because trout is netted live solely after your order is confirmed to guarantee live harvest with zero wastage, delivery orders are prepaid. For in-person walk-ins at our Malabagh farm vending center, both Cash and UPI are welcome.",
+    a: "We accept instant 1-tap UPI online payments (Google Pay, PhonePe, Paytm, BHIM, J&K Bank mPay) powered by Cashfree for express delivery orders. Because trout is netted live solely after your order is confirmed to guarantee live harvest with zero wastage, delivery orders are prepaid. For in-person walk-ins at our Malabagh farm vending center, both Cash and UPI are welcome.",
   },
   {
     q: "How should I store fresh trout and how long does it last?",
@@ -164,7 +164,7 @@ export default async function HomePage() {
         "telephone": "+918491006127",
         "priceRange": "₹₹",
         "currenciesAccepted": "INR",
-        "paymentAccepted": ["Cash", "UPI", "Credit Card", "Debit Card", "Net Banking"],
+        "paymentAccepted": ["Cash", "UPI"],
         "image": "https://urbantrout.in/og-image.jpg",
         "address": {
           "@type": "PostalAddress",
@@ -583,7 +583,7 @@ export default async function HomePage() {
           <div className="flex flex-wrap items-center justify-between gap-4 mt-8 p-4 rounded-xl bg-slate-900/70 border border-slate-800 max-w-4xl mx-auto text-xs text-slate-300 font-sans">
             <div className="flex items-center gap-2">
               <span className="text-cyan-400 font-bold">💳 Payment Terms:</span>
-              <span className="text-slate-300">Prepaid online (UPI, Cards, Net Banking) for express delivery. Cash &amp; UPI accepted for direct farm pickup.</span>
+              <span className="text-slate-300">Prepaid online (100% UPI — GPay, PhonePe, Paytm, mPay) for express delivery. Cash &amp; UPI accepted for direct farm pickup.</span>
             </div>
             <div>
               <span>Need bulk catering / dawats? </span>

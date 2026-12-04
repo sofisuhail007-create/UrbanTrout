@@ -235,6 +235,7 @@ export async function POST(request: Request) {
       order_meta: {
         return_url: `${origin}/checkout?cf_order_id={order_id}`,
         notify_url: `${origin}/api/cashfree/webhook`,
+        payment_methods: "upi",
       },
       order_note: sanitizeOrderTagValue(`Urban Trout: ${itemSummaries.join(", ")}`, "Urban Trout Express Order", 180),
       order_tags: {

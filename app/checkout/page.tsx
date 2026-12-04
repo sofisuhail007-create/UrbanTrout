@@ -2513,7 +2513,7 @@ export default function CheckoutPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-center text-slate-400 font-mono">
-                    🔒 Instant lead recovery • Express Delivery inside 16km (Tiered) • Pin-Point GPS Delivery • Instant UPI &amp; Cards
+                    🔒 Instant lead recovery • Express Delivery inside 16km (Tiered) • Pin-Point GPS Delivery • Instant 1-Tap UPI
                   </p>
                 </form>
               </div>
@@ -3428,7 +3428,7 @@ export default function CheckoutPage() {
                         margin: 0,
                       }}
                     >
-                      Pin-Point Express Delivery • Instant 1-Tap UPI (GPay, PhonePe, Paytm, Cards)
+                      Pin-Point Express Delivery • Instant 1-Tap UPI (GPay, PhonePe, Paytm, mPay)
                     </p>
                   </div>
 
@@ -3440,7 +3440,7 @@ export default function CheckoutPage() {
                     <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "9px", color: C.outline, textTransform: "uppercase", letterSpacing: "0.1em", whiteSpace: "nowrap" }}>
                       Accepts:
                     </span>
-                    {["UPI / QR", "Google Pay", "PhonePe", "Paytm", "Cards", "Net Banking"].map((m) => (
+                    {["UPI / QR", "Google Pay", "PhonePe", "Paytm", "J&K Bank mPay", "BHIM UPI"].map((m) => (
                       <span
                         key={m}
                         style={{

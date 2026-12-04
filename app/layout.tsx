@@ -170,7 +170,7 @@ const jsonLd = {
       },
       "priceRange": "₹540 - ₹580 per Kg",
       "currenciesAccepted": "INR",
-      "paymentAccepted": "Prepaid Online (UPI, Cards, Net Banking) & Direct Farm Pickup",
+      "paymentAccepted": "Prepaid Online (UPI) & Direct Farm Pickup (Cash, UPI)",
       "address": {
         "@type": "PostalAddress",
         "streetAddress": "Malla Bagh Naseem Bagh Hazratbal, Zone-III, Near R P School (Girls Wing)",

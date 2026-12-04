@@ -51,6 +51,7 @@ export async function POST(request: Request) {
             },
             order_meta: {
               notify_url: `${origin}/api/cashfree/webhook`,
+              payment_methods: "upi",
             },
             order_note: String(description || `Counter POS #${rawRef}`).slice(0, 120),
           },

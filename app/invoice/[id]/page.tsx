@@ -979,7 +979,7 @@ export default function PublicInvoicePage() {
                       Amount Due: ₹{remainingAmount.toLocaleString("en-IN")}
                     </p>
                     <p className="text-[10.5px] text-slate-600 font-sans leading-tight">
-                      Accepts <strong>Google Pay, PhonePe, Paytm, BHIM</strong>, plus all Debit/Credit Cards &amp; NetBanking.
+                      Accepts <strong>Google Pay, PhonePe, Paytm, BHIM, J&amp;K Bank mPay</strong> &amp; all UPI Apps (0% card surcharge).
                     </p>
                     <p className="text-[10px] text-emerald-700 font-medium font-sans flex items-center gap-1">
                       <span>🔒</span>
@@ -1129,7 +1129,7 @@ export default function PublicInvoicePage() {
                 </div>
                 <div className="flex justify-between text-slate-700">
                   <span>Supported Modes:</span>
-                  <span className="text-slate-900">UPI, Cards, NetBanking</span>
+                  <span className="text-slate-900">100% UPI (GPay, PhonePe, Paytm, mPay, BHIM)</span>
                 </div>
                 <div className="flex justify-between text-slate-700">
                   <span>Security Standard:</span>

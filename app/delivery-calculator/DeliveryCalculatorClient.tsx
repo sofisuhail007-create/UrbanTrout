@@ -530,7 +530,7 @@ function CalculatorInner() {
       `📦 Order: ${weightKg} kg × ${cutName}\n` +
       `💵 Fish Price: ₹${fishCost} (@ ₹${ratePerKg}/kg)\n` +
       `🚚 Express Delivery: ${deliveryFee === 0 ? "Express Delivery Included ✓" : `₹${deliveryFee} only`}\n` +
-      `✅ Total Payable: ₹${totalAmount} (UPI / Card / Net Banking)\n\n` +
+      `✅ Total Payable: ₹${totalAmount} (Instant 1-Tap UPI)\n\n` +
       `📌 Pin-Point Delivery Policy: Packed fresh in food-grade biodegradable polythene (0% ice). Please share a Google Maps link or WhatsApp Location Pin. Our Express Dispatch Partner delivers strictly to the shared GPS pin (not house numbers), and orders must be collected in person. Kindly keep your phone reachable — if a delivery attempt fails, no second attempt can be made and you will have to collect your package manually from our Live Vending Center in Malabagh.\n\n` +
       `🔗 View quote or modify order:\n${link}`
     );
@@ -876,7 +876,7 @@ function CalculatorInner() {
                 <span className="text-xs text-[#9fadb8] block uppercase tracking-wider font-mono">
                   Total Payable
                 </span>
-                <span className="text-[11px] text-[#5a6b77]">Prepaid Online (UPI, Cards, Net Banking) · Pin-Point Handover</span>
+                <span className="text-[11px] text-[#5a6b77]">Prepaid Online (Instant 1-Tap UPI) · Pin-Point Handover</span>
               </div>
               <div className="text-right">
                 <span className="text-2xl sm:text-3xl font-extrabold text-[#72ddfd]">

@@ -224,7 +224,7 @@ export default function BalanceReminderModal({
   const generateWhatsAppMessage = (directPayLink?: string) => {
     const link = directPayLink || paymentLink;
     const paySection = link
-      ? `\n*Clear Balance Online (Instant UPI / Cards / NetBanking):*\n${link}`
+      ? `\n*Clear Balance Online (Instant 1-Tap UPI — GPay, PhonePe, Paytm, mPay):*\n${link}`
       : "";
 
     return `*AUTOMATED ACCOUNT STATEMENT / PAYMENT UPDATE*
