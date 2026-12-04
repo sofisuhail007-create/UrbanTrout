@@ -34,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.14";
-const BOT_LAST_UPDATED = "03-Dec-2026, 10:25 PM IST";
-const BOT_RELEASE_TITLE = "False Drizzle Shield + Clear-Mode Carryover Guard + Auto-Radar Flip Alert";
-const BOT_RELEASE_NOTES = "1. Ignored 0.03mm light-drizzle/mist false positives by requiring measurable precipitation (>=0.5mm, or >=0.3mm with rain WMO code / >=0.1mm moderate+ rain) before activating >6km rain hold. 2. Added proactive WhatsApp owner alert whenever Auto-Radar flips between Clear and Rain/Snow. 3. Fixed Qammarwari typo duplicate hold spam and added CLEAR-mode anti-carryover prompt + reply sanitizer + clean KNOWLEDGE_BASE.";
+const BOT_VERSION = "3.7.15";
+const BOT_LAST_UPDATED = "04-Dec-2026, 5:20 PM IST";
+const BOT_RELEASE_TITLE = "Strict >6 km Wet-Weather Follow-Up Block + Friday Rain-Notice Guard";
+const BOT_RELEASE_NOTES = "1. Fixed post-processor regex hole so follow-up 'We deliver express / 100% FREE / nominal fee' replies beyond 6 km are always blocked during active rain/snow. 2. Prevented stale prior-turn Saturday/quote history from letting 'Can you deliver to <Area>?' bypass Friday closure disclosure. 3. Suppressed live 'Deliveries within 6 km are active' wet-weather notices on Friday closed days.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -1187,9 +1187,10 @@ function buildWeatherHoldPromptContext({ areaName, distKm, weatherPolicy, alread
 ${header}
 ℹ️ ALREADY NOTIFIED: You ALREADY sent the full *Weather Delivery Advisory* to this customer earlier in this chat!
 CRITICAL ANTI-REPEAT INSTRUCTION: DO NOT repeat the full multi-paragraph *Weather Delivery Advisory* or Live Vending Center Maps block verbatim again!
-• If customer wants to schedule for ${nextOpenDayTitle} / advance slot, GLADLY CONFIRM! Schedule their fresh live harvest for *${nextOpenDayTitle} (8:00 AM – 11:00 AM)*, quote standard delivery terms, and output [PAY_LINK: ...].
+• NEVER say "We deliver express to [area]", "Express delivery is FREE", or "delivery is active/available today" — same-day express delivery beyond ${WEATHER_RESTRICT_RADIUS_KM} km is STRICTLY PAUSED right now due to weather!
+• If customer wants to schedule for ${nextOpenDayTitle} / advance slot, GLADLY CONFIRM! Schedule their fresh live harvest for *${nextOpenDayTitle} (8:00 AM – 11:00 AM)*, quote standard delivery terms clearly framed for *${nextOpenDayTitle}*, and output [PAY_LINK: ...].
 • If customer just replied with a short acknowledgement ("Ok", "Thanks", "Noted", "👍"), reply warmly in 1–2 brief sentences (confirming same-day delivery stays paused until weather clears, inviting them to reserve ${nextOpenDayTitle} or visit Malabagh Sat–Thu).
-• If they asked a specific question (rates, Malabagh hours, ${nextOpenDayTitle}), answer briefly in 1–3 short lines without offering same-day delivery.
+• If they asked a specific question (rates, Malabagh hours, ${nextOpenDayTitle}), answer briefly in 1–3 short lines while keeping same-day delivery beyond ${WEATHER_RESTRICT_RADIUS_KM} km paused.
 ======================================================`;
   }
 
@@ -6055,7 +6056,7 @@ CRITICAL DELIVERY & PRICING INSTRUCTIONS:${isEveningSurge ? "\n⚡ CURRENT TIME:
 Ask for a WhatsApp location pin or Google Maps link for pin-point delivery (never house numbers).
 ======================================================`;
         }
-        if (detectedWeatherPolicy.deliverWithDelayWarning && localityContext) {
+        if (!isFridayToday && detectedWeatherPolicy.deliverWithDelayWarning && localityContext) {
           localityContext += `\n${detectedWeatherPolicy.weatherIcon} MANDATORY WET-WEATHER DELAY NOTICE (${detectedWeatherPolicy.weatherTitle.toUpperCase()}): Delivery to ${detectedLoc.name} (~${detectedLoc.dist} km) IS ACTIVE during ${detectedWeatherPolicy.weatherNoun}, AND you MUST explicitly mention that delivery might be slightly delayed due to the weather.`;
         }
       }
@@ -6146,7 +6147,7 @@ CRITICAL INSTRUCTION: Inform them politely that express delivery is restricted t
 • Express delivery NOT available beyond 16 km. Strictly invite to Live Vending Center in Malabagh.
 ======================================================`;
         }
-        if (savedWeatherPolicy.deliverWithDelayWarning && sDist <= 16.0 && localityContext) {
+        if (!isFridayToday && savedWeatherPolicy.deliverWithDelayWarning && sDist <= 16.0 && localityContext) {
           localityContext += `\n${savedWeatherPolicy.weatherIcon} MANDATORY WET-WEATHER DELAY NOTICE (${savedWeatherPolicy.weatherTitle.toUpperCase()}): Delivery within ${WEATHER_RESTRICT_RADIUS_KM} km IS ACTIVE, AND you MUST clearly inform the customer that their delivery might be delayed due to ongoing ${savedWeatherPolicy.weatherNoun}.`;
         }
       }
@@ -6427,7 +6428,7 @@ ${kgWeatherPolicy.weatherIcon} WEATHER HOLD OVERRIDE FOR 1 KG (${locName}, ~${lo
 • If customer wants 1 kg starter pack: ₹580 + ₹${75 + surgeAdd} delivery fee = *₹${655 + surgeAdd} total*.
 • If customer wants 2 kg: ₹1,160 + ₹${55 + surgeAdd} delivery fee = *₹${1215 + surgeAdd} total*.
 • When customer confirms 1 kg: output [PAY_LINK: ${655 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
-• When customer confirms 2 kg: output [PAY_LINK: ${1215 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]${kgWeatherPolicy.deliverWithDelayWarning ? `\n• Weather Delay Notice: Remind customer delivery within ${WEATHER_RESTRICT_RADIUS_KM} km may be slightly delayed due to ${kgWeatherPolicy.weatherNoun}.` : ""}
+• When customer confirms 2 kg: output [PAY_LINK: ${1215 + surgeAdd} : 2 kg Cleaned & Gutted (+Express Delivery)]${(!isFridayToday && kgWeatherPolicy.deliverWithDelayWarning) ? `\n• Weather Delay Notice: Remind customer delivery within ${WEATHER_RESTRICT_RADIUS_KM} km may be slightly delayed due to ${kgWeatherPolicy.weatherNoun}.` : ""}
 ======================================================`;
     } else if (locDist !== null && locDist <= 4.0) {
       intentContext += `\n======================================================
@@ -6436,7 +6437,7 @@ ${kgWeatherPolicy.weatherIcon} WEATHER HOLD OVERRIDE FOR 1 KG (${locName}, ~${lo
 • Express delivery is 100% FREE on 2 kg (₹1,160 total).
 • If customer prefers just 1 kg as a starter pack: ₹580 + ₹${45 + surgeAdd} delivery fee = *₹${625 + surgeAdd} total* (or free counter pickup at our Live Vending Center in Malabagh with zero delivery fee).
 • When customer confirms 1 kg: output [PAY_LINK: ${625 + surgeAdd} : 1 kg Cleaned & Gutted (+Express Delivery)]
-• When customer confirms 2 kg: output [PAY_LINK: 1160 : 2 kg Cleaned & Gutted]${kgWeatherPolicy.deliverWithDelayWarning ? `\n• Weather Delay Notice: Remind customer delivery within ${WEATHER_RESTRICT_RADIUS_KM} km may be slightly delayed due to ${kgWeatherPolicy.weatherNoun}.` : ""}
+• When customer confirms 2 kg: output [PAY_LINK: 1160 : 2 kg Cleaned & Gutted]${(!isFridayToday && kgWeatherPolicy.deliverWithDelayWarning) ? `\n• Weather Delay Notice: Remind customer delivery within ${WEATHER_RESTRICT_RADIUS_KM} km may be slightly delayed due to ${kgWeatherPolicy.weatherNoun}.` : ""}
 ======================================================`;
     } else {
       intentContext += `\n======================================================
@@ -6754,7 +6755,10 @@ You can choose live swimming trout from our counter tanks, watch it harvested li
     .map(h => h.text)
     .join(" ");
   const hasTomorrowOrSatInCurrentMsg = tomorrowOrSatRegex.test(trimmedLower);
-  const hasTomorrowOrSatInConv = hasTomorrowOrSatInCurrentMsg || tomorrowOrSatRegex.test(recentUserTextsForFriday);
+  const isSameDayOrGeneralDeliveryAsk =
+    !hasTomorrowOrSatInCurrentMsg &&
+    /\b(?:today|aaj|now|abhi|right\s*now|can\s+you\s+deliver|do\s+you\s+deliver|is\s+delivery\s+available|delivery\s+(?:available|open|possible))\b/i.test(trimmedLower);
+  const hasTomorrowOrSatInConv = hasTomorrowOrSatInCurrentMsg || (!isSameDayOrGeneralDeliveryAsk && tomorrowOrSatRegex.test(recentUserTextsForFriday));
   const isPaymentOrTransferIntent =
     isMpayIntent ||
     isPaymentLinkIntent ||
@@ -6764,7 +6768,12 @@ You can choose live swimming trout from our counter tanks, watch it harvested li
     h && h.role === "model" && h.text &&
     /\b(?:saturday|1-tap payment link|order summary|total payable|hdfc smarthub|slot would you prefer|morning slot)\b/i.test(h.text)
   );
-  const isLocalityUpdateMidFlow = Boolean(detectedLoc && detectedLoc.status === "IN_ZONE" && hasPriorQuoteOrSaturdayContext);
+  const isLocalityUpdateMidFlow = Boolean(
+    detectedLoc &&
+    detectedLoc.status === "IN_ZONE" &&
+    hasPriorQuoteOrSaturdayContext &&
+    !isSameDayOrGeneralDeliveryAsk
+  );
 
   // ─── FRIDAY DETERMINISTIC HARD LOCK (ENTIRE OPERATION 100% CLOSED TODAY ONLY) ───
   const isTargetOutOfZone = (detectedLoc && detectedLoc.status === "OUT_ZONE");
@@ -8388,13 +8397,16 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
         const alreadyAdvisedHold = hasRecentWeatherAdvisory(history, postLocName);
         const alreadyGotDelayNotice = hasRecentDelayNotice(history, 4);
         const userSentBriefAck = isBriefAcknowledgement(userMessage);
-        const offersDeliveryOrPayment =
-          /(?:payments\.cashfree\.com|urbantrout\.in\/p(?:ay)?|\[PAY_LINK|Total Payable|ORDER SUMMARY|express delivery fee|delivery fee|we (?:can|will) deliver|delivery(?:\s+to\s+[^\n]+)?\s+is\s+(?:available|active|possible)|deliver(?:ing|y)? (?:within \d|today|right away|in 2 hours)|dispatch(?:ed|ing)? (?:within|today|right away))/i.test(rawReply) &&
-          !/(?:temporarily\s*(?:paused|on\s*hold)|(?:paused|on\s*hold)\s*beyond|not\s*deliver|cannot\s*deliver|unavailable|resumes?\s*automatically|weather\s*clears)/i.test(rawReply);
+        const offersDeliveryOrPayment = doesReplyOfferExpressOrPayment(rawReply);
 
         const userWantsAdvance = /\b(?:tomorrow|kal|saturday|advance|schedule)\b/i.test(userMessage);
         const isAdvanceOrderCard = /(?:ORDER SUMMARY|payments\.cashfree\.com|urbantrout\.in\/p(?:ay)?|\[PAY_LINK)/i.test(rawReply) && /(?:Tomorrow|Saturday)/i.test(rawReply);
-        const isScheduledTomorrowOrSat = !userSentBriefAck && (userWantsAdvance || isAdvanceOrderCard);
+        const isFridayClosedAdvanceReply =
+          isFridayToday &&
+          /(?:today\s+is\s+friday|strictly\s+closed|weekly\s+(?:filtration\s+)?maintenance)/i.test(rawReply) &&
+          /(?:tomorrow|saturday|advance)/i.test(rawReply) &&
+          !/\b(?:deliver(?:ing|y)?\s+(?:today|now|right\s*away|within\s*2\s*hours))\b/i.test(rawReply);
+        const isScheduledTomorrowOrSat = !userSentBriefAck && (userWantsAdvance || isAdvanceOrderCard || isFridayClosedAdvanceReply);
         if (!isVisitLocationIntent && !isScheduledTomorrowOrSat) {
           if (postWeatherPolicy.blockedByWeather) {
             if (!alreadyAdvisedHold) {
@@ -8409,6 +8421,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
               rawReply = postWeatherPolicy.buildConciseWeatherHoldReminder(postLocName, postLocDist);
             }
           } else if (
+            !isFridayToday &&
             postLocDist !== null &&
             postWeatherPolicy.deliverWithDelayWarning &&
             postWeatherPolicy.delayWarningText &&
@@ -11348,9 +11361,10 @@ async function startBot() {
           ? `\n\n📌 *Friendly Note:* You shared a WhatsApp Live Location. While our system captured your coordinates, for 100% accurate pin delivery, kindly also drop a static pin (tap 📎 ➔ Location ➔ "Send your current location"). 📍`
           : "";
         const pinPolicyNote = `\n\n📌 *Express Dispatch:* Our rider navigates strictly to your shared GPS pin. Please keep your phone reachable so the rider can call prior to arrival for a smooth handover at your shared pin. 🐟${liveLocAdvice}`;
+        const isClosedForTodayGps = (gpsDay === 5 && !isFridayOperationsOpen()) || isNightGps;
         const gpsWeatherPolicy = evaluateWeatherDeliveryPolicy(distNum);
-        const weatherPinNote = gpsWeatherPolicy.deliverWithDelayWarning ? `\n\n${gpsWeatherPolicy.delayWarningText}` : "";
-        const paidWeatherPinNote = gpsWeatherPolicy.weather.isBadWeather
+        const weatherPinNote = (!isClosedForTodayGps && gpsWeatherPolicy.deliverWithDelayWarning) ? `\n\n${gpsWeatherPolicy.delayWarningText}` : "";
+        const paidWeatherPinNote = (!isClosedForTodayGps && gpsWeatherPolicy.weather.isBadWeather)
           ? `\n\n${gpsWeatherPolicy.weatherIcon} *${gpsWeatherPolicy.weatherNoun === "snowfall" ? "Snowfall" : "Rain"} in your area:* Deliveries are active! Since our riders are navigating extra carefully on wet roads, please allow 15–20 minutes extra transit time for your live-harvested pack.`
           : "";
 
@@ -12414,10 +12428,26 @@ if (require.main === module) {
     formatWeatherRadarMessage,
     maybeNotifyAutoWeatherFlip,
     sanitizeClearWeatherReply,
+    doesReplyOfferExpressOrPayment,
     normalizeAreaMatchKey,
     BOT_VERSION,
     saveChatMetadata,
     chatMetadata,
     chatHistories
   };
+}
+
+/**
+ * Detects whether a reply offers same-day express delivery, pricing/availability,
+ * or payment checkout artifacts rather than stating a weather hold or Friday closure.
+ */
+function doesReplyOfferExpressOrPayment(replyText) {
+  const text = String(replyText || "");
+  if (!text.trim()) return false;
+  if (/(?:payments\.cashfree\.com|urbantrout\.in\/p(?:ay)?|\[PAY_LINK|Total Payable|ORDER SUMMARY)/i.test(text)) {
+    return true;
+  }
+  const isExplicitHoldOrClosedNotice = /(?:temporarily\s*(?:paused|on\s*hold)|(?:stays?|is|currently)\s+(?:paused|on\s*hold)|(?:paused|on\s*hold)\s*(?:beyond|due\s*to|for\s*now)|not\s*deliver|cannot\s*deliver|can'?t\s*deliver|unable\s*to\s*deliver|no\s+(?:express\s+)?delivery|unavailable|resumes?\s*automatically|weather\s*clears|strictly\s*closed|closed\s*(?:today|on\s*fridays?|for\s*weekly))/i.test(text);
+  if (isExplicitHoldOrClosedNotice) return false;
+  return /(?:express delivery fee|delivery fee|\bnominal\s+(?:delivery\s+)?fee\b|we\s+(?:can|will)?\s*deliver(?:\s+express)?|\byes[!.,]?\s+we\s+deliver\b|express\s+delivery(?:\s+to\s+[^\n]+)?\s+is\s+(?:100%\s*free|free|available|active|possible)|delivery(?:\s+to\s+[^\n]+)?\s+is\s+(?:100%\s*free|free|available|active|possible)|deliver(?:ing|y)?\s+(?:within\s+\d|today|right\s+away|in\s+2\s+hours)|dispatch(?:ed|ing)?\s+(?:within|today|right\s+away))/i.test(text);
 }
