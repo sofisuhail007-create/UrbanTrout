@@ -381,7 +381,7 @@ function fetchJsonWithTimeout(url, timeoutMs = 4500, headers = {}, redirectsLeft
     };
     try {
       const client = url.startsWith("http://") ? http : https;
-      const req = client.get(url, { timeout: timeoutMs, headers: { "User-Agent": "UrbanTroutBot/3.8 (+https://urbantrout.in)", ...headers } }, (res) => {
+      const req = client.get(url, { timeout: timeoutMs, headers: { "User-Agent": "UrbanTroutBot/3.8 (+https://urbantrout.in)", "Accept": "application/json", ...headers } }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
           res.resume();
           const nextUrl = new URL(res.headers.location, url).toString();
@@ -809,14 +809,14 @@ function refreshSrinagarWeather(force = false) {
   }
   if (weatherRefreshPromise) return weatherRefreshPromise;
 
-  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${FARM_LAT}&longitude=${FARM_LNG}&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,snowfall_sum&models=best_match,ecmwf_ifs025&past_hours=3&timezone=Asia%2FKolkata&forecast_days=2`;
+  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${FARM_LAT}&longitude=${FARM_LNG}&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,snowfall_sum&models=best_match,ecmwf_ifs025&timezone=Asia%2FKolkata&forecast_days=2`;
   const metarUrl = "https://aviationweather.gov/api/data/metar?ids=VISR&format=json&hours=2";
   const wttrUrl = `https://wttr.in/${FARM_LAT.toFixed(4)},${FARM_LNG.toFixed(4)}?format=j1`;
 
   weatherRefreshPromise = Promise.allSettled([
-    fetchJsonWithTimeout(openMeteoUrl, 5000),
-    fetchJsonWithTimeout(metarUrl, 4000),
-    fetchJsonWithTimeout(wttrUrl, 4000)
+    fetchJsonWithTimeout(openMeteoUrl, 6000),
+    fetchJsonWithTimeout(metarUrl, 6500),
+    fetchJsonWithTimeout(wttrUrl, 6000)
   ]).then(([omRes, metarRes, wttrRes]) => {
     weatherRefreshPromise = null;
     try {
