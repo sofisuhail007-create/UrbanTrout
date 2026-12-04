@@ -34,10 +34,10 @@ process.on("unhandledRejection", (reason) => {
 // ============================================================================
 // URBAN TROUT SALES AGENT — BUILD & VERSION TRACKING
 // ============================================================================
-const BOT_VERSION = "3.7.15";
-const BOT_LAST_UPDATED = "04-Dec-2026, 5:20 PM IST";
-const BOT_RELEASE_TITLE = "Strict >6 km Wet-Weather Follow-Up Block + Friday Rain-Notice Guard";
-const BOT_RELEASE_NOTES = "1. Fixed post-processor regex hole so follow-up 'We deliver express / 100% FREE / nominal fee' replies beyond 6 km are always blocked during active rain/snow. 2. Prevented stale prior-turn Saturday/quote history from letting 'Can you deliver to <Area>?' bypass Friday closure disclosure. 3. Suppressed live 'Deliveries within 6 km are active' wet-weather notices on Friday closed days.";
+const BOT_VERSION = "3.7.16";
+const BOT_LAST_UPDATED = "04-Dec-2026, 6:30 PM IST";
+const BOT_RELEASE_TITLE = "7 km Wet-Weather Self-Delivery Perimeter + Strict Follow-Up Block";
+const BOT_RELEASE_NOTES = "1. Extended active rain/snow express delivery perimeter from 6.0 km to 7.0 km (covering full Zone 1 & Zone 2 up to Rajouri Kadal, Nawa Bazar, Saraf Kadal & Bohri Kadal) while keeping >7 km on wet-weather hold. 2. Retains strict >7 km follow-up bypass block and Friday rain-notice suppression.";
 
 // ============================================================================
 // STRICT MANUAL-ONLY & DRIVER EXCLUSION LIST (AI MUST NEVER TEXT UNDER ANY CIRCUMSTANCE)
@@ -119,11 +119,11 @@ const FARM_LAT = 34.1445563;
 const FARM_LNG = 74.8245018;
 
 // ============================================================================
-// REAL-TIME WEATHER RADAR & <= 6 KM WET-WEATHER DELIVERY ENGINE
-// During active rain or snow: <= 6.0 km delivers with weather-delay notice;
-// > 6.0 km pauses express delivery until weather clears (clear = 0–16.0 km).
+// REAL-TIME WEATHER RADAR & <= 7 KM WET-WEATHER DELIVERY ENGINE
+// During active rain or snow: <= 7.0 km delivers with weather-delay notice;
+// > 7.0 km pauses express delivery until weather clears (clear = 0–16.0 km).
 // ============================================================================
-const WEATHER_RESTRICT_RADIUS_KM = 6.0;
+const WEATHER_RESTRICT_RADIUS_KM = 7.0;
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 const WEATHER_STATE_FILE = path.join(__dirname, "weather_state.json");
 const RAIN_WMO_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]);
@@ -8388,7 +8388,7 @@ CRITICAL DIRECTIVE: Customer is making a FRESH NEW INQUIRY or placing a NEW orde
         rawReply = rawReply.replace(/[ \t]{2,}/g, " ");
         rawReply = rawReply.replace(/\s+([,.:;!?])/g, "$1");
 
-        // ─── DETERMINISTIC WET-WEATHER POST-PROCESSOR (BOTH >6 KM HOLD & <=6 KM DELAY NOTICE) ───
+        // ─── DETERMINISTIC WET-WEATHER POST-PROCESSOR (BOTH >7 KM HOLD & <=7 KM DELAY NOTICE) ───
         const postLocDist = detectedLoc?.status === "IN_ZONE"
           ? detectedLoc.dist
           : (chatMetadata[chatId]?.distanceKm ?? (customerPhone ? chatMetadata[customerPhone]?.distanceKm : null) ?? null);
