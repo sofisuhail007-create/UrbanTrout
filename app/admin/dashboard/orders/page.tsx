@@ -10,6 +10,7 @@ import {
   parseOrderAddressMetadata,
   resolveLatestCustomerMapsUrl,
   normalizeMapsUrlForQr,
+  getDirectOrderMapsUrl,
 } from "@/lib/slipLocation";
 
 function getOrderRefLabel(order: any): string {
@@ -123,25 +124,8 @@ function statusLabel(s: string) {
 }
 
 function getOrderMapsUrl(order: any): string | null {
-  if (order.google_maps_url) {
-    const qMatch = order.google_maps_url.match(/\?q=([0-9.-]+),([0-9.-]+)/);
-    if (qMatch) {
-      return `https://www.google.com/maps/dir/?api=1&destination=${qMatch[1]},${qMatch[2]}`;
-    }
-    return order.google_maps_url;
-  }
-  if (order.latitude && order.longitude) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${order.latitude},${order.longitude}`;
-  }
-  if (order.customer_address) {
-    const qMatch = order.customer_address.match(/https:\/\/(?:maps\.google\.com\/\?q=|www\.google\.com\/maps\/dir\/\?api=1&destination=)([0-9.-]+),([0-9.-]+)/);
-    if (qMatch) {
-      return `https://www.google.com/maps/dir/?api=1&destination=${qMatch[1]},${qMatch[2]}`;
-    }
-    const match = order.customer_address.match(/https:\/\/(?:www\.)?google\.com\/maps[^\s]+|https:\/\/maps\.google\.com\/[^\s]+/);
-    if (match) return match[0];
-  }
-  return null;
+  const url = getDirectOrderMapsUrl(order);
+  return url || null;
 }
 
 function getScheduledInfo(order: any): { isScheduled: boolean; date?: string; slot?: string; text?: string } {
@@ -2579,7 +2563,7 @@ export default function OrdersPage() {
                 className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-all shadow-md shadow-cyan-500/20 active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
                 <span>🖨️</span>
-                <span>{scaleSaving ? "Saving..." : "Save & Print 4-Up Slip"}</span>
+                <span>{scaleSaving ? "Saving..." : "Save & Print 2-Up Slip"}</span>
               </button>
             </div>
           </div>

@@ -11,36 +11,133 @@ export interface ParsedOrderAddress {
   paymentRefText: string;
 }
 
-/** Convert raw coordinates ("34.1445, 74.8245") or Google Maps links into a clean navigation URL. */
-export function normalizeMapsUrlForQr(rawInput?: string | null): string {
+const VALID_KASHMIR_LAT = (lat: number) => Number.isFinite(lat) && lat >= -90 && lat <= 90 && lat !== 0;
+const VALID_KASHMIR_LNG = (lng: number) => Number.isFinite(lng) && lng >= -180 && lng <= 180 && lng !== 0;
+
+function tryDecodeUrlText(raw: string): string {
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw.replace(/%2C/gi, ",").replace(/%20/gi, " ");
+  }
+  return decoded.replace(/&amp;/gi, "&");
+}
+
+/** Extract numeric lat/lng pair from any Maps URL, query param, !3d!4d token, DMS string, or plain decimal coords. */
+export function parseCoordsPairFromMapsInput(rawInput?: string | null): { lat: number; lng: number } | null {
+  const s = String(rawInput || "").trim();
+  if (!s) return null;
+
+  const decoded = tryDecodeUrlText(s);
+  const plusAsSpace = decoded.replace(/\+/g, " ");
+
+  // 1. Exact Google Maps pin marker (!3dLAT!4dLNG) — MUST come before viewport @LAT,LNG
+  const dataPinMatch = decoded.match(/!3d(-?\d{1,2}\.\d{3,})!4d(-?\d{1,3}\.\d{3,})/);
+  if (dataPinMatch) {
+    const lat = parseFloat(dataPinMatch[1]);
+    const lng = parseFloat(dataPinMatch[2]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  // 2. Explicit query parameters: ?q=, destination=, query=, ll=, sll=, center=
+  const paramMatch = plusAsSpace.match(/(?:[?&](?:q|destination|query|ll|sll|center)=|geo:)\s*(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/i);
+  if (paramMatch) {
+    const lat = parseFloat(paramMatch[1]);
+    const lng = parseFloat(paramMatch[2]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  // 3. Google Maps path coordinates: /search/lat,lng or /place/lat,lng or /dir/.../lat,lng
+  const pathMatch = plusAsSpace.match(/\/(?:search|place|dir)\/[^@]*?(-?\d{1,2}\.\d{4,})[,\s]+(-?\d{1,3}\.\d{4,})/i);
+  if (pathMatch) {
+    const lat = parseFloat(pathMatch[1]);
+    const lng = parseFloat(pathMatch[2]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  // 4. Viewport @lat,lng fallback
+  const atMatch = decoded.match(/@(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lng = parseFloat(atMatch[2]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  // 5. DMS format (34°08'40.4"N 74°49'28.3"E)
+  const dmsRegex = /(\d+)[°\s]+(\d+)['′\s]+([\d.]+)[″"]?\s*([NSEW])/gi;
+  const dmsMatches = [...s.matchAll(dmsRegex)];
+  if (dmsMatches.length >= 2) {
+    const toDec = (deg: string, min: string, sec: string, dir: string) => {
+      let d = parseFloat(deg) + parseFloat(min) / 60 + parseFloat(sec) / 3600;
+      if (dir.toUpperCase() === "S" || dir.toUpperCase() === "W") d = -d;
+      return d;
+    };
+    const lat = toDec(dmsMatches[0][1], dmsMatches[0][2], dmsMatches[0][3], dmsMatches[0][4]);
+    const lng = toDec(dmsMatches[1][1], dmsMatches[1][2], dmsMatches[1][3], dmsMatches[1][4]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  // 6. Plain raw coordinate pair anywhere in string ("34.1445, 74.8245")
+  const rawCoordMatch = s.match(/(?:^|[\s(,])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})(?:$|[\s),])/);
+  if (rawCoordMatch) {
+    const lat = parseFloat(rawCoordMatch[1]);
+    const lng = parseFloat(rawCoordMatch[2]);
+    if (VALID_KASHMIR_LAT(lat) && VALID_KASHMIR_LNG(lng)) return { lat, lng };
+  }
+
+  return null;
+}
+
+/** Extract any Maps URL token (with or without https://) from user input or mixed text. */
+export function extractRawMapsUrlToken(rawInput?: string | null): string {
   const s = String(rawInput || "").trim();
   if (!s) return "";
 
-  const rawCoordMatch = s.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/);
-  if (rawCoordMatch) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${rawCoordMatch[1]},${rawCoordMatch[2]}`;
+  const fullUrlMatch = s.match(
+    /https?:\/\/(?:(?:www\.|maps\.)?google\.[a-z.]+|maps\.app\.goo\.gl|app\.goo\.gl|goo\.gl\/maps|g\.co\/\S+)\S*/i
+  );
+  if (fullUrlMatch) {
+    return fullUrlMatch[0].replace(/[),.;\]]+$/, "");
   }
 
-  const embeddedCoordMatch = s.match(/(?:\?q=|destination=|@|query=)(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/i);
-  if (embeddedCoordMatch) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${embeddedCoordMatch[1]},${embeddedCoordMatch[2]}`;
-  }
-
-  const urlMatch = s.match(/https?:\/\/(?:www\.|maps\.)?(?:google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)\S*/i);
-  if (urlMatch) {
-    return urlMatch[0].replace(/[),.;]+$/, "");
+  const bareHostMatch = s.match(
+    /\b(?:maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+|app\.goo\.gl\/\S+|maps\.google\.[a-z.]+\/\S+|(?:www\.)?google\.[a-z.]+\/maps\S*|g\.co\/kgs\/\S+)/i
+  );
+  if (bareHostMatch) {
+    return `https://${bareHostMatch[0].replace(/[),.;\]]+$/, "")}`;
   }
 
   return "";
 }
 
+/** True if the link is a shortened/share URL without coordinates directly embedded yet. */
+export function isShortOrResolvableMapsUrl(rawInput?: string | null): boolean {
+  const token = extractRawMapsUrlToken(rawInput);
+  if (!token) return false;
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps|app\.goo\.gl|g\.co/i.test(token)) return true;
+  if (/google\.[a-z.]+\/maps/i.test(token) && !parseCoordsPairFromMapsInput(token)) return true;
+  return false;
+}
+
+/** Convert raw coordinates ("34.1445, 74.8245") or Google Maps links into a clean navigation URL. */
+export function normalizeMapsUrlForQr(rawInput?: string | null): string {
+  const s = String(rawInput || "").trim();
+  if (!s) return "";
+
+  const parsedCoords = parseCoordsPairFromMapsInput(s);
+  if (parsedCoords) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${parsedCoords.lat},${parsedCoords.lng}`;
+  }
+
+  return extractRawMapsUrlToken(s);
+}
+
 /** Extract compact human-readable coordinates ("34.1445, 74.8245") from a Maps URL or string. */
 export function extractCoordsFromMapsUrl(rawUrl?: string | null): string | null {
-  const s = String(rawUrl || "").trim();
-  if (!s) return null;
-  const m = s.match(/(?:destination=|q=|query=|@|^\s*)(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/i);
-  if (!m) return null;
-  return `${Number(m[1]).toFixed(4)}, ${Number(m[2]).toFixed(4)}`;
+  const parsed = parseCoordsPairFromMapsInput(rawUrl);
+  if (!parsed) return null;
+  return `${parsed.lat.toFixed(4)}, ${parsed.lng.toFixed(4)}`;
 }
 
 /** Split system metadata tokens out of customer_address so the printed slip stays clean and rider-friendly. */
@@ -51,7 +148,7 @@ export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrd
   }
 
   let gpsUrl = "";
-  const exactGpsMatch = text.match(/Exact GPS:\s*(https?:\/\/\S+)/i);
+  const exactGpsMatch = text.match(/Exact GPS:\s*(https?:\/\/\S+|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
   if (exactGpsMatch?.[1]) {
     gpsUrl = normalizeMapsUrlForQr(exactGpsMatch[1]);
   } else {
@@ -75,13 +172,14 @@ export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrd
   const refMatch = text.match(/Ref:\s*#?([A-Za-z0-9_-]+)/i);
   if (refMatch) paymentRefText = `#${refMatch[1]}`;
 
-  let cleaned = text
-    .replace(/\|?\s*📍?\s*Exact GPS:\s*https?:\/\/\S+/gi, "")
+  const cleaned = text
+    .replace(/\|?\s*📍?\s*Exact GPS:\s*\S+/gi, "")
     .replace(/\|\s*Slot:\s*[^|\n]+/gi, "")
     .replace(/\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
     .replace(/\[CATCH-WEIGHT SLIP GENERATED[^\]]*\]/gi, "")
     .replace(/\(Ref:\s*[^)]+\)/gi, "")
-    .replace(/https?:\/\/(?:www\.|maps\.)?(?:google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)\S*/gi, "")
+    .replace(/https?:\/\/(?:(?:www\.|maps\.)?google\.[a-z.]+|maps\.app\.goo\.gl|app\.goo\.gl|goo\.gl\/maps)\S*/gi, "")
+    .replace(/\b(?:maps\.app\.goo\.gl|goo\.gl\/maps)\/\S+/gi, "")
     .replace(/\s*\|\s*$/, "")
     .replace(/^\s*\|\s*/, "")
     .replace(/\s{2,}/g, " ")

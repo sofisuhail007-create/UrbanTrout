@@ -64,32 +64,49 @@ export function parseCoordinates(input: string): { lat: number; lng: number } | 
     }
   }
 
-  // 2. Google Maps @lat,lng
-  const atMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (atMatch) {
-    const lat = parseFloat(atMatch[1]);
-    const lng = parseFloat(atMatch[2]);
+  // 2. Try decoding URL-encoded text first so %2C / %20 / !3d!4d always parse accurately
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    decoded = trimmed.replace(/%2C/gi, ",").replace(/%20/gi, " ");
+  }
+  const plusNorm = decoded.replace(/&amp;/gi, "&").replace(/\+/g, " ");
+
+  // 2a. Exact Google Maps pin (!3dLAT!4dLNG) — prioritize above viewport @LAT,LNG
+  const dataPinMatch = decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (dataPinMatch) {
+    const lat = parseFloat(dataPinMatch[1]);
+    const lng = parseFloat(dataPinMatch[2]);
     if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
   }
 
-  // 3. Google Maps search/lat,+lng or place/lat,+lng
-  const searchMatch = trimmed.match(/(?:search|place)\/(-?\d+\.\d+)[,\s+/%20]+(-?\d+\.\d+)/i);
+  // 3. Google Maps search/lat,lng or place/lat,lng or dir/.../lat,lng
+  const searchMatch = plusNorm.match(/\/(?:search|place|dir)\/[^@]*?(-?\d+\.\d+)[,\s]+(-?\d+\.\d+)/i);
   if (searchMatch) {
     const lat = parseFloat(searchMatch[1]);
     const lng = parseFloat(searchMatch[2]);
     if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
   }
 
-  // 4. Query param ?q=lat,lng or ?q=lat+lng or destination=...
-  const qMatch = trimmed.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)[,\s+/%20]+(-?\d+\.\d+)/i);
+  // 4. Query param ?q=lat,lng, ll=, sll=, center=, query=, destination=
+  const qMatch = plusNorm.match(/[?&](?:q|ll|sll|center|query|destination)=(-?\d+\.\d+)[,\s]+(-?\d+\.\d+)/i);
   if (qMatch) {
     const lat = parseFloat(qMatch[1]);
     const lng = parseFloat(qMatch[2]);
     if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
   }
 
-  // 5. Plain decimal lat, lng (e.g. 34.0837, 74.7973 or 34.0837 74.7973)
-  const plainMatch = trimmed.match(/(-?\d{1,2}\.\d{3,})[,\s+]+(-?\d{1,3}\.\d{3,})/);
+  // 5. Google Maps viewport @lat,lng fallback
+  const atMatch = decoded.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lng = parseFloat(atMatch[2]);
+    if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
+  }
+
+  // 6. Plain decimal lat, lng (e.g. 34.0837, 74.7973 or 34.0837 74.7973)
+  const plainMatch = decoded.match(/(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/);
   if (plainMatch) {
     const lat = parseFloat(plainMatch[1]);
     const lng = parseFloat(plainMatch[2]);
@@ -304,8 +321,13 @@ function CalculatorInner() {
       return;
     }
 
-    // 2. Google Maps Short URL Check (e.g. maps.app.goo.gl/...)
-    if (val.includes("maps.app.goo.gl") || val.includes("goo.gl/maps") || (val.startsWith("http") && val.includes("maps"))) {
+    // 2. Google Maps URL Check (extract clean URL even from surrounding chat text or without https://)
+    const mapsUrlMatch =
+      val.match(/https?:\/\/(?:(?:www\.|maps\.)?google\.[a-z.]+|maps\.app\.goo\.gl|app\.goo\.gl|goo\.gl\/maps|g\.co)\S*/i) ||
+      val.match(/\b(?:maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+|app\.goo\.gl\/\S+|maps\.google\.[a-z.]+\/\S+|(?:www\.)?google\.[a-z.]+\/maps\S*)/i);
+    if (mapsUrlMatch) {
+      const cleanToken = mapsUrlMatch[0].replace(/[),.;\]]+$/, "");
+      const targetResolveUrl = /^https?:\/\//i.test(cleanToken) ? cleanToken : `https://${cleanToken}`;
       setIsDropdownOpen(false);
       setIsUrlResolving(true);
       setStatusNotice("🔍 Resolving Google Maps pin on server...");
@@ -313,7 +335,7 @@ function CalculatorInner() {
       if (resolveTimeoutRef.current) clearTimeout(resolveTimeoutRef.current);
       resolveTimeoutRef.current = setTimeout(async () => {
         try {
-          const res = await fetch(`/api/resolve-maps-url?url=${encodeURIComponent(val.trim())}`);
+          const res = await fetch(`/api/resolve-maps-url?url=${encodeURIComponent(targetResolveUrl)}`);
           const data = await res.json();
           setIsUrlResolving(false);
 

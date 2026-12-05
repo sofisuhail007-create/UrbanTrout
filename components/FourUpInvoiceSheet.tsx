@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
 import {
   normalizeMapsUrlForQr,
   extractCoordsFromMapsUrl,
   parseOrderAddressMetadata,
+  isShortOrResolvableMapsUrl,
+  extractRawMapsUrlToken,
 } from "@/lib/slipLocation";
 
 export interface InvoiceSlipData {
@@ -60,7 +62,7 @@ interface FourUpInvoiceSheetProps {
 
 const COPY_LABELS = [
   "TAX INVOICE • CUSTOMER COPY",
-  "DELIVERY LABEL • RIDER COPY",
+  "DELIVERY SLIP • RIDER COPY",
 ];
 
 function cleanLocalityLabel(loc?: string): string {
@@ -88,12 +90,12 @@ function enrichInitialSlip(slip: InvoiceSlipData): InvoiceSlipData {
 }
 
 /**
- * Half-A4 Invoice & Rider Dispatch Label Component (~202mm x 140mm)
- * Designed specifically for crisp monochrome laser printing on Canon MF244dw:
- * - Left 68%: Invoice, Rider Call/Address/Landmark, Weights & Payment Status, Gourmet Care
- * - Right 32%: Offline SVG QR Code for Customer's Latest GPS Pin + Prepaid Seal / COD UPI QR
+ * Classic Urban Trout Invoice & Rider Dispatch Slip sized for Half-A4 (~202mm x 144.5mm).
+ * Preserves the classic Tax Invoice header, meta grid, itemized table, payment banner,
+ * Visceral Loss Notice, Gourmet Tips (Do's & Don'ts), and adds rider-readable phone/slot/notes
+ * plus the Customer's Latest GPS Pin QR beside the Verified Prepaid Seal / Locked UPI QR.
  */
-function HalfA4InvoiceSlip({
+function ClassicHalfA4InvoiceSlip({
   data,
   isBottomHalf,
   copyLabel,
@@ -146,7 +148,7 @@ function HalfA4InvoiceSlip({
     : `upi://pay?pa=${upi}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&am=${remainingAmount.toFixed(2)}&cu=INR&tn=Inv-${data.invoiceNumber || data.orderNumber}`;
   const paymentQrUrl = data.qrImageUrl || generateFastQrDataUrl(upiPayUri, { darkColor: "#000000", margin: 1 });
 
-  const normalizedLocationUrl = normalizeMapsUrlForQr(data.locationUrl) || data.locationUrl || "";
+  const normalizedLocationUrl = normalizeMapsUrlForQr(data.locationUrl) || "";
   const locationQrUrl = normalizedLocationUrl
     ? generateFastQrDataUrl(normalizedLocationUrl, { darkColor: "#000000", margin: 1, errorCorrectionLevel: "M" })
     : "";
@@ -168,23 +170,31 @@ function HalfA4InvoiceSlip({
 
   const localityClean = cleanLocalityLabel(data.customerLocality);
   const addressClean = parseOrderAddressMetadata(data.customerAddress).cleanAddress || String(data.customerAddress || "").trim();
-  const deliveryLine = [
-    localityClean,
-    addressClean && addressClean.toLowerCase() !== localityClean.toLowerCase() ? addressClean : "",
-  ]
-    .filter(Boolean)
-    .join(" — ") || "Srinagar (See GPS Pin / Call Customer)";
-
+  const addressBaseNoDist = addressClean.replace(/\s*\(~?\s*\d+(?:\.\d+)?\s*km\)/gi, "").trim();
   const distLabel = data.distanceKm
     ? String(data.distanceKm).toLowerCase().includes("km")
       ? String(data.distanceKm)
-      : `${data.distanceKm} km`
+      : `~${data.distanceKm} km`
     : "";
+
+  const isSameAsLocality =
+    localityClean &&
+    (addressClean.toLowerCase() === localityClean.toLowerCase() ||
+      addressBaseNoDist.toLowerCase() === localityClean.toLowerCase());
+
+  const deliveryParts = [
+    localityClean,
+    addressClean && !isSameAsLocality ? addressClean : "",
+  ].filter(Boolean);
+  let deliveryDisplay = deliveryParts.join(" — ") || addressClean || "Srinagar";
+  if (distLabel && !deliveryDisplay.toLowerCase().includes("km")) {
+    deliveryDisplay += ` (${distLabel})`;
+  }
 
   return (
     <div
-      className={`relative bg-white text-black font-sans box-border flex flex-col justify-between overflow-hidden ${
-        isBottomHalf ? "pt-3 pb-2 px-3" : "pt-2 pb-3 px-3"
+      className={`relative flex flex-col justify-between bg-white text-black font-sans box-border overflow-hidden ${
+        isBottomHalf ? "pt-3 pb-2 px-3.5" : "pt-2 pb-3 px-3.5"
       }`}
       style={{
         height: "144.5mm",
@@ -194,274 +204,292 @@ function HalfA4InvoiceSlip({
         backgroundColor: "#ffffff",
       }}
     >
-      {/* ─── 1. HEADER BAR ─── */}
-      <div className="flex items-center justify-between border-b-2 border-black pb-1.5 mb-1.5">
-        <div className="flex items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/urban-trout-seal.png"
-            alt="Urban Trout"
-            className="w-8 h-8 object-contain grayscale contrast-125 shrink-0"
-          />
+      {/* ─── 1. CLASSIC HEADER ─── */}
+      <div className="border-b-2 border-black pb-1.5 mb-1.5">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-[14px] font-black tracking-tight leading-none text-black">
+            <h1 className="text-[15px] font-black tracking-tight leading-none text-black">
               URBAN TROUT AQUACULTURE
             </h1>
-            <p className="text-[8.5px] text-black font-semibold leading-tight mt-0.5">
-              Fresh Live Indoor RAS Trout Farm • Malabagh, Srinagar • 0% Ice Guarantee
+            <p className="text-[9px] text-slate-800 font-semibold leading-tight mt-0.5">
+              Fresh Live RAS Trout Farm • Malabagh, Srinagar
             </p>
-            <p className="text-[8px] text-slate-700 font-mono leading-tight">
-              Support / Dispatch: +91 84910 06127 / +91 70066 04148
+            <p className="text-[8.5px] text-slate-700 font-mono leading-tight">
+              Helpline / WhatsApp: +91 84910 06127 / +91 70066 04148
             </p>
           </div>
-        </div>
-
-        <div className="text-right">
-          <span className="inline-block border border-black px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-slate-100 text-black">
-            {copyLabel || "TAX INVOICE & RIDER DISPATCH SLIP"}
-          </span>
-          <div className="flex items-center justify-end gap-2 mt-0.5 font-mono text-[9px]">
-            <span className="font-black text-black">#{data.invoiceNumber || data.orderNumber}</span>
-            <span className="text-slate-600">•</span>
-            <span className="font-semibold text-black">{dateStr}, {timeStr}</span>
+          <div className="text-right shrink-0">
+            <span className="inline-block border border-black px-2 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider bg-slate-100">
+              {copyLabel || "TAX INVOICE / DELIVERY SLIP"}
+            </span>
+            <p className="text-[10.5px] font-mono font-black mt-0.5 text-black">
+              #{data.invoiceNumber || data.orderNumber}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* ─── 2. TWO-COLUMN CORE: INVOICE & ADDRESS LEFT | GPS QR & PAYMENT RIGHT ─── */}
-      <div className="grid grid-cols-[1fr_52mm] gap-2.5 flex-1 min-h-0">
-        {/* LEFT COLUMN */}
-        <div className="flex flex-col justify-between min-w-0">
-          {/* Rider & Customer Label Box */}
-          <div className="border-2 border-black rounded-md p-2 mb-1.5 bg-white">
-            <div className="flex items-baseline justify-between gap-2 border-b border-slate-300 pb-1 mb-1">
-              <div className="min-w-0">
-                <span className="text-[7.5px] font-black uppercase tracking-wider text-slate-600 block">
-                  DELIVER TO CUSTOMER
-                </span>
-                <p className="text-[12px] font-black text-black leading-tight truncate">
-                  {data.customerName || "Valued Customer"}
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <span className="text-[7.5px] font-black uppercase tracking-wider text-slate-600 block">
-                  CALL RIDER / CUSTOMER
-                </span>
-                <p className="text-[12px] font-black font-mono text-black leading-tight">
-                  {formattedPhone}
-                </p>
-              </div>
-            </div>
-
-            <div className="text-[9px] leading-snug text-black space-y-0.5">
-              <p className="font-semibold">
-                <span className="font-black uppercase text-[8px] mr-1">ADDRESS:</span>
-                {deliveryLine}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[8px] font-mono pt-0.5">
-                {localityClean && (
-                  <span>
-                    <strong>AREA:</strong> {localityClean}
-                    {distLabel ? ` (~${distLabel})` : ""}
-                  </span>
-                )}
-                {data.deliverySlot && (
-                  <span>
-                    <strong>SLOT:</strong> {data.deliverySlot}
-                  </span>
-                )}
-                {data.notes && (
-                  <span className="font-sans font-bold text-black">
-                    <strong>NOTE:</strong> {data.notes}
-                  </span>
-                )}
-              </div>
-            </div>
+      {/* ─── 2. CUSTOMER, RIDER ADDRESS & ORDER META (2 COLUMNS) ─── */}
+      <div className="grid grid-cols-12 gap-2 text-[9px] leading-snug pb-1.5 mb-1.5 border-b border-dotted border-slate-400">
+        <div className="col-span-7 space-y-0.5">
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span>
+              <strong className="text-black">Customer:</strong>{" "}
+              <span className="font-bold text-[10px] text-black">{data.customerName || "Valued Customer"}</span>
+            </span>
+            <span className="font-mono font-black text-[10.5px] text-black">
+              • Ph: {formattedPhone}
+            </span>
           </div>
+          <p className="text-black leading-snug break-words">
+            <strong>Delivery:</strong> {deliveryDisplay}
+          </p>
+          {(data.deliverySlot || data.notes) && (
+            <p className="text-[8.5px] text-slate-900 leading-tight break-words">
+              {data.deliverySlot && (
+                <span>
+                  <strong>Slot:</strong> {data.deliverySlot}
+                </span>
+              )}
+              {data.deliverySlot && data.notes && " • "}
+              {data.notes && (
+                <span>
+                  <strong>Rider Note:</strong> {data.notes}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
 
-          {/* Itemized Table + Catch-Weight Math */}
-          <div className="mb-1.5">
-            <table className="w-full text-[8.5px] leading-tight border-collapse">
-              <thead>
-                <tr className="border-b-2 border-black text-black font-black bg-slate-100">
-                  <th className="text-left py-1 px-1">Item Description</th>
-                  <th className="text-center py-1 px-1">Ordered</th>
-                  <th className="text-center py-1 px-1">Scale Wt</th>
-                  <th className="text-right py-1 px-1">Rate</th>
-                  <th className="text-right py-1 px-1">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-300 font-mono">
-                {(data.items || []).slice(0, 3).map((item, idx) => {
-                  const actWt = item.weightKg ?? item.quantity ?? 1;
-                  const ordWt = item.orderedWeightKg ?? actWt;
-                  const rate = item.pricePerKg ?? item.price ?? 580;
-                  return (
-                    <tr key={idx}>
-                      <td className="py-1 px-1 font-sans font-bold text-black truncate max-w-[58mm]">
-                        {item.name}
-                      </td>
-                      <td className="py-1 px-1 text-center text-slate-700">
-                        {ordWt} {item.unit || "Kg"}
-                      </td>
-                      <td className="py-1 px-1 text-center font-black text-black">
-                        {actWt} {item.unit || "Kg"}
-                      </td>
-                      <td className="py-1 px-1 text-right">₹{rate}</td>
-                      <td className="py-1 px-1 text-right font-black">
-                        ₹{Number(item.total || 0).toLocaleString("en-IN")}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {(data.deliveryFee || 0) > 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-0.5 px-1 font-sans text-right text-slate-700">
-                      Express Delivery Charge
-                    </td>
-                    <td className="py-0.5 px-1 text-right font-bold">
-                      ₹{Number(data.deliveryFee).toLocaleString("en-IN")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-
-            <div className="flex items-center justify-between border-t-2 border-black pt-1 mt-0.5 font-mono text-[8.5px]">
-              <div className="text-black">
-                {hasWeightVariance ? (
-                  <span>
-                    <strong>Catch Reconciliation:</strong> Scale {actualWeight.toFixed(2)} Kg vs Ordered{" "}
-                    {orderedWeight.toFixed(2)} Kg
-                  </span>
-                ) : (
-                  <span>
-                    <strong>Net Scale Weight:</strong>{" "}
-                    {actualWeight > 0 ? `${actualWeight.toFixed(2)} Kg` : "Verified"} •{" "}
-                    {(data.deliveryFee || 0) === 0 ? "Delivery FREE" : `Delivery ₹${data.deliveryFee}`}
-                  </span>
-                )}
-              </div>
-              <div className="text-right font-black text-[11px]">
-                TOTAL: ₹{Number(data.grandTotal || 0).toLocaleString("en-IN")}
-              </div>
-            </div>
-          </div>
-
-          {/* Payment Status Strip */}
-          {refundAmount > 0 ? (
-            <div className="border-2 border-black rounded px-2 py-1 mb-1.5 bg-slate-100 text-black flex items-center justify-between text-[8.5px] font-black">
-              <span>💵 CASH REFUND DUE: RETURN ₹{refundAmount.toLocaleString("en-IN")} AT HANDOVER</span>
-              <span className="font-mono text-[8px]">Paid: ₹{paidAmount.toLocaleString("en-IN")}</span>
-            </div>
-          ) : remainingAmount > 0 ? (
-            <div className="border-2 border-black rounded px-2 py-1 mb-1.5 bg-white text-black flex items-center justify-between text-[8.5px] font-black">
-              <span>⚠️ COLLECT ON DELIVERY: ₹{remainingAmount.toLocaleString("en-IN")}</span>
-              <span className="font-mono text-[8px]">
-                {paidAmount > 0 ? `Adv Paid ₹${paidAmount.toLocaleString("en-IN")} • Cash / Scan QR` : "Cash or Scan UPI QR →"}
+        <div className="col-span-5 text-right font-mono space-y-0.5">
+          <p className="text-[8.5px]">
+            <strong className="text-black">Date:</strong> {dateStr}, {timeStr}
+          </p>
+          <p className="text-[9px]">
+            <strong className="text-black">Status:</strong>{" "}
+            {refundAmount > 0 ? (
+              <span className="font-black border border-black px-1.5 py-0.2 bg-slate-200 text-black">
+                REFUND DUE (₹{refundAmount.toLocaleString("en-IN")})
               </span>
+            ) : isPaid ? (
+              <span className="font-black underline text-black">PAID IN FULL ✓</span>
+            ) : (
+              <span className="font-black border border-black px-1.5 py-0.2 bg-slate-100 text-black">
+                PAYMENT DUE (₹{remainingAmount.toLocaleString("en-IN")})
+              </span>
+            )}
+          </p>
+          {data.paymentId && (
+            <p className="text-[8px] text-slate-700 truncate">Ref: {data.paymentId}</p>
+          )}
+        </div>
+      </div>
+
+      {/* ─── 3. ITEMIZED ORDER TABLE ─── */}
+      <div className="mb-1.5">
+        <table className="w-full text-[9px] leading-tight">
+          <thead>
+            <tr className="border-b border-black text-black font-bold">
+              <th className="text-left py-0.5">Item Description</th>
+              <th className="text-center py-0.5">Weight / Qty</th>
+              <th className="text-right py-0.5">Rate</th>
+              <th className="text-right py-0.5">Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 font-mono">
+            {(data.items || []).slice(0, 4).map((item, idx) => {
+              const wt = item.weightKg ?? item.quantity ?? 1;
+              const rate = item.pricePerKg ?? item.price ?? 580;
+              return (
+                <tr key={idx}>
+                  <td className="py-0.5 font-sans font-semibold text-black pr-2">
+                    {item.name}
+                  </td>
+                  <td className="py-0.5 text-center font-bold">
+                    {wt} {item.unit || "Kg"}
+                    {item.orderedWeightKg && Math.abs(item.orderedWeightKg - wt) >= 0.02 && (
+                      <span className="text-[7.5px] font-normal text-slate-600 ml-1">
+                        (Ord: {item.orderedWeightKg})
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-0.5 text-right">₹{rate}</td>
+                  <td className="py-0.5 text-right font-bold">₹{Number(item.total || 0).toLocaleString("en-IN")}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        {/* Total Summary Row */}
+        <div className="border-t border-black pt-1 mt-0.5 font-mono text-[8.5px]">
+          <div className="flex justify-between items-center font-black">
+            <span>
+              {hasWeightVariance ? (
+                <span>
+                  Scale Wt: <strong>{actualWeight.toFixed(2)} Kg</strong> (Ordered: {orderedWeight.toFixed(2)} Kg)
+                </span>
+              ) : actualWeight > 0 ? (
+                `Harvest Wt: ${actualWeight.toFixed(2)} Kg`
+              ) : (
+                "NET PAYABLE"
+              )}
+              {typeof data.deliveryFee === "number" && (
+                <span className="font-normal text-slate-700 ml-2">
+                  • Delivery: {data.deliveryFee > 0 ? `₹${data.deliveryFee}` : "FREE"}
+                </span>
+              )}
+            </span>
+            <span className="text-[11px]">
+              ACTUAL TOTAL: ₹{Number(data.grandTotal || 0).toLocaleString("en-IN")}
+            </span>
+          </div>
+
+          {paidAmount > 0 && (
+            <div className="flex justify-between text-[8px] text-slate-700 font-mono mt-0.5">
+              <span>Advance Paid ({data.paymentMethod || "Online / UPI"}):</span>
+              <span className="font-bold">₹{paidAmount.toLocaleString("en-IN")}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ─── 4. CATCH-WEIGHT RECONCILIATION & PAYMENT ACTION BANNER ─── */}
+      {refundAmount > 0 ? (
+        <div className="border border-black rounded px-2 py-1 mb-1.5 bg-slate-100 text-black leading-tight">
+          <div className="flex items-center justify-between text-[8.5px] font-black">
+            <span>💵 CASH REFUND DUE TO CUSTOMER:</span>
+            <span className="text-[10.5px] font-mono underline font-black">₹{refundAmount.toLocaleString("en-IN")}</span>
+          </div>
+          <p className="text-[7.5px] mt-0.5 font-semibold">
+            Client paid ₹{paidAmount.toLocaleString("en-IN")} • Actual net scale wt {actualWeight.toFixed(2)} Kg (₹{data.grandTotal.toLocaleString("en-IN")}) • 🛵 RIDER ACTION: Return ₹{refundAmount.toLocaleString("en-IN")} cash/UPI!
+          </p>
+        </div>
+      ) : remainingAmount > 0 ? (
+        <div className="border border-black rounded px-2 py-1 mb-1.5 bg-white text-black leading-tight">
+          <div className="flex items-center justify-between text-[8.5px] font-black">
+            <span>⚠️ PAYMENT DUE ON DELIVERY:</span>
+            <span className="text-[10.5px] font-mono font-black">₹{remainingAmount.toLocaleString("en-IN")}</span>
+          </div>
+          <p className="text-[7.5px] mt-0.5">
+            {paidAmount > 0
+              ? `Advance Paid: ₹${paidAmount.toLocaleString("en-IN")} • Actual Total: ₹${data.grandTotal.toLocaleString("en-IN")} • Balance Due: ₹${remainingAmount.toLocaleString("en-IN")}`
+              : "Order not prepaid • Collect Cash or ask customer to scan locked UPI QR below"}
+          </p>
+        </div>
+      ) : (
+        <div className="border border-black rounded px-2 py-1 mb-1.5 bg-slate-50 text-black text-[8.5px] leading-tight flex items-center justify-between">
+          <span className="font-bold">✓ PAID IN FULL (PREPAID):</span>
+          <span className="font-mono font-bold">₹{Number(data.grandTotal || 0).toLocaleString("en-IN")} • DO NOT COLLECT PAYMENT</span>
+        </div>
+      )}
+
+      {/* ─── 5. VISCERAL LOSS EDUCATION NOTICE (USER MANDATE) ─── */}
+      <div className="bg-slate-50 border border-slate-400 rounded px-2 py-1 mb-1.5 text-[8px] leading-snug">
+        <p className="font-bold text-black">
+          ⚖️ Net Weight &amp; Visceral Loss Notice (Cleaned &amp; Gutted Trout):
+        </p>
+        <p className="text-slate-800">
+          Fresh trout is weighed whole at harvest. During hygienic cleaning &amp; gutting, internal viscera and gills are removed, naturally resulting in a <strong>~12% to 18%</strong> weight reduction. You receive 100% clean, prime, ready-to-cook meat with zero kitchen waste!
+        </p>
+      </div>
+
+      {/* ─── 6. FRESH TROUT CULINARY TIPS & CARE ─── */}
+      <div className="border border-slate-400 rounded px-2 py-1 mb-1.5 text-[7.8px] leading-tight">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <p className="font-bold text-black">✅ DO&apos;S (Gourmet Tips):</p>
+            <ul className="text-slate-800 list-disc pl-3 space-y-0.5">
+              <li>Store in refrigerator (0°C–4°C) to lock in natural sweetness.</li>
+              <li>Cook fresh within 24–48h for peak mountain flavour.</li>
+              <li>Rinse gently in cold water; cooks tender &amp; fast (6–8 mins)!</li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-bold text-black">❌ DON&apos;TS:</p>
+            <ul className="text-slate-800 list-disc pl-3 space-y-0.5">
+              <li>Do NOT wash with warm or hot water (keeps meat firm).</li>
+              <li>Do NOT leave standing at room temperature.</li>
+              <li>Do NOT refreeze once thawed (preserves flaky texture).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* ─── 7. CLASSIC FOOTER + LATEST GPS PIN QR + PAYMENT SEAL / UPI QR ─── */}
+      <div className="flex items-center justify-between gap-2 border-t-2 border-black pt-1.5 mt-0.5">
+        <div className="text-[7.8px] text-slate-700 leading-tight min-w-0">
+          <p className="font-black text-black text-[8.5px]">Urban Trout RAS Aquaculture Farm</p>
+          <p>Near R. P. School Girls Wing, Malabagh, Srinagar</p>
+          <p className="font-mono text-[7px] text-slate-600">
+            Live mountain spring harvest • Best enjoyed fresh within 48 hours
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Customer Latest GPS Location QR */}
+          {locationQrUrl ? (
+            <div className="border border-black rounded px-1.5 py-0.5 bg-white flex items-center gap-1.5">
+              <div className="w-[15.5mm] h-[15.5mm] border border-slate-400 p-0.5 bg-white shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={locationQrUrl} alt="Customer GPS Pin QR" className="w-full h-full object-contain" />
+              </div>
+              <div className="text-left leading-tight max-w-[26mm]">
+                <span className="text-[7.5px] font-black block text-black uppercase">📍 GPS Pin QR</span>
+                <span className="text-[6.5px] block text-slate-700">Scan for Maps</span>
+                {coordsDisplay && (
+                  <span className="text-[6px] font-mono block text-slate-700 truncate">
+                    {coordsDisplay}
+                  </span>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="border border-black rounded px-2 py-1 mb-1.5 bg-slate-100 text-black flex items-center justify-between text-[8px] font-black">
-              <span>✓ PAID IN FULL ({data.paymentMethod || "PREPAID ONLINE"})</span>
-              <span className="font-mono">₹{Number(data.grandTotal || 0).toLocaleString("en-IN")} • DO NOT COLLECT CASH</span>
+            <div className="border border-dashed border-slate-500 rounded px-2 py-1 bg-slate-50 text-center">
+              <span className="text-[7px] font-black block text-black">NO GPS PIN</span>
+              <span className="text-[6px] block text-slate-600">Add in Editor</span>
             </div>
           )}
 
-          {/* Compact Care + Visceral Weight Notice (Side-by-Side, zero overflow) */}
-          <div className="grid grid-cols-2 gap-1.5 text-[7px] leading-tight">
-            <div className="border border-slate-400 rounded p-1.5 bg-slate-50">
-              <p className="font-black text-black mb-0.5">⚖️ Live Weight &amp; Cleaning Note</p>
-              <p className="text-slate-800">
-                Weighed live at harvest; hygienic descaling &amp; gutting removes viscera/gills (~12–18% dressing loss). 100% pan-ready steaks.
-              </p>
-            </div>
-            <div className="border border-slate-400 rounded p-1.5 bg-white">
-              <p className="font-black text-black mb-0.5">❄️ Storage &amp; Cooking Care</p>
-              <p className="text-slate-800">
-                Keep chilled (0–4°C), rinse cold water only, cook within 24–48h (6–8 mins). Do NOT wash warm or refreeze once thawed.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN: GPS LOCATION QR + PAYMENT/PREPAID SEAL */}
-        <div className="flex flex-col justify-between border-l-2 border-dashed border-slate-400 pl-2.5">
-          {/* Customer Latest GPS QR Block */}
-          <div className="border-2 border-black rounded-md p-1.5 text-center bg-white flex flex-col items-center">
-            <span className="inline-block w-full bg-black text-white text-[8px] font-black uppercase tracking-wider py-0.5 rounded-sm mb-1">
-              📍 SCAN FOR GPS PIN
-            </span>
-
-            {locationQrUrl ? (
-              <>
-                <div className="w-[29mm] h-[29mm] border border-black p-0.5 bg-white flex items-center justify-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={locationQrUrl}
-                    alt="Customer GPS Location QR"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <p className="text-[7.5px] font-black text-black mt-1 leading-tight">
-                  GOOGLE MAPS NAVIGATION
-                </p>
-                <p className="text-[7px] font-mono text-slate-700 leading-tight break-all max-w-full">
-                  {coordsDisplay || "Latest Shared Pin"}
-                </p>
-              </>
-            ) : (
-              <div className="w-[29mm] h-[29mm] border border-dashed border-slate-500 bg-slate-50 flex flex-col items-center justify-center p-1 text-center">
-                <span className="text-[9px] font-black text-black">NO GPS PIN</span>
-                <span className="text-[7px] text-slate-700 mt-0.5 leading-tight">
-                  Add pin in Edit Details or call customer
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Right: COD Payment QR / Refund Box / Verified Prepaid Seal */}
+          {/* Classic Payment Verification / COD UPI QR */}
           {refundAmount > 0 ? (
-            <div className="border-2 border-black rounded-md p-1.5 text-center bg-slate-100 mt-1.5">
-              <span className="text-[8px] font-black block text-black">💵 REFUND AT DOORSTEP</span>
-              <span className="text-[11px] font-mono font-black block text-black my-0.5">
-                ₹{refundAmount.toLocaleString("en-IN")}
-              </span>
-              <span className="text-[7px] font-mono block text-slate-700">
-                [ ] Cash   [ ] UPI Returned
-              </span>
+            <div className="border border-black px-2 py-1 rounded text-center bg-slate-100">
+              <span className="text-[8px] font-black block">💵 CASH REFUND HANDOVER</span>
+              <span className="text-[7px] font-mono block">Rider Handover: [ ] Cash  [ ] UPI</span>
+              <span className="text-[7px] font-mono block font-bold">₹{refundAmount.toLocaleString("en-IN")} Returned</span>
             </div>
           ) : remainingAmount > 0 ? (
-            <div className="border-2 border-black rounded-md p-1.5 text-center bg-white mt-1.5 flex flex-col items-center">
-              <span className="text-[7.5px] font-black uppercase text-black block mb-0.5">
-                COLLECT VIA UPI • ₹{remainingAmount.toLocaleString("en-IN")}
-              </span>
-              <div className="w-[18mm] h-[18mm] border border-black p-0.5 bg-white">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={paymentQrUrl} alt="Locked Payment UPI QR" className="w-full h-full object-contain" />
+            <div className="border border-black rounded px-1.5 py-0.5 bg-white flex items-center gap-1.5">
+              <div className="text-right text-[7px] font-mono leading-tight">
+                <span className="font-black block text-black text-[7.5px]">LOCKED UPI QR</span>
+                <span className="font-black block text-black text-[9px]">₹{remainingAmount.toLocaleString("en-IN")}</span>
+                <span className="text-[6px] block text-slate-600 truncate max-w-[24mm]">{upi}</span>
+                <span className="text-[5.5px] block text-slate-500">GPay / mPay / PhonePe</span>
               </div>
-              <span className="text-[6.5px] font-mono text-slate-700 mt-0.5 truncate max-w-full">
-                {upi}
-              </span>
+              <div className="w-[15.5mm] h-[15.5mm] border border-black p-0.5 bg-white shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={paymentQrUrl} alt="Locked UPI QR" className="w-full h-full object-contain" />
+              </div>
             </div>
           ) : (
-            <div className="border-2 border-black rounded-md p-1.5 bg-slate-100 mt-1.5 text-center">
-              <div className="flex items-center justify-center gap-1">
-                <span className="text-[9px] font-black uppercase tracking-wider text-black">
+            <div className="border border-black px-2 py-1 rounded text-center bg-slate-100 flex items-center justify-between gap-1.5">
+              <div className="text-left leading-tight">
+                <span className="text-[8px] font-black uppercase tracking-wider block">
                   ✓ VERIFIED PREPAID
                 </span>
+                <span className="text-[6.5px] font-mono text-slate-700 block">
+                  {data.paymentMethod || "Online / UPI"}
+                </span>
+                <span className="text-[6px] font-mono text-slate-600 block">
+                  Do Not Collect Payment
+                </span>
               </div>
-              <p className="text-[7.5px] font-mono font-bold text-black mt-0.5">
-                {data.paymentMethod || "Online / UPI"}
-              </p>
-              {data.paymentId && (
-                <p className="text-[6.5px] font-mono text-slate-700 truncate">
-                  {data.paymentId}
-                </p>
-              )}
-              <p className="text-[6.5px] font-black uppercase border-t border-slate-400 pt-0.5 mt-0.5 text-black">
-                Zero Cash Collection
-              </p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/urban-trout-seal.png"
+                alt="Seal"
+                className="w-9 h-9 object-contain mix-blend-multiply opacity-90 shrink-0"
+              />
             </div>
           )}
         </div>
@@ -471,11 +499,10 @@ function HalfA4InvoiceSlip({
 }
 
 /**
- * Canon MF244dw 2-Up Half-A4 Invoice & Rider Dispatch Sheet
- * - Supports Top Half Only (save ½ A4 paper to reinsert next time),
- *   Bottom Half Only (print on the remaining half of an A4 sheet),
- *   and Full Sheet (2 copies: Customer + Rider, or 2 distinct batch orders per page).
- * - Full inline edit drawer for customer name, phone, address, GPS pin (live QR), slot, notes & weights.
+ * Canon MF244dw 2-Up Half-A4 Invoice Sheet
+ * - Classic Urban Trout Invoice UI sized neatly into Top Half / Bottom Half of an A4 page
+ *   so an A4 sheet used once in Top Half can be reinserted for Bottom Half next time.
+ * - Full inline editor + live Google Maps link/short-URL resolution to QR + Save to Order.
  */
 export default function FourUpInvoiceSheet({
   invoices,
@@ -493,7 +520,10 @@ export default function FourUpInvoiceSheet({
   const [activeEditIdx, setActiveEditIdx] = useState<number>(0);
   const [savingOrder, setSavingOrder] = useState<boolean>(false);
   const [saveMessage, setSaveMessage] = useState<string>("");
+  const [resolvingMaps, setResolvingMaps] = useState<boolean>(false);
+  const [mapsResolveStatus, setMapsResolveStatus] = useState<string>("");
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  const lastResolvedInputRef = useRef<string>("");
 
   // Sync if caller passes different invoices
   useEffect(() => {
@@ -501,6 +531,7 @@ export default function FourUpInvoiceSheet({
     setLayoutMode(invoices.length === 1 ? "top_half" : "full_sheet");
     setActiveEditIdx(0);
     setSaveMessage("");
+    setMapsResolveStatus("");
   }, [invoices]);
 
   // Mount a dedicated body print portal when inside a scrollable modal so Chrome never clips pages
@@ -515,14 +546,65 @@ export default function FourUpInvoiceSheet({
 
   const currentEditSlip = editableSlips[activeEditIdx] || editableSlips[0];
 
+  // Auto-resolve short Google Maps URLs (maps.app.goo.gl, goo.gl/maps, /maps/place without query coords)
+  useEffect(() => {
+    const rawUrl = String(currentEditSlip?.locationUrl || "").trim();
+    if (!rawUrl || !isShortOrResolvableMapsUrl(rawUrl)) {
+      setResolvingMaps(false);
+      setMapsResolveStatus("");
+      return;
+    }
+
+    const token = extractRawMapsUrlToken(rawUrl);
+    if (!token || lastResolvedInputRef.current === token) return;
+
+    const timer = setTimeout(async () => {
+      lastResolvedInputRef.current = token;
+      setResolvingMaps(true);
+      setMapsResolveStatus("Resolving Google Maps link…");
+      try {
+        const res = await fetch(`/api/resolve-maps-url?url=${encodeURIComponent(token)}`);
+        const data = await res.json();
+        if (data?.success && data?.lat && data?.lng) {
+          const cleanNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${data.lat},${data.lng}`;
+          const coordText = `${Number(data.lat).toFixed(4)}, ${Number(data.lng).toFixed(4)}`;
+          setEditableSlips((prev) =>
+            prev.map((slip, idx) =>
+              idx === activeEditIdx
+                ? { ...slip, locationUrl: cleanNavUrl, locationLabel: coordText }
+                : slip
+            )
+          );
+          setMapsResolveStatus(`Resolved pin: ${coordText} ✓`);
+        } else {
+          setMapsResolveStatus("Could not extract exact pin — paste coordinates or full Maps URL");
+        }
+      } catch {
+        setMapsResolveStatus("Could not reach Maps resolver — QR will use short link directly");
+      } finally {
+        setResolvingMaps(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [currentEditSlip?.locationUrl, activeEditIdx]);
+
   const updateSlipField = (idx: number, patch: Partial<InvoiceSlipData>) => {
     setEditableSlips((prev) =>
       prev.map((slip, i) => {
         if (i !== idx) return slip;
         const merged = { ...slip, ...patch };
         if (patch.locationUrl !== undefined) {
-          const norm = normalizeMapsUrlForQr(patch.locationUrl);
-          merged.locationLabel = extractCoordsFromMapsUrl(norm) || (norm ? "Custom Map Pin" : "");
+          const raw = String(patch.locationUrl || "");
+          if (isShortOrResolvableMapsUrl(raw)) {
+            // Keep editable raw text while async resolver fetches exact coordinates
+            merged.locationUrl = raw;
+            merged.locationLabel = "Google Maps Link";
+          } else {
+            const norm = normalizeMapsUrlForQr(raw);
+            merged.locationUrl = norm || raw;
+            merged.locationLabel = extractCoordsFromMapsUrl(norm) || (norm ? "Custom Map Pin" : "");
+          }
         }
         return merged;
       })
@@ -657,7 +739,7 @@ export default function FourUpInvoiceSheet({
               {/* SLOT 1: TOP HALF */}
               <div style={{ height: "144.5mm", width: "100%" }}>
                 {topSlip ? (
-                  <HalfA4InvoiceSlip
+                  <ClassicHalfA4InvoiceSlip
                     data={topSlip}
                     isBottomHalf={false}
                     copyLabel={
@@ -677,7 +759,7 @@ export default function FourUpInvoiceSheet({
               {/* SLOT 2: BOTTOM HALF */}
               <div style={{ height: "144.5mm", width: "100%" }}>
                 {bottomSlip ? (
-                  <HalfA4InvoiceSlip
+                  <ClassicHalfA4InvoiceSlip
                     data={bottomSlip}
                     isBottomHalf={true}
                     copyLabel={
@@ -700,6 +782,8 @@ export default function FourUpInvoiceSheet({
     </div>
   );
 
+  const previewLocationUrl = normalizeMapsUrlForQr(currentEditSlip?.locationUrl);
+
   return (
     <div className="space-y-4">
       {/* ─── OPERATOR PRINT & EDIT BAR (Hidden during printing) ─── */}
@@ -718,7 +802,7 @@ export default function FourUpInvoiceSheet({
                   </span>
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  2 roomy slips per A4 • GPS Pin QR for rider • Inline editable before printing
+                  Classic invoice UI • 2 per A4 sheet • Customer GPS Pin QR • Inline editable
                 </p>
               </div>
             </div>
@@ -805,7 +889,7 @@ export default function FourUpInvoiceSheet({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    ✏️ Editing Slip Label
+                    ✏️ Editing Slip Details
                   </span>
                   {editableSlips.length > 1 && (
                     <div className="flex items-center gap-1 flex-wrap">
@@ -834,7 +918,9 @@ export default function FourUpInvoiceSheet({
                   <button
                     type="button"
                     onClick={() => {
+                      lastResolvedInputRef.current = "";
                       setEditableSlips(invoices.map(enrichInitialSlip));
+                      setMapsResolveStatus("");
                       setSaveMessage("Reset to original order data");
                     }}
                     className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium cursor-pointer"
@@ -925,19 +1011,37 @@ export default function FourUpInvoiceSheet({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-between mb-1">
+                  <label className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-between gap-2 mb-1">
                     <span>📍 Customer GPS Link or Coords (QR Auto-Updates)</span>
-                    {normalizeMapsUrlForQr(currentEditSlip.locationUrl) ? (
-                      <span className="text-emerald-400">QR Ready ✓</span>
-                    ) : (
-                      <span className="text-amber-400">Paste Google Maps URL or lat, lng</span>
-                    )}
+                    <span className="flex items-center gap-2">
+                      {resolvingMaps ? (
+                        <span className="text-cyan-300">Resolving link…</span>
+                      ) : mapsResolveStatus ? (
+                        <span className={mapsResolveStatus.includes("✓") ? "text-emerald-400" : "text-amber-300"}>
+                          {mapsResolveStatus}
+                        </span>
+                      ) : previewLocationUrl ? (
+                        <span className="text-emerald-400">QR Ready ✓</span>
+                      ) : (
+                        <span className="text-amber-400">Paste Google Maps URL or lat, lng</span>
+                      )}
+                      {previewLocationUrl && (
+                        <a
+                          href={previewLocationUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-cyan-400 hover:underline normal-case"
+                        >
+                          Test Pin ↗
+                        </a>
+                      )}
+                    </span>
                   </label>
                   <input
                     type="text"
                     value={currentEditSlip.locationUrl || ""}
                     onChange={(e) => updateSlipField(activeEditIdx, { locationUrl: e.target.value })}
-                    placeholder="https://www.google.com/maps/dir/?api=1&destination=34.1445,74.8245 or 34.1445, 74.8245"
+                    placeholder="Paste maps.app.goo.gl/..., full Google Maps URL, or 34.1445, 74.8245"
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-[11px] focus:border-cyan-400 focus:outline-none"
                   />
                 </div>

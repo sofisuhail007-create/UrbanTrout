@@ -2,39 +2,92 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-function extractCoordsFromText(text: string): { lat: number; lng: number } | null {
+function isInKashmirBounds(lat: number, lng: number): boolean {
+  return lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77;
+}
+
+function isAllowedGoogleMapsHost(rawUrl: string): URL | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "maps.app.goo.gl" ||
+      host === "app.goo.gl" ||
+      (host === "goo.gl" && u.pathname.startsWith("/maps")) ||
+      host === "g.co" ||
+      /^maps\.google\.[a-z.]{2,}$/.test(host) ||
+      /^(?:www\.|consent\.)?google\.[a-z.]{2,}$/.test(host)
+    ) {
+      return u;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractMapsUrlToken(rawInput: string): string {
+  const s = String(rawInput || "").trim();
+  if (!s) return "";
+  const full = s.match(/https?:\/\/\S+/i);
+  if (full) return full[0].replace(/[),.;\]]+$/, "");
+  const bare = s.match(/\b(?:maps\.app\.goo\.gl|goo\.gl\/maps|app\.goo\.gl|maps\.google\.[a-z.]+|(?:www\.)?google\.[a-z.]+\/maps|g\.co)\S*/i);
+  if (bare) return `https://${bare[0].replace(/[),.;\]]+$/, "")}`;
+  return s;
+}
+
+function decodeHtmlAndUri(text: string): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    decoded = text.replace(/%2C/gi, ",").replace(/%20/gi, " ");
+  }
+  return decoded.replace(/&amp;/gi, "&").replace(/\+/g, " ");
+}
+
+function extractCoordsFromText(text: string, { allowLoosePair = true }: { allowLoosePair?: boolean } = {}): { lat: number; lng: number } | null {
   if (!text) return null;
 
-  // 1. Google Maps @lat,lng
-  const atMatch = text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (atMatch) {
-    const lat = parseFloat(atMatch[1]);
-    const lng = parseFloat(atMatch[2]);
-    if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
+  const decoded = decodeHtmlAndUri(text);
+
+  // 1. Exact Google Maps pin (!3dLAT!4dLNG) — prioritized above @LAT,LNG viewport center
+  for (const m of decoded.matchAll(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/g)) {
+    const lat = parseFloat(m[1]);
+    const lng = parseFloat(m[2]);
+    if (isInKashmirBounds(lat, lng)) return { lat, lng };
   }
 
-  // 2. Google Maps search/lat,+lng or place/lat,+lng
-  const searchMatch = text.match(/(?:search|place)\/(-?\d+\.\d+)[,\s+/%20]+(-?\d+\.\d+)/i);
-  if (searchMatch) {
-    const lat = parseFloat(searchMatch[1]);
-    const lng = parseFloat(searchMatch[2]);
-    if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
+  // 2. Query params: ?q=, destination=, query=, ll=, sll=, center= (handles URL-encoded %2C / staticmap)
+  for (const m of decoded.matchAll(/[?&](?:q|ll|sll|center|query|destination)=(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)/gi)) {
+    const lat = parseFloat(m[1]);
+    const lng = parseFloat(m[2]);
+    if (isInKashmirBounds(lat, lng)) return { lat, lng };
   }
 
-  // 3. Query param ?q=lat,lng or ?q=lat+lng or destination=...
-  const qMatch = text.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)[,\s+/%20]+(-?\d+\.\d+)/i);
-  if (qMatch) {
-    const lat = parseFloat(qMatch[1]);
-    const lng = parseFloat(qMatch[2]);
-    if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
+  // 3. Google Maps search/lat,lng or place/lat,lng or dir/.../lat,lng
+  for (const m of decoded.matchAll(/\/(?:search|place|dir)\/[^@\n]*?(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/gi)) {
+    const lat = parseFloat(m[1]);
+    const lng = parseFloat(m[2]);
+    if (isInKashmirBounds(lat, lng)) return { lat, lng };
   }
 
-  // 4. Any pair of decimal coordinates in text
-  const pairMatch = text.match(/(-?\d{1,2}\.\d{3,})[,\s+/%20]+(-?\d{1,3}\.\d{3,})/);
-  if (pairMatch) {
-    const lat = parseFloat(pairMatch[1]);
-    const lng = parseFloat(pairMatch[2]);
-    if (lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77) return { lat, lng };
+  // 4. Google Maps viewport @lat,lng fallback
+  for (const m of decoded.matchAll(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/g)) {
+    const lat = parseFloat(m[1]);
+    const lng = parseFloat(m[2]);
+    if (isInKashmirBounds(lat, lng)) return { lat, lng };
+  }
+
+  if (!allowLoosePair) return null;
+
+  // 5. Any pair of decimal coordinates in URL/text
+  for (const m of decoded.matchAll(/(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/g)) {
+    const lat = parseFloat(m[1]);
+    const lng = parseFloat(m[2]);
+    if (isInKashmirBounds(lat, lng)) return { lat, lng };
   }
 
   return null;
@@ -49,32 +102,90 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Missing url parameter" }, { status: 400 });
     }
 
-    const cleanUrl = targetUrl.trim();
+    const extracted = extractMapsUrlToken(targetUrl);
 
-    // Direct coords check first
-    const directCoords = extractCoordsFromText(cleanUrl);
+    // Direct coords check first (before any network hop)
+    const directCoords = extractCoordsFromText(targetUrl) || extractCoordsFromText(extracted);
     if (directCoords) {
-      return NextResponse.json({ success: true, ...directCoords });
+      return NextResponse.json({
+        success: true,
+        ...directCoords,
+        resolvedUrl: `https://www.google.com/maps/dir/?api=1&destination=${directCoords.lat},${directCoords.lng}`,
+      });
     }
 
-    // Follow redirect on server side for short links
-    const response = await fetch(cleanUrl, {
-      method: "GET",
-      redirect: "follow",
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      },
-      signal: AbortSignal.timeout(6000),
-    });
+    let currentUrl = extracted;
+    let finalHtml = "";
 
-    const finalUrl = response.url || "";
-    let coords = extractCoordsFromText(finalUrl);
+    // Follow up to 5 hops manually across verified Google Maps domains so ?g_st= and JS/HTML redirects never drop intermediate locations
+    for (let hop = 0; hop < 5; hop++) {
+      const safeUrl = isAllowedGoogleMapsHost(currentUrl);
+      if (!safeUrl) {
+        return NextResponse.json(
+          { success: false, error: "Please paste a valid Google Maps link or coordinates" },
+          { status: 400 }
+        );
+      }
 
-    // If not found in final URL, inspect response HTML for coordinates
-    if (!coords) {
-      const html = await response.text();
-      coords = extractCoordsFromText(html);
+      const response = await fetch(safeUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          "Accept-Language": "en-IN,en;q=0.9",
+        },
+        signal: AbortSignal.timeout(6000),
+      });
+
+      const locHeader = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && locHeader) {
+        try {
+          currentUrl = new URL(locHeader, safeUrl).toString();
+        } catch {
+          break;
+        }
+        const hopCoords = extractCoordsFromText(currentUrl);
+        if (hopCoords) {
+          return NextResponse.json({
+            success: true,
+            lat: hopCoords.lat,
+            lng: hopCoords.lng,
+            resolvedUrl: `https://www.google.com/maps/dir/?api=1&destination=${hopCoords.lat},${hopCoords.lng}`,
+            expandedUrl: currentUrl,
+          });
+        }
+        continue;
+      }
+
+      finalHtml = await response.text();
+
+      // Check meta refresh or JS window.location in case Google serves an interstitial redirect page
+      const metaRefresh = finalHtml.match(/http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'\s>]+)/i);
+      if (metaRefresh?.[1]) {
+        const nextUrl = metaRefresh[1].replace(/&amp;/gi, "&");
+        if (isAllowedGoogleMapsHost(nextUrl) && nextUrl !== currentUrl) {
+          currentUrl = nextUrl;
+          const refreshCoords = extractCoordsFromText(currentUrl);
+          if (refreshCoords) {
+            return NextResponse.json({
+              success: true,
+              lat: refreshCoords.lat,
+              lng: refreshCoords.lng,
+              resolvedUrl: `https://www.google.com/maps/dir/?api=1&destination=${refreshCoords.lat},${refreshCoords.lng}`,
+              expandedUrl: currentUrl,
+            });
+          }
+          continue;
+        }
+      }
+
+      break;
+    }
+
+    let coords = extractCoordsFromText(currentUrl);
+    if (!coords && finalHtml) {
+      coords = extractCoordsFromText(finalHtml, { allowLoosePair: false });
     }
 
     if (coords) {
@@ -82,16 +193,17 @@ export async function GET(request: NextRequest) {
         success: true,
         lat: coords.lat,
         lng: coords.lng,
-        resolvedUrl: finalUrl,
+        resolvedUrl: `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}`,
+        expandedUrl: currentUrl,
       });
     }
 
     return NextResponse.json({
       success: false,
       error: "Could not find coordinates in this Google Maps link",
-      resolvedUrl: finalUrl,
+      resolvedUrl: currentUrl,
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: err?.message || "Failed to resolve Maps link" }, { status: 500 });
   }
 }
