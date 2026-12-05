@@ -60,11 +60,6 @@ interface FourUpInvoiceSheetProps {
   onSaveSlipToOrder?: (slip: InvoiceSlipData) => Promise<void> | void;
 }
 
-const COPY_LABELS = [
-  "TAX INVOICE • CUSTOMER COPY",
-  "DELIVERY SLIP • RIDER COPY",
-];
-
 function cleanLocalityLabel(loc?: string): string {
   const s = String(loc || "").trim();
   if (!s || /^(?:srinagar|kashmir|area\s*pending|payment\s*only|counter\s*qr|manual\s*qr|express\s*delivery|pending|n\/?a|unknown)$/i.test(s)) {
@@ -510,9 +505,42 @@ export default function FourUpInvoiceSheet({
   showControls = true,
   onSaveSlipToOrder,
 }: FourUpInvoiceSheetProps) {
+  const invoicesKey = invoices
+    .map((inv, idx) => `${inv.id || "row"}:${inv.invoiceNumber || inv.orderNumber || idx}`)
+    .join("|");
+  const prevInvoicesKeyRef = useRef<string>(invoicesKey);
+  const latestInvoicesRef = useRef<InvoiceSlipData[]>(invoices);
+  latestInvoicesRef.current = invoices;
+
+  const buildDraftMap = (slips: InvoiceSlipData[]) => {
+    const map: Record<number, { weight: string; fee: string; total: string; paid: string }> = {};
+    slips.forEach((s, idx) => {
+      const wt =
+        s.totalWeight !== undefined
+          ? s.totalWeight
+          : (s.items || []).reduce((sum, it) => sum + (Number(it.weightKg ?? it.quantity) || 0), 0);
+      const paid =
+        s.paidAmount !== undefined
+          ? s.paidAmount
+          : s.paymentStatus === "PAID"
+          ? s.grandTotal
+          : 0;
+      map[idx] = {
+        weight: wt ? String(wt) : "",
+        fee: s.deliveryFee !== undefined ? String(s.deliveryFee) : "0",
+        total: s.grandTotal !== undefined ? String(s.grandTotal) : "0",
+        paid: String(paid),
+      };
+    });
+    return map;
+  };
+
   const [editableSlips, setEditableSlips] = useState<InvoiceSlipData[]>(() =>
     invoices.map(enrichInitialSlip)
   );
+  const [numDrafts, setNumDrafts] = useState<
+    Record<number, { weight: string; fee: string; total: string; paid: string }>
+  >(() => buildDraftMap(invoices.map(enrichInitialSlip)));
   const [layoutMode, setLayoutMode] = useState<TwoUpLayoutMode>(
     invoices.length === 1 ? "top_half" : "full_sheet"
   );
@@ -524,15 +552,21 @@ export default function FourUpInvoiceSheet({
   const [mapsResolveStatus, setMapsResolveStatus] = useState<string>("");
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const lastResolvedInputRef = useRef<string>("");
+  const bottomHalfPreviewRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync if caller passes different invoices
+  // Sync ONLY when a genuinely different invoice or batch is opened (NEVER reset on parent 1-sec timer ticks!)
   useEffect(() => {
-    setEditableSlips(invoices.map(enrichInitialSlip));
-    setLayoutMode(invoices.length === 1 ? "top_half" : "full_sheet");
+    if (prevInvoicesKeyRef.current === invoicesKey) return;
+    prevInvoicesKeyRef.current = invoicesKey;
+    const enriched = latestInvoicesRef.current.map(enrichInitialSlip);
+    lastResolvedInputRef.current = "";
+    setEditableSlips(enriched);
+    setNumDrafts(buildDraftMap(enriched));
+    setLayoutMode(enriched.length === 1 ? "top_half" : "full_sheet");
     setActiveEditIdx(0);
     setSaveMessage("");
     setMapsResolveStatus("");
-  }, [invoices]);
+  }, [invoicesKey]);
 
   // Mount a dedicated body print portal when inside a scrollable modal so Chrome never clips pages
   useEffect(() => {
@@ -611,19 +645,66 @@ export default function FourUpInvoiceSheet({
     );
   };
 
-  const updateSlipWeightOrMoney = (
+  const updateNumericInput = (
     idx: number,
-    fields: { totalWeight?: number; deliveryFee?: number; grandTotal?: number; paidAmount?: number; paymentStatus?: string }
+    key: "weight" | "fee" | "total" | "paid",
+    rawStr: string
   ) => {
+    const parsedNum = parseFloat(rawStr);
+    const safeNum = Number.isFinite(parsedNum) ? parsedNum : 0;
+
+    const targetSlip = editableSlips[idx];
+    let autoUpdatedTotalStr: string | undefined;
+    if (targetSlip) {
+      const currentWeight =
+        targetSlip.totalWeight !== undefined
+          ? targetSlip.totalWeight
+          : (targetSlip.items || []).reduce((sum, it) => sum + (Number(it.weightKg ?? it.quantity) || 0), 0);
+      const currentFee = targetSlip.deliveryFee ?? 0;
+
+      if (key === "weight" && targetSlip.items.length > 0) {
+        const first = targetSlip.items[0];
+        const rate = first.pricePerKg ?? first.price ?? 580;
+        const itemTotal = Math.round(safeNum * rate);
+        const otherItemsSum = targetSlip.items.slice(1).reduce((s, it) => s + (it.total || 0), 0);
+        autoUpdatedTotalStr = String(itemTotal + otherItemsSum + currentFee);
+      } else if (key === "fee") {
+        const itemsSum = targetSlip.items.reduce((s, it) => s + (it.total || 0), 0);
+        autoUpdatedTotalStr = String(itemsSum + safeNum);
+      }
+    }
+
+    setNumDrafts((draftPrev) => {
+      const cur = draftPrev[idx] || { weight: "", fee: "0", total: "0", paid: "0" };
+      const updatedDraft = { ...cur, [key]: rawStr };
+      if ((key === "weight" || key === "fee") && autoUpdatedTotalStr !== undefined) {
+        updatedDraft.total = autoUpdatedTotalStr;
+      }
+      return { ...draftPrev, [idx]: updatedDraft };
+    });
+
     setEditableSlips((prev) =>
       prev.map((slip, i) => {
         if (i !== idx) return slip;
-        const nextWeight = fields.totalWeight !== undefined ? fields.totalWeight : (slip.totalWeight || 0);
-        const nextFee = fields.deliveryFee !== undefined ? fields.deliveryFee : (slip.deliveryFee || 0);
-        let nextTotal = fields.grandTotal !== undefined ? fields.grandTotal : slip.grandTotal;
+
+        const currentWeight =
+          slip.totalWeight !== undefined
+            ? slip.totalWeight
+            : (slip.items || []).reduce((sum, it) => sum + (Number(it.weightKg ?? it.quantity) || 0), 0);
+        const currentFee = slip.deliveryFee ?? 0;
+        const currentPaid =
+          slip.paidAmount !== undefined
+            ? slip.paidAmount
+            : slip.paymentStatus === "PAID"
+            ? slip.grandTotal
+            : 0;
+
+        const nextWeight = key === "weight" ? safeNum : currentWeight;
+        const nextFee = key === "fee" ? safeNum : currentFee;
+        let nextTotal = key === "total" ? safeNum : slip.grandTotal;
         let nextItems = slip.items;
 
-        if (fields.totalWeight !== undefined && slip.items.length > 0) {
+        if (key === "weight" && slip.items.length > 0) {
           const first = slip.items[0];
           const rate = first.pricePerKg ?? first.price ?? 580;
           const itemTotal = Math.round(nextWeight * rate);
@@ -632,20 +713,17 @@ export default function FourUpInvoiceSheet({
             ...slip.items.slice(1),
           ];
           const otherItemsSum = slip.items.slice(1).reduce((s, it) => s + (it.total || 0), 0);
-          if (fields.grandTotal === undefined) {
-            nextTotal = itemTotal + otherItemsSum + nextFee;
-          }
-        } else if (fields.deliveryFee !== undefined && fields.grandTotal === undefined) {
+          nextTotal = itemTotal + otherItemsSum + nextFee;
+        } else if (key === "fee") {
           const itemsSum = slip.items.reduce((s, it) => s + (it.total || 0), 0);
           nextTotal = itemsSum + nextFee;
         }
 
-        const nextPaid = fields.paidAmount !== undefined ? fields.paidAmount : (slip.paidAmount ?? 0);
+        const nextPaid = key === "paid" ? safeNum : currentPaid;
         const refundAmount = nextPaid > nextTotal ? nextPaid - nextTotal : 0;
         const balanceAmount = nextTotal > nextPaid ? nextTotal - nextPaid : 0;
         const paymentStatus =
-          fields.paymentStatus ??
-          (refundAmount > 0 ? "REFUND DUE" : nextPaid >= nextTotal && nextTotal > 0 ? "PAID" : "PAYMENT DUE");
+          refundAmount > 0 ? "REFUND DUE" : nextPaid >= nextTotal && nextTotal > 0 ? "PAID" : "PAYMENT DUE";
 
         return {
           ...slip,
@@ -683,12 +761,10 @@ export default function FourUpInvoiceSheet({
 
   if (editableSlips.length === 1) {
     const single = editableSlips[0];
-    if (layoutMode === "top_half") {
-      pages.push([single, null]);
-    } else if (layoutMode === "bottom_half") {
+    if (layoutMode === "bottom_half") {
       pages.push([null, single]);
     } else {
-      pages.push([single, single]);
+      pages.push([single, null]);
     }
   } else {
     for (let i = 0; i < editableSlips.length; i += 2) {
@@ -700,7 +776,7 @@ export default function FourUpInvoiceSheet({
     window.print();
   };
 
-  const renderPrintableSheets = (rootId: string) => (
+  const renderPrintableSheets = (rootId: string, isScreenPreview: boolean) => (
     <div id={rootId} className="space-y-6">
       {pages.map(([topSlip, bottomSlip], pageIdx) => {
         const showHorizontalCutLine = Boolean(topSlip); // When Bottom Half only, keep Top 50% 100% blank!
@@ -734,45 +810,57 @@ export default function FourUpInvoiceSheet({
               </div>
             )}
 
-            {/* 2-Row Half-A4 Grid */}
-            <div className="grid grid-rows-2 h-full w-full box-border">
+            {/* 2-Row Half-A4 Flex Column (Rock-solid 144.5mm + 144.5mm geometry in Chrome Print) */}
+            <div className="flex flex-col w-full box-border" style={{ height: "289mm", width: "100%" }}>
               {/* SLOT 1: TOP HALF */}
-              <div style={{ height: "144.5mm", width: "100%" }}>
+              <div style={{ height: "144.5mm", minHeight: "144.5mm", maxHeight: "144.5mm", width: "100%", flexShrink: 0 }}>
                 {topSlip ? (
                   <ClassicHalfA4InvoiceSlip
                     data={topSlip}
                     isBottomHalf={false}
-                    copyLabel={
-                      editableSlips.length === 1 && layoutMode === "full_sheet"
-                        ? COPY_LABELS[0]
-                        : undefined
-                    }
                   />
                 ) : (
                   <div
-                    className="bg-white pointer-events-none"
-                    style={{ height: "100%", width: "100%", backgroundColor: "#ffffff" }}
-                  />
+                    className="bg-white pointer-events-none flex items-center justify-center"
+                    style={{ height: "144.5mm", width: "100%", backgroundColor: "#ffffff" }}
+                  >
+                    {isScreenPreview && (
+                      <div className="print:hidden border-2 border-dashed border-slate-300 rounded-xl px-6 py-4 text-center text-slate-500 max-w-md">
+                        <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                          ⬆️ Top Half Kept 100% Blank (Zero Ink)
+                        </p>
+                        <p className="text-[11px] mt-1">
+                          Already printed the top half of an uncut A4 sheet? Feed it back in — your new invoice prints on the <strong>Bottom Half</strong> below.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
               {/* SLOT 2: BOTTOM HALF */}
-              <div style={{ height: "144.5mm", width: "100%" }}>
+              <div
+                ref={isScreenPreview && pageIdx === 0 ? bottomHalfPreviewRef : undefined}
+                style={{ height: "144.5mm", minHeight: "144.5mm", maxHeight: "144.5mm", width: "100%", flexShrink: 0 }}
+              >
                 {bottomSlip ? (
                   <ClassicHalfA4InvoiceSlip
                     data={bottomSlip}
                     isBottomHalf={true}
-                    copyLabel={
-                      editableSlips.length === 1 && layoutMode === "full_sheet"
-                        ? COPY_LABELS[1]
-                        : undefined
-                    }
                   />
                 ) : (
                   <div
-                    className="bg-white pointer-events-none"
-                    style={{ height: "100%", width: "100%", backgroundColor: "#ffffff" }}
-                  />
+                    className="bg-white pointer-events-none flex items-center justify-center"
+                    style={{ height: "144.5mm", width: "100%", backgroundColor: "#ffffff" }}
+                  >
+                    {isScreenPreview && (
+                      <div className="print:hidden border border-dashed border-slate-300 rounded-xl px-5 py-3 text-center text-slate-400">
+                        <p className="text-[11px] font-semibold">
+                          ✂️ Blank ½ A4 Sheet Remaining (Zero Ink Printed Here)
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -818,33 +906,26 @@ export default function FourUpInvoiceSheet({
                         ? "bg-cyan-500 text-slate-950 shadow-md"
                         : "text-slate-300 hover:text-white"
                     }`}
-                    title="Print 1 slip on Top Half only — cut along dashed line and insert blank remaining half next time!"
+                    title="Print 1 slip on Top Half only — cut along dashed line and reinsert the blank remaining half next time!"
                   >
                     ✂️ Top Half (Save ½ A4)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setLayoutMode("bottom_half")}
+                    onClick={() => {
+                      setLayoutMode("bottom_half");
+                      setTimeout(() => {
+                        bottomHalfPreviewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                      }, 60);
+                    }}
                     className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       layoutMode === "bottom_half"
                         ? "bg-cyan-500 text-slate-950 shadow-md"
                         : "text-slate-300 hover:text-white"
                     }`}
-                    title="Keep Top Half completely blank and print on Bottom Half of an already top-used A4 sheet"
+                    title="Keep Top Half completely blank and print on the Bottom Half of an already top-used uncut A4 sheet"
                   >
                     ⬇️ Bottom Half (2nd Use)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLayoutMode("full_sheet")}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      layoutMode === "full_sheet"
-                        ? "bg-cyan-500 text-slate-950 shadow-md"
-                        : "text-slate-300 hover:text-white"
-                    }`}
-                    title="Print Customer Copy on Top + Rider Copy on Bottom"
-                  >
-                    📄 2 Copies (Cust + Rider)
                   </button>
                 </div>
               )}
@@ -919,7 +1000,9 @@ export default function FourUpInvoiceSheet({
                     type="button"
                     onClick={() => {
                       lastResolvedInputRef.current = "";
-                      setEditableSlips(invoices.map(enrichInitialSlip));
+                      const resetSlips = invoices.map(enrichInitialSlip);
+                      setEditableSlips(resetSlips);
+                      setNumDrafts(buildDraftMap(resetSlips));
                       setMapsResolveStatus("");
                       setSaveMessage("Reset to original order data");
                     }}
@@ -1059,59 +1142,57 @@ export default function FourUpInvoiceSheet({
                   />
                 </div>
 
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
-                    Scale Wt (Kg) &amp; Del. Fee (₹)
-                  </label>
-                  <div className="flex gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
+                      Scale Wt (Kg)
+                    </label>
                     <input
                       type="number"
                       step="0.05"
-                      value={currentEditSlip.totalWeight ?? ""}
-                      onChange={(e) =>
-                        updateSlipWeightOrMoney(activeEditIdx, {
-                          totalWeight: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
+                      min="0"
+                      value={numDrafts[activeEditIdx]?.weight ?? ""}
+                      onChange={(e) => updateNumericInput(activeEditIdx, "weight", e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
+                      Del. Fee (₹)
+                    </label>
                     <input
                       type="number"
-                      value={currentEditSlip.deliveryFee ?? 0}
-                      onChange={(e) =>
-                        updateSlipWeightOrMoney(activeEditIdx, {
-                          deliveryFee: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
+                      min="0"
+                      value={numDrafts[activeEditIdx]?.fee ?? "0"}
+                      onChange={(e) => updateNumericInput(activeEditIdx, "fee", e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
-                    Total (₹) &amp; Paid Advance (₹)
-                  </label>
-                  <div className="flex gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
+                      Total (₹)
+                    </label>
                     <input
                       type="number"
-                      value={currentEditSlip.grandTotal ?? 0}
-                      onChange={(e) =>
-                        updateSlipWeightOrMoney(activeEditIdx, {
-                          grandTotal: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
+                      min="0"
+                      value={numDrafts[activeEditIdx]?.total ?? "0"}
+                      onChange={(e) => updateNumericInput(activeEditIdx, "total", e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-semibold block mb-1">
+                      Paid Advance (₹)
+                    </label>
                     <input
                       type="number"
-                      value={currentEditSlip.paidAmount ?? 0}
-                      onChange={(e) =>
-                        updateSlipWeightOrMoney(activeEditIdx, {
-                          paidAmount: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
+                      min="0"
+                      value={numDrafts[activeEditIdx]?.paid ?? "0"}
+                      onChange={(e) => updateNumericInput(activeEditIdx, "paid", e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:border-cyan-400 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1123,13 +1204,13 @@ export default function FourUpInvoiceSheet({
 
       {/* ─── SCREEN PREVIEW (Hidden on print when Portal handles body-level A4 pages) ─── */}
       <div className={showControls && portalTarget ? "print:hidden overflow-x-auto pb-2" : ""}>
-        {renderPrintableSheets("two-up-sheet-root")}
+        {renderPrintableSheets("two-up-sheet-root", true)}
       </div>
 
       {/* Clean body-level Print Portal for modal usage */}
       {showControls && portalTarget && createPortal(
         <div id="ut-two-up-print-portal" className="hidden print:block bg-white text-black">
-          {renderPrintableSheets("two-up-print-portal-sheets")}
+          {renderPrintableSheets("two-up-print-portal-sheets", false)}
         </div>,
         portalTarget
       )}

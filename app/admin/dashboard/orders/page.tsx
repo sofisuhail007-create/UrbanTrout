@@ -232,6 +232,10 @@ export default function OrdersPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [printModalOrders, setPrintModalOrders] = useState<Order[] | null>(null);
   const [upiId, setUpiId] = useState<string>("Vyapar.178760132267@hdfcbank");
+  const printModalSlips = useMemo(
+    () => (printModalOrders ? printModalOrders.map((o) => orderToSlipData(o, upiId, orders)) : []),
+    [printModalOrders, upiId, orders]
+  );
 
   // Catch-Weight Scale Modal State
   const [scaleModalOrder, setScaleModalOrder] = useState<Order | null>(null);
@@ -2580,7 +2584,7 @@ export default function OrdersPage() {
         >
           <div className="relative w-full max-w-5xl my-auto max-h-[92dvh] overflow-y-auto overscroll-contain">
             <FourUpInvoiceSheet
-              invoices={printModalOrders.map((o) => orderToSlipData(o, upiId, orders))}
+              invoices={printModalSlips}
               repeatSingle={printModalOrders.length === 1}
               onClose={() => setPrintModalOrders(null)}
               showControls={true}
