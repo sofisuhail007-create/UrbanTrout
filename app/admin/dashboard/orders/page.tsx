@@ -479,7 +479,7 @@ export default function OrdersPage() {
   const getDeliveryAlertText = (order: Order) => {
     const name = getCleanCustomerGreetingName(order.customer_name);
     const orderRefDisplay = getOrderRefLabel(order);
-    const locality = (order.customer_locality && !/^(?:srinagar|kashmir|area pending)$/i.test(order.customer_locality.trim()))
+    const locality = (order.customer_locality && !/^(?:srinagar|kashmir|area\s*pending|payment\s*only|counter\s*qr|manual\s*qr|direct\s*payment|express\s*delivery|pending|unknown|n\/?a|none)$/i.test(order.customer_locality.trim()))
       ? `${order.customer_locality} (the location shared above)`
       : "the location shared above";
     return `Hello ${name}! 🛵\n\nYour fresh trout order (${orderRefDisplay}) is OUT FOR DELIVERY!\n\nYour package has been freshly packed in 100% food-grade biodegradable polythene packaging (zero ice) and is en route to ${locality}.\n\nOur Express Delivery Executive is on the road. Please keep your phone active and reachable for a prompt doorstep handover.\n\nThank you for choosing Urban Trout! 🐟`;

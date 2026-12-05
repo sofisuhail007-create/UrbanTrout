@@ -42,8 +42,9 @@ const C = {
   outlineVar: "#3d4a53",
 };
 
-// 24 hours ISR cache - on-demand updates are handled instantly via revalidatePath()
-export const revalidate = 86400;
+// Always evaluate live IST business hours, Supabase store overrides, and live aquarium stock per request
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function WholeTroutPage() {
   // ── Fetch all product page data in ONE parallel batch (zero external API blocking!) ──

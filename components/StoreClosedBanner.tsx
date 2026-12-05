@@ -46,85 +46,124 @@ export default function StoreClosedBanner({
   const [isOpeningNow, setIsOpeningNow] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [liveOverride, setLiveOverride] = useState<{
+    nextOpenISO?: string;
+    nextOpenLabel?: string;
+    closedReason?: Props["closedReason"];
+    isFridayMaintenance?: boolean;
+  } | null>(null);
 
-  const isFarmMaintenance = closedReason === "farm_maintenance";
+  const effectiveNextOpenISO = liveOverride?.nextOpenISO ?? nextOpenISO;
+  const effectiveNextOpenLabel = liveOverride?.nextOpenLabel ?? nextOpenLabel;
+  const effectiveClosedReason = liveOverride?.closedReason ?? closedReason;
+  const effectiveIsFridayMaint = liveOverride?.isFridayMaintenance ?? isFridayMaintenance;
+
+  const isFarmMaintenance = effectiveClosedReason === "farm_maintenance";
   // Determine if closed for Friday maintenance
-  const isFridayNow = !isFarmMaintenance && (isFridayMaintenance !== undefined
-    ? isFridayMaintenance
+  const isFridayNow = !isFarmMaintenance && (effectiveIsFridayMaint !== undefined
+    ? effectiveIsFridayMaint
     : (() => {
         const utcMs = Date.now();
         const istOffsetMs = (5 * 60 + 30) * 60 * 1000;
         return new Date(utcMs + istOffsetMs).getUTCDay() === 5;
       })());
 
-  const isManualClose = !isFarmMaintenance && !isFridayNow && (!nextOpenISO || nextOpenLabel === "when we reopen" || closedReason === "manual");
+  const isManualClose = !isFarmMaintenance && !isFridayNow && (!effectiveNextOpenISO || effectiveNextOpenLabel === "when we reopen" || effectiveClosedReason === "manual");
   const isAnyMaintenance = isFarmMaintenance || isFridayNow;
 
-  // Purge any local navigation cache and reload the page cleanly
-  const triggerReload = useCallback((msg?: string) => {
+  // Purge any local navigation cache and reload the page cleanly (with session loop breaker)
+  const triggerReload = useCallback((msg?: string, manual = false) => {
+    if (typeof window === "undefined") return;
+
+    const RELOAD_GUARD_KEY = "ut_shop_reopen_reload";
+    const MAX_AUTO_RELOADS = 2;
+    const WINDOW_MS = 30000;
+
+    if (manual) {
+      try {
+        sessionStorage.removeItem(RELOAD_GUARD_KEY);
+      } catch {
+        // ignore storage access errors
+      }
+    } else {
+      try {
+        const raw = sessionStorage.getItem(RELOAD_GUARD_KEY);
+        const now = Date.now();
+        let state = raw ? JSON.parse(raw) : { count: 0, firstAt: now };
+        if (!state || typeof state.firstAt !== "number" || now - state.firstAt > WINDOW_MS) {
+          state = { count: 0, firstAt: now };
+        }
+        if (state.count >= MAX_AUTO_RELOADS) {
+          setIsOpeningNow(false);
+          setIsCheckingStatus(false);
+          setStatusMessage("Fresh catch catalog is ready — tap Refresh Shop Status below if the page still shows closed.");
+          return;
+        }
+        sessionStorage.setItem(RELOAD_GUARD_KEY, JSON.stringify({ count: state.count + 1, firstAt: state.firstAt }));
+      } catch {
+        // ignore storage access errors
+      }
+    }
+
     setIsOpeningNow(true);
     if (msg) setStatusMessage(msg);
 
-    if (typeof window !== "undefined") {
+    const purgeAndReload = async () => {
       try {
         if ("caches" in window) {
-          caches.keys().then((keys) => {
-            keys.forEach((key) => {
-              caches.open(key).then((cache) => {
-                cache.delete(window.location.href);
-                cache.delete(window.location.pathname);
-                cache.delete("/shop");
-                cache.delete("/shop/whole-trout");
-                cache.delete("/shop/gutted-trout");
-              });
-            });
-          });
+          const keys = await caches.keys();
+          await Promise.all(
+            keys.map(async (key) => {
+              const cache = await caches.open(key);
+              await Promise.all([
+                cache.delete(window.location.href),
+                cache.delete(window.location.pathname),
+                cache.delete("/shop"),
+                cache.delete("/shop/whole-trout"),
+                cache.delete("/shop/gutted-trout"),
+              ]);
+            })
+          );
         }
+        await fetch(window.location.href, { cache: "no-store" }).catch(() => {});
       } catch {
-        // ignore cache delete errors
+        // ignore cache errors
       }
+      window.location.reload();
+    };
 
-      // Reload page to fetch live store content
-      setTimeout(() => {
-        window.location.reload();
-      }, 800);
-    }
+    setTimeout(() => {
+      void purgeAndReload();
+    }, manual ? 250 : 750);
   }, []);
 
   useEffect(() => {
-    // 1. If target open time has already elapsed, store is open right now (e.g. stale cache or tab resume)
-    if (!isManualClose && nextOpenISO) {
-      const diff = new Date(nextOpenISO).getTime() - Date.now();
-      if (diff <= 0) {
-        triggerReload("Store is now open! Loading fresh catch...");
-        return;
-      }
-    }
+    let cancelled = false;
 
-    // 2. Countdown timer ticker
-    let timerId: ReturnType<typeof setInterval> | null = null;
-    if (!isManualClose && nextOpenISO) {
-      timerId = setInterval(() => {
-        const next = getCountdown(nextOpenISO);
-        setCountdown(next);
-        if (next.done) {
-          if (timerId) clearInterval(timerId);
-          triggerReload("Opening hours arrived! Loading store...");
-        }
-      }, 1000);
-    }
-
-    // 3. Status checker function to query the server
-    const checkLiveStoreStatus = async () => {
+    // 1. Query server store status first so stale cached closed pages never loop blindly on reload
+    const checkLiveStoreStatus = async (elapsedMsg?: string) => {
       try {
         const res = await fetch(`/api/store-status?t=${Date.now()}`, {
           cache: "no-store",
           headers: { Pragma: "no-cache" },
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.isOpen) {
-            triggerReload("Store is now open! Loading fresh catch...");
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && data.isOpen) {
+          triggerReload(elapsedMsg || "Store is now open! Loading fresh catch...");
+        } else if (!cancelled) {
+          setLiveOverride({
+            nextOpenISO: data.nextOpenISO || "",
+            nextOpenLabel: data.nextOpenLabel || "",
+            closedReason: data.closedReason,
+            isFridayMaintenance: Boolean(data.isFridayMaintenance),
+          });
+          if (data.nextOpenISO) {
+            setCountdown(getCountdown(data.nextOpenISO));
+          }
+          if (elapsedMsg) {
+            setIsOpeningNow(false);
+            setIsCheckingStatus(false);
           }
         }
       } catch {
@@ -132,14 +171,30 @@ export default function StoreClosedBanner({
       }
     };
 
-    // 4. Tab reactivation listeners (handles unlocking phone, returning from other tabs/apps, bfcache)
+    if (!isManualClose && effectiveNextOpenISO) {
+      const diff = new Date(effectiveNextOpenISO).getTime() - Date.now();
+      if (diff <= 0) {
+        void checkLiveStoreStatus("Store is now open! Loading fresh catch...");
+      }
+    }
+
+    // 2. Countdown timer ticker
+    let timerId: ReturnType<typeof setInterval> | null = null;
+    if (!isManualClose && effectiveNextOpenISO && new Date(effectiveNextOpenISO).getTime() > Date.now()) {
+      timerId = setInterval(() => {
+        const next = getCountdown(effectiveNextOpenISO);
+        setCountdown(next);
+        if (next.done) {
+          if (timerId) clearInterval(timerId);
+          void checkLiveStoreStatus("Opening hours arrived! Loading store...");
+        }
+      }, 1000);
+    }
+
+    // 3. Tab reactivation listeners (handles unlocking phone, returning from other tabs/apps, bfcache)
     const onTabActive = () => {
       if (document.visibilityState === "visible") {
-        if (!isManualClose && nextOpenISO && Date.now() >= new Date(nextOpenISO).getTime()) {
-          triggerReload("Welcome back! Store is now open, loading...");
-        } else {
-          checkLiveStoreStatus();
-        }
+        void checkLiveStoreStatus();
       }
     };
 
@@ -147,17 +202,20 @@ export default function StoreClosedBanner({
     window.addEventListener("pageshow", onTabActive);
     window.addEventListener("focus", onTabActive);
 
-    // 5. Periodic polling every 20s (catches manual admin reopen or scheduled clock rollover)
-    const pollId = setInterval(checkLiveStoreStatus, 20000);
+    // 4. Periodic polling every 20s (catches manual admin reopen or scheduled clock rollover)
+    const pollId = setInterval(() => {
+      void checkLiveStoreStatus();
+    }, 20000);
 
     return () => {
+      cancelled = true;
       if (timerId) clearInterval(timerId);
       clearInterval(pollId);
       document.removeEventListener("visibilitychange", onTabActive);
       window.removeEventListener("pageshow", onTabActive);
       window.removeEventListener("focus", onTabActive);
     };
-  }, [nextOpenISO, isManualClose, triggerReload]);
+  }, [effectiveNextOpenISO, isManualClose, triggerReload]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.hash === "#scheduled-catalog") {
@@ -278,7 +336,7 @@ export default function StoreClosedBanner({
             }}
           >
             {/* Moon / Maintenance / Sunrise Icon */}
-            {isOpeningNow || countdown.done ? (
+            {isOpeningNow ? (
               <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#72ddfd" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
               </svg>
@@ -333,7 +391,7 @@ export default function StoreClosedBanner({
                 WebkitTextFillColor: "transparent",
               }}
             >
-              {isOpeningNow || countdown.done
+              {isOpeningNow
                 ? "Opening Right Now!"
                 : isManualClose
                 ? "Taking a Break"
@@ -352,7 +410,7 @@ export default function StoreClosedBanner({
               margin: 0,
             }}
           >
-            {isOpeningNow || countdown.done ? (
+            {isOpeningNow || statusMessage ? (
               <span style={{ color: C.primary, fontWeight: 600 }}>
                 {statusMessage || "Operating hours have arrived! Opening our fresh catch catalog..."}
               </span>
@@ -362,19 +420,19 @@ export default function StoreClosedBanner({
               <>
                 Our farm &amp; vending center are currently closed for scheduled maintenance, RAS filtration backwashing, and biosecurity sanitation.
                 <br />
-                <strong style={{ color: C.onSurface }}>Fresh catch ordering will resume {nextOpenLabel || "as soon as maintenance concludes"}.</strong>
+                <strong style={{ color: C.onSurface }}>Fresh catch ordering will resume {effectiveNextOpenLabel || "as soon as maintenance concludes"}.</strong>
               </>
             ) : isFridayNow ? (
               <>
                 Our Vending Center and cold-chain express delivery operations are completely closed on Fridays for scheduled RAS maintenance, filtration backwashing, and biosecurity sanitation.
                 <br />
-                <strong style={{ color: C.onSurface }}>Fresh live harvest &amp; express delivery resume {nextOpenLabel || "tomorrow (Saturday) at 8:00 AM"}.</strong>
+                <strong style={{ color: C.onSurface }}>Fresh live harvest &amp; express delivery resume {effectiveNextOpenLabel || "tomorrow (Saturday) at 8:00 AM"}.</strong>
               </>
             ) : (
               <>
                 Our store is currently closed. We harvest fresh trout to order during business hours only.
                 <br />
-                <strong style={{ color: C.onSurface }}>Opens {nextOpenLabel}.</strong>
+                <strong style={{ color: C.onSurface }}>Opens {effectiveNextOpenLabel}.</strong>
               </>
             )}
           </p>
@@ -395,7 +453,7 @@ export default function StoreClosedBanner({
                 : "0 8px 40px rgba(0,0,0,0.3), inset 0 1px 0 rgba(114,221,253,0.05)",
             }}
           >
-            {isOpeningNow || countdown.done ? (
+            {isOpeningNow ? (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", padding: "1rem 0" }}>
                 <div
                   style={{
@@ -528,7 +586,7 @@ export default function StoreClosedBanner({
                 type="button"
                 onClick={() => {
                   setIsCheckingStatus(true);
-                  triggerReload("Checking store status & refreshing...");
+                  triggerReload("Checking store status & refreshing...", true);
                 }}
                 disabled={isCheckingStatus || isOpeningNow}
                 style={{
@@ -678,7 +736,7 @@ export default function StoreClosedBanner({
                 margin: 0,
               }}
             >
-              Farm operations are paused, but you can pre-book fresh live catch for <strong>{nextOpenLabel || "tomorrow"}</strong> and choose your delivery time slot!
+              Farm operations are paused, but you can pre-book fresh live catch for <strong>{effectiveNextOpenLabel || "tomorrow"}</strong> and choose your delivery time slot!
             </p>
 
             <a

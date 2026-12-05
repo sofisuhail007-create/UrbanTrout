@@ -8,8 +8,9 @@ import { supabase } from "@/lib/supabase";
 import { products } from "@/lib/data";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 
-// 24 hours ISR cache - on-demand updates are handled instantly via revalidatePath()
-export const revalidate = 86400;
+// Always evaluate live IST business hours, Supabase store overrides, and live aquarium stock per request
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const C = {
   bg: "#031018",

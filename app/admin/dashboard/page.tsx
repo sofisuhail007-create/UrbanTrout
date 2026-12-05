@@ -327,7 +327,7 @@ export default function DashboardPage() {
         msg = `Hello ${cleanName}! 🐟\n\nYour fresh trout order (#${orderNumber}) is now being prepared at Urban Trout Farm!\n\nOur team has initiated live harvest from our oxygenated mountain spring tanks in Malabagh. Express delivery is on track within our 2-hour window! 🛵`;
       } else if (action === "rider") {
         const currentOrder = orders.find((o) => o.id === orderId);
-        const locality = (currentOrder?.customer_locality && !/^(?:srinagar|kashmir|area pending)$/i.test(currentOrder.customer_locality.trim()))
+        const locality = (currentOrder?.customer_locality && !/^(?:srinagar|kashmir|area\s*pending|payment\s*only|counter\s*qr|manual\s*qr|direct\s*payment|express\s*delivery|pending|unknown|n\/?a|none)$/i.test(currentOrder.customer_locality.trim()))
           ? `${currentOrder.customer_locality} (the location shared above)`
           : "the location shared above";
         msg = `Hello ${cleanName}! 🛵\n\nYour fresh trout order (#${orderNumber}) is OUT FOR DELIVERY!\n\nYour package has been freshly packed in 100% food-grade biodegradable polythene packaging (zero ice) and is en route to ${locality}.\n\nOur Express Delivery Executive is on the road. Please keep your phone active and reachable for a prompt doorstep handover.\n\nThank you for choosing Urban Trout! 🐟`;

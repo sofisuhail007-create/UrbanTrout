@@ -1,4 +1,4 @@
-const CACHE_NAME = "urban-trout-v7";
+const CACHE_NAME = "urban-trout-v8";
 const STATIC_ASSETS = [
   "/favicon.ico",
   "/headerfooterlogo.png",
@@ -68,10 +68,8 @@ self.addEventListener("fetch", (event) => {
           // Fallback only if device is completely offline
           const cached = await caches.match(event.request);
           if (cached) return cached;
-          if (
-            url.pathname.startsWith("/admin") ||
-            url.pathname.startsWith("/qr") ||
-          ) {
+          if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/qr")) {
+            return new Response("Offline", { status: 503, statusText: "Offline" });
           }
           return caches.match("/favicon.ico");
         })
