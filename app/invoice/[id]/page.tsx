@@ -519,7 +519,7 @@ export default function PublicInvoicePage() {
                 className="py-2 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-cyan-500/20 cursor-pointer active:scale-95"
               >
                 <span className="material-symbols-outlined text-base">print</span>
-                Print A4 Sheet (4 Slips)
+                Print A4 Sheet (2-Up)
               </button>
             </div>
           </div>

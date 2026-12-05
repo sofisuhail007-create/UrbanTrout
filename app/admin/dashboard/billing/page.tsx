@@ -4851,10 +4851,10 @@ Helpline: +91 84910 06127`;
                   type="button"
                   onClick={() => setFourUpModalOpen(true)}
                   className="flex-1 sm:flex-initial py-2 px-2.5 sm:px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1 border border-[#333333] transition-all cursor-pointer"
-                  title="Print 4 slips on 1 A4 sheet using Canon MF244dw laser printer"
+                  title="Print 2 slips on 1 A4 sheet using Canon MF244dw laser printer (Half-A4 reusable)"
                 >
                   <span>🖨️</span>
-                  <span className="truncate">4-in-1 Sheet</span>
+                  <span className="truncate">2-in-1 Sheet</span>
                 </button>
 
                 <button
@@ -5128,7 +5128,7 @@ Helpline: +91 84910 06127`;
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
-          <div className="relative w-full max-w-4xl my-4">
+          <div className="relative w-full max-w-5xl my-4">
             <FourUpInvoiceSheet
               invoices={[
                 {
@@ -5172,7 +5172,7 @@ Helpline: +91 84910 06127`;
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
-          <div className="relative w-full max-w-4xl my-4">
+          <div className="relative w-full max-w-5xl my-4">
             <FourUpInvoiceSheet
               invoices={[catchWeightPrintSlip]}
               repeatSingle={true}

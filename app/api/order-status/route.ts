@@ -82,11 +82,15 @@ export async function POST(request: Request) {
     if (body.items !== undefined) updatePayload.items = body.items;
     if (body.total !== undefined) updatePayload.total = body.total;
     if (body.subtotal !== undefined) updatePayload.subtotal = body.subtotal;
+    if (body.delivery_fee !== undefined) updatePayload.delivery_fee = body.delivery_fee;
     if (body.notes !== undefined) updatePayload.notes = body.notes;
     if (body.paid_amount !== undefined) updatePayload.paid_amount = body.paid_amount;
     if (body.payment_status !== undefined) updatePayload.payment_status = body.payment_status;
     if (body.customer_name !== undefined) updatePayload.customer_name = body.customer_name;
     if (body.customer_phone !== undefined) updatePayload.customer_phone = body.customer_phone;
+    if (body.customer_locality !== undefined) updatePayload.customer_locality = body.customer_locality;
+    if (body.customer_address !== undefined) updatePayload.customer_address = body.customer_address;
+    const shouldNotifyCustomer = body.notifyCustomer !== false && Boolean(status);
 
     let query = client
       .from("orders")
@@ -117,42 +121,44 @@ export async function POST(request: Request) {
       }
     }
 
-    // 2. Trigger Customer Email if email exists
-    try {
-      if (customerEmail) {
-        await sendOrderStatusUpdateEmail({
-          orderNumber: String(updatedOrder.order_number),
-          customerName: updatedOrder.customer_name,
-          email: customerEmail,
-          phone: updatedOrder.customer_phone,
-          total: updatedOrder.total,
-        }, status);
+    // 2. Trigger Customer Email if email exists and status actually changed
+    if (shouldNotifyCustomer) {
+      try {
+        if (customerEmail) {
+          await sendOrderStatusUpdateEmail({
+            orderNumber: String(updatedOrder.order_number),
+            customerName: updatedOrder.customer_name,
+            email: customerEmail,
+            phone: updatedOrder.customer_phone,
+            total: updatedOrder.total,
+          }, status);
+        }
+      } catch (emailErr) {
+        console.warn("[order-status] Email notification failed (non-blocking):", emailErr);
       }
-    } catch (emailErr) {
-      console.warn("[order-status] Email notification failed (non-blocking):", emailErr);
-    }
 
-    // 4. Trigger Instant Web Push Notification to customer's phone/desktop
-    try {
-      const { sendPushToCustomer } = await import("@/lib/pushNotifications");
-      const pushMessages: Record<string, string> = {
-        processing: "Your Rainbow Trout has been harvested from our cold-water tanks & is being packed in clean food-grade packaging! 🐟",
-        out_for_delivery: "Your fresh catch is out for delivery with our express rider! 🛵",
-        delivered: "Your order has been delivered! Enjoy your fresh Rainbow Trout 🐟",
-        cancelled: "Your order has been cancelled. Please contact us on WhatsApp if you have questions.",
-      };
+      // 4. Trigger Instant Web Push Notification to customer's phone/desktop
+      try {
+        const { sendPushToCustomer } = await import("@/lib/pushNotifications");
+        const pushMessages: Record<string, string> = {
+          processing: "Your Rainbow Trout has been harvested from our cold-water tanks & is being packed in clean food-grade packaging! 🐟",
+          out_for_delivery: "Your fresh catch is out for delivery with our express rider! 🛵",
+          delivered: "Your order has been delivered! Enjoy your fresh Rainbow Trout 🐟",
+          cancelled: "Your order has been cancelled. Please contact us on WhatsApp if you have questions.",
+        };
 
-      if (pushMessages[status]) {
-        await sendPushToCustomer({
-          phone: updatedOrder.customer_phone,
-          email: customerEmail,
-          title: `Order #${updatedOrder.order_number} Update 🐟`,
-          body: pushMessages[status],
-          url: "/account",
-        });
+        if (pushMessages[status]) {
+          await sendPushToCustomer({
+            phone: updatedOrder.customer_phone,
+            email: customerEmail,
+            title: `Order #${updatedOrder.order_number} Update 🐟`,
+            body: pushMessages[status],
+            url: "/account",
+          });
+        }
+      } catch (pushErr) {
+        console.warn("[order-status] Push notification trigger error:", pushErr);
       }
-    } catch (pushErr) {
-      console.warn("[order-status] Push notification trigger error:", pushErr);
     }
 
     return NextResponse.json({ success: true, order: updatedOrder });

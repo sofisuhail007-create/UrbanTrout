@@ -6,6 +6,11 @@ import { adminFetch } from "@/lib/adminClient";
 import PaginationBar from "@/components/PaginationBar";
 import FourUpInvoiceSheet, { InvoiceSlipData } from "@/components/FourUpInvoiceSheet";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
+import {
+  parseOrderAddressMetadata,
+  resolveLatestCustomerMapsUrl,
+  normalizeMapsUrlForQr,
+} from "@/lib/slipLocation";
 
 function getOrderRefLabel(order: any): string {
   if (order?.customer_address) {
@@ -15,7 +20,7 @@ function getOrderRefLabel(order: any): string {
   return `#UT-WA-${order?.order_number || ""}`;
 }
 
-function orderToSlipData(order: Order, upi: string): InvoiceSlipData {
+function orderToSlipData(order: Order, upi: string, allOrders: Order[] = []): InvoiceSlipData {
   let totalOrderedWeight = 0;
   let totalActualWeight = 0;
 
@@ -44,7 +49,6 @@ function orderToSlipData(order: Order, upi: string): InvoiceSlipData {
     order.status === "out_for_delivery" ||
     order.status === "delivered";
 
-  // Advance paid amount: if customer paid online in advance, default to original ordered total
   const paidAmount: number =
     (order as any).paid_amount !== undefined
       ? Number((order as any).paid_amount)
@@ -58,13 +62,22 @@ function orderToSlipData(order: Order, upi: string): InvoiceSlipData {
   const refundAmount = paidAmount > grandTotal ? paidAmount - grandTotal : 0;
   const balanceAmount = grandTotal > paidAmount ? grandTotal - paidAmount : (isPaid ? 0 : grandTotal);
 
+  const parsedAddr = parseOrderAddressMetadata(order.customer_address);
+  const latestLoc = resolveLatestCustomerMapsUrl(order, allOrders);
+  const scheduledInfo = getScheduledInfo(order);
+
   return {
+    id: order.id,
     invoiceNumber: getOrderRefLabel(order).replace(/^#/, "") || String(order.order_number),
     orderNumber: order.order_number,
     customerName: order.customer_name || "Valued Customer",
     customerPhone: order.customer_phone || "",
-    customerAddress: order.customer_address || "",
+    customerAddress: parsedAddr.cleanAddress || "",
     customerLocality: order.customer_locality || "",
+    deliverySlot: scheduledInfo.text || parsedAddr.slotText || "",
+    distanceKm: (order as any).distance_km || parsedAddr.distanceText || "",
+    locationUrl: latestLoc.url,
+    locationLabel: latestLoc.label,
     createdAt: order.created_at,
     items,
     orderedWeight: totalOrderedWeight > 0 ? totalOrderedWeight : totalActualWeight,
@@ -85,6 +98,8 @@ function orderToSlipData(order: Order, upi: string): InvoiceSlipData {
       : /Manual UPI|MANUAL-PAY/i.test(order.customer_address || "")
       ? "Manual UPI Transfer"
       : "Cashfree Online / UPI",
+    paymentId: parsedAddr.paymentRefText || "",
+    notes: (order as any).notes || "",
     upiId: upi,
   };
 }
@@ -1071,7 +1086,7 @@ export default function OrdersPage() {
             )}
           </div>
 
-          {/* Quick Active Deliveries 4-Up button */}
+          {/* Quick Active Deliveries 2-Up button */}
           <button
             type="button"
             onClick={() => {
@@ -1085,10 +1100,10 @@ export default function OrdersPage() {
               setPrintModalOrders(active);
             }}
             className="px-3 py-1.5 rounded-lg bg-[#161616] hover:bg-[#222222] border border-[#333333] text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Print all active deliveries on Canon MF244dw (4 slips per A4 sheet)"
+            title="Print all active deliveries on Canon MF244dw (2 slips per A4 sheet)"
           >
             <span className="material-symbols-outlined text-xs">print</span>
-            <span>Print Active (4-Up)</span>
+            <span>Print Active (2-Up)</span>
           </button>
 
           {/* Batch Print Selected Button */}
@@ -1100,7 +1115,7 @@ export default function OrdersPage() {
                 setPrintModalOrders(selected);
               }}
               className="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-              title="Print selected orders on Canon MF244dw (4 slips per A4 sheet)"
+              title="Print selected orders on Canon MF244dw (2 slips per A4 sheet)"
             >
               <span className="material-symbols-outlined text-xs">print</span>
               <span>Print Selected ({selectedOrderIds.size})</span>
@@ -2571,7 +2586,7 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {/* ─── 4-UP BATCH INVOICE MODAL (CANON MF244DW) ─── */}
+      {/* ─── 2-UP BATCH INVOICE MODAL (CANON MF244DW) ─── */}
       {printModalOrders && printModalOrders.length > 0 && (
         <div
           onClick={(e) => {
@@ -2579,12 +2594,69 @@ export default function OrdersPage() {
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
-          <div className="relative w-full max-w-4xl my-auto max-h-[90dvh] overflow-y-auto overscroll-contain">
+          <div className="relative w-full max-w-5xl my-auto max-h-[92dvh] overflow-y-auto overscroll-contain">
             <FourUpInvoiceSheet
-              invoices={printModalOrders.map((o) => orderToSlipData(o, upiId))}
+              invoices={printModalOrders.map((o) => orderToSlipData(o, upiId, orders))}
               repeatSingle={printModalOrders.length === 1}
               onClose={() => setPrintModalOrders(null)}
               showControls={true}
+              onSaveSlipToOrder={async (editedSlip) => {
+                if (!editedSlip.id) return;
+                const origOrder = orders.find((o) => o.id === editedSlip.id);
+                const origAddrMeta = parseOrderAddressMetadata(origOrder?.customer_address);
+                const normGps = normalizeMapsUrlForQr(editedSlip.locationUrl);
+                const rebuiltParts = [editedSlip.customerAddress?.trim() || origAddrMeta.cleanAddress || editedSlip.customerLocality || "Srinagar"];
+                if (editedSlip.invoiceNumber) {
+                  const refToken = editedSlip.invoiceNumber.startsWith("UT-") ? editedSlip.invoiceNumber : `UT-${editedSlip.invoiceNumber}`;
+                  rebuiltParts.push(`(Ref: #${refToken})`);
+                }
+                if (editedSlip.deliverySlot) {
+                  rebuiltParts.push(`| Slot: ${editedSlip.deliverySlot}`);
+                }
+                if (normGps) {
+                  rebuiltParts.push(`| 📍 Exact GPS: ${normGps}`);
+                }
+                const nextCustomerAddress = rebuiltParts.filter(Boolean).join(" ").trim();
+                const updatedItems = Array.isArray(origOrder?.items) && origOrder.items.length > 0
+                  ? origOrder.items.map((it: any, i: number) =>
+                      i === 0 && editedSlip.items[0]
+                        ? {
+                            ...it,
+                            quantity: editedSlip.items[0].weightKg ?? it.quantity,
+                            actualWeight: editedSlip.items[0].weightKg ?? it.actualWeight,
+                            weightKg: editedSlip.items[0].weightKg ?? it.weightKg,
+                            total: editedSlip.items[0].total ?? it.total,
+                            paidAmount: editedSlip.paidAmount ?? it.paidAmount,
+                          }
+                        : it
+                    )
+                  : origOrder?.items;
+
+                const res = await adminFetch("/api/order-status", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    orderId: editedSlip.id,
+                    notifyCustomer: false,
+                    customer_name: editedSlip.customerName,
+                    customer_phone: editedSlip.customerPhone,
+                    customer_locality: editedSlip.customerLocality || origOrder?.customer_locality || "",
+                    customer_address: nextCustomerAddress,
+                    delivery_fee: editedSlip.deliveryFee ?? origOrder?.delivery_fee ?? 0,
+                    total: editedSlip.grandTotal,
+                    items: updatedItems,
+                    notes: editedSlip.notes || "",
+                    paid_amount: editedSlip.paidAmount,
+                  }),
+                });
+                const payload = await res.json();
+                if (!res.ok || !payload?.order) {
+                  throw new Error(payload?.error || "Failed to update order");
+                }
+                setOrders((prev) =>
+                  prev.map((o) => (o.id === editedSlip.id ? { ...o, ...payload.order } : o))
+                );
+              }}
             />
           </div>
         </div>
