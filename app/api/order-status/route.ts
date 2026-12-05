@@ -76,20 +76,19 @@ export async function POST(request: Request) {
 
     const client = getServiceClient();
 
-    // 1. Build update payload
+    // 1. Build update payload strictly from valid orders table columns
     const updatePayload: any = {};
     if (status) updatePayload.status = status;
     if (body.items !== undefined) updatePayload.items = body.items;
     if (body.total !== undefined) updatePayload.total = body.total;
     if (body.subtotal !== undefined) updatePayload.subtotal = body.subtotal;
     if (body.delivery_fee !== undefined) updatePayload.delivery_fee = body.delivery_fee;
-    if (body.notes !== undefined) updatePayload.notes = body.notes;
-    if (body.paid_amount !== undefined) updatePayload.paid_amount = body.paid_amount;
-    if (body.payment_status !== undefined) updatePayload.payment_status = body.payment_status;
+    if (body.delivery_zone !== undefined) updatePayload.delivery_zone = body.delivery_zone;
     if (body.customer_name !== undefined) updatePayload.customer_name = body.customer_name;
     if (body.customer_phone !== undefined) updatePayload.customer_phone = body.customer_phone;
     if (body.customer_locality !== undefined) updatePayload.customer_locality = body.customer_locality;
     if (body.customer_address !== undefined) updatePayload.customer_address = body.customer_address;
+    if (body.customer_pincode !== undefined) updatePayload.customer_pincode = body.customer_pincode;
     const shouldNotifyCustomer = body.notifyCustomer !== false && Boolean(status);
 
     let query = client

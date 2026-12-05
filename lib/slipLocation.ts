@@ -6,6 +6,9 @@
 export interface ParsedOrderAddress {
   cleanAddress: string;
   slotText: string;
+  notesText: string;
+  emailText: string;
+  rawRefBlock: string;
   gpsUrl: string;
   distanceText: string;
   paymentRefText: string;
@@ -144,7 +147,16 @@ export function extractCoordsFromMapsUrl(rawUrl?: string | null): string | null 
 export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrderAddress {
   const text = String(rawAddress || "").trim();
   if (!text) {
-    return { cleanAddress: "", slotText: "", gpsUrl: "", distanceText: "", paymentRefText: "" };
+    return {
+      cleanAddress: "",
+      slotText: "",
+      notesText: "",
+      emailText: "",
+      rawRefBlock: "",
+      gpsUrl: "",
+      distanceText: "",
+      paymentRefText: "",
+    };
   }
 
   let gpsUrl = "";
@@ -164,17 +176,35 @@ export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrd
     slotText = slotPipeMatch[1].trim();
   }
 
+  let notesText = "";
+  const notesMatch = text.match(/\|\s*Notes:\s*([^|\n]+)/i);
+  if (notesMatch) {
+    notesText = notesMatch[1].trim();
+  }
+
+  let emailText = "";
+  const emailMatch = text.match(/\(Email:\s*([^)]+)\)/i);
+  if (emailMatch) {
+    emailText = emailMatch[1].trim();
+  }
+
   let distanceText = "";
   const distMatch = text.match(/\(~?\s*(\d+(?:\.\d+)?\s*km)\)/i);
   if (distMatch) distanceText = distMatch[1].replace(/\s+/g, " ").trim();
 
   let paymentRefText = "";
+  let rawRefBlock = "";
+  const rawRefMatch = text.match(/\((?:Ref|Cashfree|Razorpay|HDFC|Manual)[^)]+\)/i);
+  if (rawRefMatch) rawRefBlock = rawRefMatch[0].trim();
   const refMatch = text.match(/Ref:\s*#?([A-Za-z0-9_-]+)/i);
   if (refMatch) paymentRefText = `#${refMatch[1]}`;
 
   const cleaned = text
     .replace(/\|?\s*📍?\s*Exact GPS:\s*\S+/gi, "")
     .replace(/\|\s*Slot:\s*[^|\n]+/gi, "")
+    .replace(/\|\s*Notes:\s*[^|\n]+/gi, "")
+    .replace(/\(Email:\s*[^)]+\)/gi, "")
+    .replace(/\(Cashfree:\s*[^)]+\)/gi, "")
     .replace(/\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
     .replace(/\[CATCH-WEIGHT SLIP GENERATED[^\]]*\]/gi, "")
     .replace(/\(Ref:\s*[^)]+\)/gi, "")
@@ -188,6 +218,9 @@ export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrd
   return {
     cleanAddress: cleaned,
     slotText,
+    notesText,
+    emailText,
+    rawRefBlock,
     gpsUrl,
     distanceText,
     paymentRefText,

@@ -553,6 +553,7 @@ export default function FourUpInvoiceSheet({
   const [activeEditIdx, setActiveEditIdx] = useState<number>(0);
   const [savingOrder, setSavingOrder] = useState<boolean>(false);
   const [saveMessage, setSaveMessage] = useState<string>("");
+  const [saveError, setSaveError] = useState<boolean>(false);
   const [resolvingMaps, setResolvingMaps] = useState<boolean>(false);
   const [mapsResolveStatus, setMapsResolveStatus] = useState<string>("");
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -749,11 +750,37 @@ export default function FourUpInvoiceSheet({
     if (!onSaveSlipToOrder || !currentEditSlip) return;
     setSavingOrder(true);
     setSaveMessage("");
+    setSaveError(false);
     try {
-      await onSaveSlipToOrder(currentEditSlip);
+      let slipToSave = currentEditSlip;
+      const rawLoc = String(currentEditSlip.locationUrl || "").trim();
+      if (rawLoc && isShortOrResolvableMapsUrl(rawLoc)) {
+        const token = extractRawMapsUrlToken(rawLoc);
+        if (token) {
+          try {
+            const res = await fetch(`/api/resolve-maps-url?url=${encodeURIComponent(token)}`);
+            const data = await res.json();
+            if (data?.success && data?.lat && data?.lng) {
+              const cleanNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${data.lat},${data.lng}`;
+              const coordText = `${Number(data.lat).toFixed(4)}, ${Number(data.lng).toFixed(4)}`;
+              slipToSave = { ...currentEditSlip, locationUrl: cleanNavUrl, locationLabel: coordText };
+              setEditableSlips((prev) =>
+                prev.map((s, idx) => (idx === activeEditIdx ? slipToSave : s))
+              );
+              setMapsResolveStatus(`Resolved pin: ${coordText} ✓`);
+            }
+          } catch {
+            // Keep original short Maps link if offline/timeout
+          }
+        }
+      }
+
+      await onSaveSlipToOrder(slipToSave);
+      setSaveError(false);
       setSaveMessage("Saved to order & synced!");
-      setTimeout(() => setSaveMessage(""), 3000);
+      setTimeout(() => setSaveMessage(""), 4000);
     } catch (err: any) {
+      setSaveError(true);
       setSaveMessage(err?.message || "Failed to save changes");
     } finally {
       setSavingOrder(false);
@@ -999,7 +1026,15 @@ export default function FourUpInvoiceSheet({
 
                 <div className="flex items-center gap-2">
                   {saveMessage && (
-                    <span className="text-[11px] font-semibold text-emerald-400">{saveMessage}</span>
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                        saveError
+                          ? "text-rose-300 bg-rose-500/15 border border-rose-500/40"
+                          : "text-emerald-300 bg-emerald-500/15 border border-emerald-500/40"
+                      }`}
+                    >
+                      {saveMessage}
+                    </span>
                   )}
                   <button
                     type="button"

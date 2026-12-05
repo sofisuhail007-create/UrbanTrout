@@ -100,7 +100,7 @@ function orderToSlipData(order: Order, upi: string, allOrders: Order[] = []): In
       ? "Manual UPI Transfer"
       : "Cashfree Online / UPI",
     paymentId: parsedAddr.paymentRefText || "",
-    notes: (order as any).notes || "",
+    notes: parsedAddr.notesText || (order as any).notes || "",
     upiId: upi,
   };
 }
@@ -2593,18 +2593,34 @@ export default function OrdersPage() {
                 const origOrder = orders.find((o) => o.id === editedSlip.id);
                 const origAddrMeta = parseOrderAddressMetadata(origOrder?.customer_address);
                 const normGps = normalizeMapsUrlForQr(editedSlip.locationUrl);
-                const rebuiltParts = [editedSlip.customerAddress?.trim() || origAddrMeta.cleanAddress || editedSlip.customerLocality || "Srinagar"];
-                if (editedSlip.invoiceNumber) {
-                  const refToken = editedSlip.invoiceNumber.startsWith("UT-") ? editedSlip.invoiceNumber : `UT-${editedSlip.invoiceNumber}`;
+                const rebuiltParts = [
+                  editedSlip.customerAddress?.trim() || origAddrMeta.cleanAddress || editedSlip.customerLocality || "Srinagar",
+                ];
+                if (origAddrMeta.rawRefBlock) {
+                  rebuiltParts.push(origAddrMeta.rawRefBlock);
+                } else if (editedSlip.invoiceNumber) {
+                  const refToken = editedSlip.invoiceNumber.startsWith("UT-")
+                    ? editedSlip.invoiceNumber
+                    : `UT-${editedSlip.invoiceNumber}`;
                   rebuiltParts.push(`(Ref: #${refToken})`);
                 }
-                if (editedSlip.deliverySlot) {
-                  rebuiltParts.push(`| Slot: ${editedSlip.deliverySlot}`);
+                if (origAddrMeta.emailText) {
+                  rebuiltParts.push(`(Email: ${origAddrMeta.emailText})`);
+                }
+                if (editedSlip.notes?.trim()) {
+                  rebuiltParts.push(`| Notes: ${editedSlip.notes.trim()}`);
+                }
+                if (editedSlip.deliverySlot?.trim()) {
+                  rebuiltParts.push(`| Slot: ${editedSlip.deliverySlot.trim()}`);
                 }
                 if (normGps) {
                   rebuiltParts.push(`| 📍 Exact GPS: ${normGps}`);
                 }
                 const nextCustomerAddress = rebuiltParts.filter(Boolean).join(" ").trim();
+                const deliveryFeeNum = Number(editedSlip.deliveryFee ?? origOrder?.delivery_fee ?? 0) || 0;
+                const grandTotalNum = Number(editedSlip.grandTotal ?? origOrder?.total ?? 0) || 0;
+                const nextSubtotal = Math.max(0, grandTotalNum - deliveryFeeNum);
+
                 const updatedItems = Array.isArray(origOrder?.items) && origOrder.items.length > 0
                   ? origOrder.items.map((it: any, i: number) =>
                       i === 0 && editedSlip.items[0]
@@ -2630,11 +2646,10 @@ export default function OrdersPage() {
                     customer_phone: editedSlip.customerPhone,
                     customer_locality: editedSlip.customerLocality || origOrder?.customer_locality || "",
                     customer_address: nextCustomerAddress,
-                    delivery_fee: editedSlip.deliveryFee ?? origOrder?.delivery_fee ?? 0,
-                    total: editedSlip.grandTotal,
+                    delivery_fee: deliveryFeeNum,
+                    subtotal: nextSubtotal,
+                    total: grandTotalNum,
                     items: updatedItems,
-                    notes: editedSlip.notes || "",
-                    paid_amount: editedSlip.paidAmount,
                   }),
                 });
                 const payload = await res.json();
@@ -2643,6 +2658,9 @@ export default function OrdersPage() {
                 }
                 setOrders((prev) =>
                   prev.map((o) => (o.id === editedSlip.id ? { ...o, ...payload.order } : o))
+                );
+                setPrintModalOrders((prev) =>
+                  prev ? prev.map((o) => (o.id === editedSlip.id ? { ...o, ...payload.order } : o)) : prev
                 );
               }}
             />
