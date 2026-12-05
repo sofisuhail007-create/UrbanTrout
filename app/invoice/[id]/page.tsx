@@ -8,6 +8,7 @@ import { numberToIndianWords } from "@/lib/numberWords";
 import { downloadElementAsSinglePagePdf } from "@/lib/pdfGenerator";
 import { findKhataInvoice } from "@/lib/khataInvoice";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
+import { buildInvoiceCostBreakdown } from "@/lib/invoiceBreakdown";
 
 interface DecodedInvoice {
   invoiceNumber: string;
@@ -767,28 +768,30 @@ export default function PublicInvoicePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-mono">
-                {invoice.items.map((item, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50">
-                    <td className="py-2.5 px-3 text-slate-500 font-sans">{idx + 1}</td>
-                    <td className="py-2.5 px-3 font-sans">
-                      <div className="font-bold text-slate-900">{item.name}</div>
-                      {item.orderedWeightKg && Math.abs(item.orderedWeightKg - item.weightKg) > 0.02 && (
+                {buildInvoiceCostBreakdown(invoice.items, invoice.deliveryFee, grandTotal).lines.map((line, idx) => (
+                  <tr key={idx} className={line.kind === "cleaning" || line.kind === "delivery" ? "bg-slate-50/70" : "hover:bg-slate-50/50"}>
+                    <td className="py-2 px-3 text-slate-500 font-sans">{idx + 1}</td>
+                    <td className="py-2 px-3 font-sans">
+                      <div className={`font-bold ${line.kind === "cleaning" || line.kind === "delivery" ? "text-slate-700" : "text-slate-900"}`}>
+                        {line.kind === "cleaning" || line.kind === "delivery" ? `+ ${line.label}` : line.label}
+                      </div>
+                      {line.orderedQtyHint && (
                         <div className="text-[10.5px] text-slate-500 font-mono">
-                          Ordered on WhatsApp: {item.orderedWeightKg.toFixed(2)} Kg
+                          Ordered: {line.orderedQtyHint}
                         </div>
                       )}
                     </td>
-                    <td className="py-2.5 px-2.5 text-center text-slate-600 font-mono text-[11px]">
-                      03021100
+                    <td className="py-2 px-2.5 text-center text-slate-600 font-mono text-[11px]">
+                      {line.kind === "delivery" ? "9968" : "03021100"}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-bold text-slate-900">
-                      {item.weightKg.toFixed(2)} Kg
+                    <td className="py-2 px-3 text-center font-bold text-slate-900">
+                      {line.qtyDisplay}
                     </td>
-                    <td className="py-2.5 px-3 text-right text-slate-800">
-                      ₹{item.pricePerKg.toLocaleString("en-IN")}
+                    <td className="py-2 px-3 text-right text-slate-800">
+                      {line.rateDisplay}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-black text-slate-950">
-                      ₹{item.total.toLocaleString("en-IN")}
+                    <td className="py-2 px-3 text-right font-black text-slate-950">
+                      {line.amount < 0 ? `-₹${Math.abs(line.amount).toLocaleString("en-IN")}` : `₹${line.amount.toLocaleString("en-IN")}`}
                     </td>
                   </tr>
                 ))}
@@ -1099,7 +1102,7 @@ export default function PublicInvoicePage() {
                 <span>Net Weight &amp; Visceral Loss Disclosure</span>
               </div>
               <p className="text-slate-600 text-[10px] leading-relaxed">
-                Live trout is weighed whole at harvest. During hygienic gutting, gills and entrails are carefully removed, resulting in a standard natural loss of <strong>12% to 18%</strong> in weight. You receive 100% wholesome, clean, ready-to-cook mountain trout!
+                Live trout is weighed whole at harvest. During hygienic gutting, gills and entrails are carefully removed, resulting in a standard natural loss of <strong>15% to 20%</strong> in weight. You receive 100% wholesome, clean, ready-to-cook mountain trout!
               </p>
             </div>
 

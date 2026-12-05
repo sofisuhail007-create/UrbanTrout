@@ -11,6 +11,7 @@ import CustomerAutocompleteInput, { DbCustomer } from "./CustomerAutocompleteInp
 import FourUpInvoiceSheet, { InvoiceSlipData } from "@/components/FourUpInvoiceSheet";
 import CatchWeightWorkspaceTab from "./CatchWeightWorkspaceTab";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
+import { buildInvoiceCostBreakdown } from "@/lib/invoiceBreakdown";
 
 export interface RemoteBillItem {
   id: string;
@@ -4925,12 +4926,16 @@ Helpline: +91 84910 06127`;
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-mono">
-                    {generatedInvoice.items.map((item: BillItem, idx: number) => (
-                      <tr key={idx}>
-                        <td className="py-2 pr-2 font-sans font-medium text-slate-800">{item.name}</td>
-                        <td className="py-2 text-center font-bold">{item.weightKg} Kg</td>
-                        <td className="py-2 text-right">₹{item.pricePerKg}</td>
-                        <td className="py-2 text-right font-bold">₹{item.total.toLocaleString("en-IN")}</td>
+                    {buildInvoiceCostBreakdown(generatedInvoice.items, generatedInvoice.deliveryFee, generatedInvoice.grandTotal).lines.map((line, idx) => (
+                      <tr key={idx} className={line.kind === "cleaning" || line.kind === "delivery" ? "bg-slate-50/70" : ""}>
+                        <td className="py-1.5 pr-2 font-sans font-medium text-slate-800">
+                          {line.kind === "cleaning" || line.kind === "delivery" ? `+ ${line.label}` : line.label}
+                        </td>
+                        <td className="py-1.5 text-center font-bold">{line.qtyDisplay}</td>
+                        <td className="py-1.5 text-right">{line.rateDisplay}</td>
+                        <td className="py-1.5 text-right font-bold">
+                          {line.amount < 0 ? `-₹${Math.abs(line.amount).toLocaleString("en-IN")}` : `₹${line.amount.toLocaleString("en-IN")}`}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -5042,7 +5047,7 @@ Helpline: +91 84910 06127`;
                   <span>Net Weight &amp; Visceral Loss Notice (Cleaned &amp; Gutted Trout)</span>
                 </div>
                 <p className="text-slate-600 text-[10px] leading-relaxed">
-                  Fresh Himalayan Rainbow Trout is weighed whole at live harvest. During professional hygienic cleaning &amp; gutting, the entrails, gills, and internal viscera are thoroughly removed and washed. This results in a natural, standard visceral loss of <strong>12% to 18%</strong> in total weight. You receive 100% wholesome, clean, ready-to-cook meat with zero kitchen waste!
+                  Fresh Himalayan Rainbow Trout is weighed whole at live harvest. During professional hygienic cleaning &amp; gutting, the entrails, gills, and internal viscera are thoroughly removed and washed. This results in a natural, standard visceral loss of <strong>15% to 20%</strong> in total weight. You receive 100% wholesome, clean, ready-to-cook meat with zero kitchen waste!
                 </p>
               </div>
 

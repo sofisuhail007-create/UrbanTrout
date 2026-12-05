@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
+import { buildInvoiceCostBreakdown } from "@/lib/invoiceBreakdown";
 import {
   normalizeMapsUrlForQr,
   extractCoordsFromMapsUrl,
@@ -186,6 +187,8 @@ function ClassicHalfA4InvoiceSlip({
     deliveryDisplay += ` (${distLabel})`;
   }
 
+  const breakdown = buildInvoiceCostBreakdown(data.items, data.deliveryFee, data.grandTotal);
+
   return (
     <div
       className={`relative flex flex-col justify-between bg-white text-black font-sans box-border overflow-hidden ${
@@ -280,45 +283,49 @@ function ClassicHalfA4InvoiceSlip({
         </div>
       </div>
 
-      {/* ─── 3. ITEMIZED ORDER TABLE ─── */}
-      <div className="mb-1.5">
-        <table className="w-full text-[9px] leading-tight">
+      {/* ─── 3. ITEMIZED COST BREAKDOWN TABLE (LIVE / REAL-TIME) ─── */}
+      <div className="mb-1">
+        <table className="w-full text-[8.8px] leading-tight">
           <thead>
             <tr className="border-b border-black text-black font-bold">
-              <th className="text-left py-0.5">Item Description</th>
+              <th className="text-left py-0.5">Cost Breakdown / Item Description</th>
               <th className="text-center py-0.5">Weight / Qty</th>
               <th className="text-right py-0.5">Rate</th>
-              <th className="text-right py-0.5">Total</th>
+              <th className="text-right py-0.5">Amount</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 font-mono">
-            {(data.items || []).slice(0, 4).map((item, idx) => {
-              const wt = item.weightKg ?? item.quantity ?? 1;
-              const rate = item.pricePerKg ?? item.price ?? 580;
-              return (
-                <tr key={idx}>
-                  <td className="py-0.5 font-sans font-semibold text-black pr-2">
-                    {item.name}
-                  </td>
-                  <td className="py-0.5 text-center font-bold">
-                    {wt} {item.unit || "Kg"}
-                    {item.orderedWeightKg && Math.abs(item.orderedWeightKg - wt) >= 0.02 && (
-                      <span className="text-[7.5px] font-normal text-slate-600 ml-1">
-                        (Ord: {item.orderedWeightKg})
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-0.5 text-right">₹{rate}</td>
-                  <td className="py-0.5 text-right font-bold">₹{Number(item.total || 0).toLocaleString("en-IN")}</td>
-                </tr>
-              );
-            })}
+            {breakdown.lines.map((line, idx) => (
+              <tr key={idx} className={line.kind === "cleaning" || line.kind === "delivery" ? "bg-slate-50/70" : ""}>
+                <td className="py-0.5 font-sans font-semibold text-black pr-2">
+                  {line.kind === "cleaning" ? (
+                    <span className="text-slate-800">+ {line.label}</span>
+                  ) : line.kind === "delivery" ? (
+                    <span className="text-slate-900">+ {line.label}</span>
+                  ) : (
+                    line.label
+                  )}
+                </td>
+                <td className="py-0.5 text-center font-bold">
+                  {line.qtyDisplay}
+                  {line.orderedQtyHint && (
+                    <span className="text-[7px] font-normal text-slate-600 ml-1">
+                      {line.orderedQtyHint}
+                    </span>
+                  )}
+                </td>
+                <td className="py-0.5 text-right">{line.rateDisplay}</td>
+                <td className="py-0.5 text-right font-bold">
+                  {line.amount < 0 ? `-₹${Math.abs(line.amount).toLocaleString("en-IN")}` : `₹${line.amount.toLocaleString("en-IN")}`}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 
         {/* Total Summary Row */}
-        <div className="border-t border-black pt-1 mt-0.5 font-mono text-[8.5px]">
-          <div className="flex justify-between items-center font-black">
+        <div className="border-t border-black pt-0.5 mt-0.5 font-mono text-[8.2px]">
+          <div className="flex justify-between items-center font-black gap-2">
             <span>
               {hasWeightVariance ? (
                 <span>
@@ -329,19 +336,17 @@ function ClassicHalfA4InvoiceSlip({
               ) : (
                 "NET PAYABLE"
               )}
-              {typeof data.deliveryFee === "number" && (
-                <span className="font-normal text-slate-700 ml-2">
-                  • Delivery: {data.deliveryFee > 0 ? `₹${data.deliveryFee}` : "FREE"}
-                </span>
-              )}
+              <span className="font-normal text-slate-700 ml-2">
+                • Delivery: {breakdown.deliveryFee > 0 ? `₹${breakdown.deliveryFee}` : "FREE"}
+              </span>
             </span>
-            <span className="text-[11px]">
+            <span className="text-[10.8px] shrink-0">
               ACTUAL TOTAL: ₹{Number(data.grandTotal || 0).toLocaleString("en-IN")}
             </span>
           </div>
 
           {paidAmount > 0 && (
-            <div className="flex justify-between text-[8px] text-slate-700 font-mono mt-0.5">
+            <div className="flex justify-between text-[7.8px] text-slate-700 font-mono mt-0.5">
               <span>Advance Paid ({data.paymentMethod || "Online / UPI"}):</span>
               <span className="font-bold">₹{paidAmount.toLocaleString("en-IN")}</span>
             </div>
@@ -385,7 +390,7 @@ function ClassicHalfA4InvoiceSlip({
           ⚖️ Net Weight &amp; Visceral Loss Notice (Cleaned &amp; Gutted Trout):
         </p>
         <p className="text-slate-800">
-          Fresh trout is weighed whole at harvest. During hygienic cleaning &amp; gutting, internal viscera and gills are removed, naturally resulting in a <strong>~12% to 18%</strong> weight reduction. You receive 100% clean, prime, ready-to-cook meat with zero kitchen waste!
+          Fresh trout is weighed whole at harvest. During hygienic cleaning &amp; gutting, internal viscera and gills are removed, naturally resulting in a <strong>~15% to 20%</strong> weight reduction. You receive 100% clean, prime, ready-to-cook meat with zero kitchen waste!
         </p>
       </div>
 
