@@ -1980,7 +1980,16 @@ export default function VendingCenterLoggerPage() {
     filteredEntriesByPeriod.forEach((e) => {
       const w = Number(e.weight_kg) || 0;
       const rev = Number(e.amount_paid) || 0;
-      if (rev <= 0) return; // only realized/paying sales generate realized cost & profit
+      const cf = e.custom_fields || {};
+      const modeStr = (e.payment_mode || "").toLowerCase().trim();
+      const bal = Number(cf.balance_amount || 0);
+      const isCredit =
+        modeStr.includes("credit") ||
+        modeStr.includes("khata") ||
+        cf.balance_status === "pending" ||
+        bal > 0;
+      // Skip unpaid Khata/Credit receivables, but deduct procurement cost on non-credit ₹0 (waived/lost parcel) dispatches
+      if (rev <= 0 && isCredit) return;
       const isGut =
         (e.product_type || "").toLowerCase().includes("gutted") &&
         !(e.product_type || "").toLowerCase().includes("non");
