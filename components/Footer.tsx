@@ -125,7 +125,6 @@ export default function Footer() {
               { href: "/fresh-trout-guide", label: "Freshness & Species Guide" },
               { href: "/bulk", label: "Bulk Wholesale Supply" },
               { href: "/shop/gutted-trout", label: "Cleaned & Gutted Trout" },
-              { href: "/shop/whole-trout", label: "Whole Rainbow Trout" },
               { href: "/farm-visits", label: "Pre-Notify Farm Visit" },
               { href: "/contact", label: "Contact Us" },
             ].map((link) => (
