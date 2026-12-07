@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
+import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 import { supabase } from "@/lib/supabase";
 import { products } from "@/lib/data";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
@@ -467,6 +468,11 @@ export default async function DynamicProductPage({ params }: Props) {
               </div>
             </div>
 
+            {/* Transparent Pricing & Net Weight Disclosure for Cleaned & Gutted */}
+            {(slug === "gutted-trout" || name.toLowerCase().includes("gutted")) && (
+              <CleanedWeightDisclosure variant="card" weightKg={minQuantity} ratePerKg={price} />
+            )}
+
             {/* Divider */}
             <div style={{ height: "1px", background: "rgba(61,74,83,0.4)" }} />
 
@@ -487,7 +493,7 @@ export default async function DynamicProductPage({ params }: Props) {
               >
                 <span style={{ fontSize: "18px" }}>🛵</span>
                 <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.82rem", color: "#a7f3d0", margin: 0, fontWeight: 600 }}>
-                  <strong style={{ color: "#34d399" }}>Pin-Point Express Delivery</strong> across Srinagar (16km Zone). Harvested live to order, packed in food-grade biodegradable polythene (0% ice), &amp; delivered to your shared GPS pin within 2 hours. Fresh express cold-chain dispatch!
+                  <strong style={{ color: "#34d399" }}>Pin-Point Express Delivery</strong> across Srinagar (16km Zone). Harvested live to order, packed in food-grade biodegradable polythene (0% ice), &amp; delivered to your shared GPS pin within 2 hours.
                 </p>
               </div>
 

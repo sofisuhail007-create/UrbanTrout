@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/context/CartContext";
 import { Product } from "@/lib/data";
+import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 
 export default function ProductCard({ p }: { p: Product }) {
   const { addItem } = useCart();
@@ -42,6 +43,7 @@ export default function ProductCard({ p }: { p: Product }) {
   const discountAmount = hasDiscount ? (p.originalPrice! - p.price) : 0;
   const discountPercent = hasDiscount ? Math.round(((p.originalPrice! - p.price) / p.originalPrice!) * 100) : 0;
   const isOpen = p.isOpen !== false; // default to open if not specified
+  const isGutted = p.id === "gutted-trout" || p.name.toLowerCase().includes("gutted");
 
   return (
     <div
@@ -214,6 +216,11 @@ export default function ProductCard({ p }: { p: Product }) {
             MIN. {effectiveMin} {p.unit}
           </span>
         </div>
+
+        {/* Transparent Live-Weight & Cleaning Split Disclosure */}
+        {isGutted && (
+          <CleanedWeightDisclosure variant="badge" weightKg={qty} ratePerKg={p.price} />
+        )}
 
         {/* Fresh Delivery Reassurance */}
         <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">

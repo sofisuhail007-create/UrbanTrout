@@ -23,6 +23,8 @@ import { supabase } from "@/lib/supabase";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getDeliveryScheduleInfo, DeliveryScheduleInfo } from "@/lib/deliverySchedule";
 import { calculateTroutNutrition } from "@/lib/nutrition";
+import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
+import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 import {
   SRINAGAR_LOCALITY_CATALOG,
   DELIVERY_ZONES,
@@ -334,6 +336,13 @@ export default function CheckoutPage() {
   const checkoutNutrition = useMemo(() => {
     return calculateTroutNutrition(totalTroutKg, true);
   }, [totalTroutKg]);
+
+  const guttedCheckoutItems = useMemo(() => {
+    return items.filter((i) => i.id === "gutted-trout" || i.name?.toLowerCase().includes("gutted"));
+  }, [items]);
+  const guttedCheckoutKg = useMemo(() => {
+    return guttedCheckoutItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+  }, [guttedCheckoutItems]);
 
   // ─── 3-Stage Process: 1 = Location Check, 2 = Customer Details, 3 = Payment ───
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
@@ -1672,6 +1681,11 @@ export default function CheckoutPage() {
                         <p className="text-sm font-semibold text-white truncate">{item.name}</p>
                         <p className="text-xs text-slate-400">
                           {item.quantity} {item.unit || "Kg"} × ₹{item.price}/kg
+                          {(item.id === "gutted-trout" || String(item.name || "").toLowerCase().includes("gutted")) && (
+                            <span className="text-slate-500 block text-[11px]">
+                              Weighed live (₹540/kg fish + ₹40/kg cleaning · ~{computeGuttedYieldSummary(item.quantity, item.price).netRangeLabel} pan-ready steaks)
+                            </span>
+                          )}
                         </p>
                       </div>
                     </div>
@@ -3810,8 +3824,15 @@ export default function CheckoutPage() {
 
                 {/* Pricing Breakdown */}
                 <div className="space-y-2.5" style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.88rem" }}>
+                  {guttedCheckoutKg > 0 && (
+                    <CleanedWeightDisclosure
+                      variant="inline"
+                      weightKg={guttedCheckoutKg}
+                      ratePerKg={guttedCheckoutItems[0]?.price || 580}
+                    />
+                  )}
                   <div className="flex justify-between">
-                    <span style={{ color: C.onSurfVar }}>Subtotal</span>
+                    <span style={{ color: C.onSurfVar }}>Subtotal ({totalTroutKg > 0 ? `${totalTroutKg} Kg Live Harvest` : "Items"})</span>
                     <span style={{ color: C.onSurface, fontWeight: 600 }}>₹{total.toLocaleString("en-IN")}</span>
                   </div>
                   {totalSavings > 0 && (

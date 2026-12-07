@@ -61,7 +61,7 @@ const priceFaqs = [
   },
   {
     q: "Is there any extra charge for descaling, gutting, or express delivery?",
-    a: "No hidden charges whatsoever. Pin-point express delivery across our 16km farm delivery zones is transparent and fast, and our Cleaned & Gutted option (₹580/kg) arrives 100% pan-ready in food-grade biodegradable polythene (0% ice) with scales and viscera removed.",
+    a: "All charges are upfront like our farm price board: Whole live trout is ₹540/kg and hygienic descaling, gutting & chef-cutting is +₹40/kg (= ₹580/kg total on live harvest weight). Removing inedible gills, scales & viscera naturally yields ~800g–850g of pan-ready steaks per kg harvested (15%–20% natural visceral loss). Pin-point express delivery within our 16km Srinagar zones is free on eligible MOQs (2–5 kg by zone) with food-grade biodegradable polythene (0% ice).",
   },
   {
     q: "Why choose hyper-local Srinagar farm trout over fish transported from outer districts?",
@@ -164,15 +164,15 @@ export default function TroutPriceSrinagarPage() {
           </div>
 
           <div className="p-8 rounded-2xl bg-slate-900/90 border border-emerald-500/40 shadow-xl shadow-emerald-950/30">
-            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">100% Pan-Ready</span>
+            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">₹540 Fish + ₹40 Cleaning</span>
             <h2 className="text-2xl font-bold text-white mt-1 mb-2 font-['Space_Grotesk']">Cleaned &amp; Gutted Trout</h2>
             <div className="flex items-baseline gap-2 mb-4">
               <span className="text-4xl font-extrabold text-emerald-400 font-mono">₹580</span>
-              <span className="text-slate-400 text-sm">/ Kilogram</span>
+              <span className="text-slate-400 text-sm">/ Live Kg (Pan-Ready Steaks)</span>
             </div>
             <ul className="text-xs text-slate-300 space-y-2 mb-6 font-sans">
-              <li>✓ Descaled, cleaned, and gutted by farm specialists</li>
-              <li>✓ Washed in cold borewell water, zero kitchen mess</li>
+              <li>✓ ₹540/kg Live Whole Fish + ₹40/kg Cleaning &amp; Gutting charge</li>
+              <li>✓ Weighed whole live at harvest; ~800g–850g clean pan-ready steaks per kg (15%–20% visceral loss)</li>
               <li>✓ Fresh express delivery (biodegradable polythene, 0% ice) across 16km perimeter</li>
               <li>✓ Single central spine, effortless to debone (child-friendly)</li>
             </ul>
@@ -262,13 +262,13 @@ export default function TroutPriceSrinagarPage() {
           </div>
 
           <h3 className="text-xl font-bold text-white font-['Space_Grotesk'] mt-8 mb-3">
-            Why Cleaned &amp; Gutted Trout at ₹580/kg is the Smart Choice
+            How ₹540/kg Live Weight + ₹40/kg Cleaning Works (And Why It Still Beats Markets)
           </h3>
           <p className="text-sm leading-relaxed font-sans mb-4">
-            Whole trout contains approximately 15%–18% internal viscera weight. When local market vendors sell &ldquo;whole trout&rdquo; at ₹650 and clean it afterwards, your effective pan-ready cost exceeds ₹770 per kg.
+            Every live trout contains approximately <strong>15%–20%</strong> natural weight in gills, scales, and viscera. At our farm counter and online, we price clearly: <strong>₹540/kg for live whole fish + ₹40/kg for expert cleaning &amp; steak cutting = ₹580/kg</strong> billed on live harvest weight, delivering roughly <strong>800g–850g of clean pan-ready steaks</strong> per kg ordered (an effective pan-ready cost of ₹682–₹725/kg).
           </p>
           <p className="text-sm leading-relaxed font-sans mb-6">
-            At Urban Trout, our Cleaned &amp; Gutted rate is just ₹580 per kg. You receive 100% pristine, pan-ready meat descaled with cold groundwater rinse, delivering maximum value with zero prep time.
+            By comparison, when Srinagar wet markets sell whole fish at ₹650–₹720/kg before cleaning loss (or extra cutting fees), your true pan-ready cost climbs to <strong>₹765–₹900 per kg</strong> — plus hours on melting ice. Urban Trout saves you ₹80–₹175+ per edible kg with live tank freshness and zero kitchen mess.
           </p>
         </section>
 

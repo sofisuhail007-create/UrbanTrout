@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import NutritionModal from "@/components/NutritionModal";
+import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 
 const C = {
   bg: "#031018", bgHigh: "#10212c", bgHighest: "#152834",
@@ -22,6 +23,11 @@ export default function CartDrawer() {
   const totalTroutKg = items
     .filter((i) => i.id === "gutted-trout" || i.id === "whole-trout" || i.unit.toLowerCase().includes("kg"))
     .reduce((sum, i) => sum + i.quantity, 0);
+  const guttedCartItems = items.filter(
+    (i) => i.id === "gutted-trout" || i.name.toLowerCase().includes("gutted")
+  );
+  const guttedCartKg = guttedCartItems.reduce((sum, i) => sum + i.quantity, 0);
+  const guttedCartRate = guttedCartItems[0]?.price || 580;
 
   const cartNutrition = calculateTroutNutrition(totalTroutKg, true);
 
@@ -315,6 +321,11 @@ export default function CartDrawer() {
         {/* Footer */}
         {items.length > 0 && (
           <div className="px-5 py-4 space-y-3" style={{ borderTop: `1px solid rgba(61,74,83,0.4)`, background: "rgba(6,21,30,0.98)" }}>
+            {/* Transparent Live-Weight & Cleaning Split for Cleaned & Gutted Items */}
+            {guttedCartKg > 0 && (
+              <CleanedWeightDisclosure variant="badge" weightKg={guttedCartKg} ratePerKg={guttedCartRate} />
+            )}
+
             {/* Total Savings Banner */}
             {totalSavings > 0 && (
               <div

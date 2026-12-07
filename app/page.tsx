@@ -69,7 +69,7 @@ const faqs = [
   },
   {
     q: "Do you clean and gut the trout before delivery?",
-    a: "Yes! When you select our Cleaned & Gutted Rainbow Trout (₹580/kg), the fish is weighed whole at live harvest (gross weight) and then our farm team expertly descales, cleans, and guts it. Because inedible viscera and gills (~15%–18%) are removed during cleaning, you receive ~820g–850g of 100% pan-ready edible fish per kg ordered, thoroughly washed with cold groundwater and packed in food-grade biodegradable double polythene (0% ice) with zero kitchen mess.",
+    a: "Yes! Our Cleaned & Gutted Trout is billed transparently just like at our farm counter: ₹540/kg for live whole fish + ₹40/kg for hygienic descaling, gutting & chef-cutting (= ₹580/kg). Fish is weighed whole live before cleaning; because inedible gills, scales & viscera (15%–20%) are removed during cleaning, every 1 kg harvested yields ~800g–850g of 100% pan-ready steaks with zero kitchen mess. (If you ever want 1 kg of net steaks after cleaning on your kitchen scale, a ~1.25 kg live harvest provides ~1 kg pan-ready meat.)",
   },
   {
     q: "Which areas in Srinagar do you deliver to?",
@@ -601,20 +601,20 @@ export default async function HomePage() {
                 <h3 className="text-base font-bold text-white font-['Space_Grotesk'] mt-0.5">Whole vs. Cleaned &amp; Gutted Dressing Yield</h3>
               </div>
               <span className="px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-500/30 text-xs font-mono text-cyan-300 font-semibold">
-                Natural Cleaning Weight Loss: 15% – 18% (Pan-Ready Yield)
+                ₹540/kg Live Fish + ₹40/kg Cleaning · 15%–20% Natural Cleaning Loss
               </span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed font-sans mb-3">
-              When ordering Whole Trout (₹540/kg), the fish is weighed whole as harvested from our cold-water RAS tanks. When selecting our Cleaned &amp; Gutted option (₹580/kg), our farm butchers eviscerate, gill-bleed, and descale the fish immediately upon netting. This standard preparation removes roughly 150g–180g of inedible viscera and gills per kg, delivering approximately <strong>820g–850g of 100% pan-ready edible fish</strong> with intact single-bone spine, saving you 20 minutes of messy kitchen prep. A standard 2 Kg order provides approximately 4 to 6 fresh trout (300g–450g each), perfectly portioned for family dining.
+              Just like our farm counter price board: Whole Rainbow Trout is <strong>₹540/kg</strong> weighed whole live at harvest, and our hygienic cleaning, descaling &amp; steak-cutting service is <strong>+₹40/kg (= ₹580/kg total)</strong>. Removing inedible gills, scales &amp; viscera naturally results in a <strong>15%–20% cleaning weight reduction</strong>, so every 1 Kg live harvest delivers approximately <strong>800g–850g of 100% pan-ready steaks</strong> (zero kitchen prep or mess). A standard 2 Kg live harvest provides 4–5 fish yielding ~1.6–1.7 Kg pan-ready steaks.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                <span className="font-bold text-white block mb-0.5">Whole Trout (₹540/kg):</span>
-                <span className="text-slate-400">Best for experienced cooks, traditional open-fire charcoal grilling, or those using the nutrient-rich head for authentic Kashmiri fish broth (Gaad Soup).</span>
+                <span className="font-bold text-white block mb-0.5">Whole Live-Weight Trout (₹540/kg):</span>
+                <span className="text-slate-400">Available for walk-in counter pickup at Malabagh — full uncleaned round fish with head, gills &amp; scales intact before cleaning.</span>
               </div>
               <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                <span className="font-bold text-emerald-400 block mb-0.5">Cleaned &amp; Gutted (₹580/kg):</span>
-                <span className="text-slate-400">100% pan-ready. Descaled and eviscerated with fresh cold groundwater wash. Straight onto the tawa or into the oven upon delivery.</span>
+                <span className="font-bold text-emerald-400 block mb-0.5">Cleaned &amp; Gutted (₹540/kg + ₹40/kg Cleaning = ₹580/kg):</span>
+                <span className="text-slate-400">Weighed live before cleaning (~800g–850g net pan-ready steaks per kg after 15%–20% viscera removal). Straight onto the tawa upon delivery.</span>
               </div>
             </div>
           </div>
@@ -661,7 +661,7 @@ export default async function HomePage() {
                 </tr>
                 <tr className="hover:bg-slate-900/30 transition-colors">
                   <td className="p-4 md:p-5 font-medium text-white">Cleaned &amp; Gutted Rate / Kg</td>
-                  <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹580 / Kg <span className="text-[11px] font-normal text-slate-400">(Yields ~820g–850g net meat)</span></td>
+                  <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹580 / Kg <span className="text-[11px] font-normal text-slate-400">(₹540 fish + ₹40 cleaning · ~800g–850g net steaks)</span></td>
                   <td className="p-4 md:p-5 text-slate-400">₹720 – ₹780 / Kg</td>
                   <td className="p-4 md:p-5 text-slate-400">₹650 – ₹850 / Kg (Bulk frozen)</td>
                   <td className="p-4 md:p-5 text-slate-400">₹1,200 – ₹1,600 / Kg</td>

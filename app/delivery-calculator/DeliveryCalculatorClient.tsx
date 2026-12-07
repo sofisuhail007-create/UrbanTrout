@@ -9,6 +9,7 @@ import {
   LocalityData,
 } from "@/lib/deliveryZones";
 import deliveryZoneDb from "@/lib/delivery_zone_db.json";
+import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
 
 // Farm Base Coordinates: Malabagh Farm Hub, Srinagar
 const FARM_LAT = 34.144709;
@@ -750,8 +751,8 @@ function CalculatorInner() {
                   }`}
                 >
                   <span className="text-xs font-bold text-white block">Cleaned & Gutted</span>
-                  <span className="text-[11px] text-[#9fadb8]">Pan-ready clean steaks</span>
-                  <span className="text-sm font-bold text-[#72ddfd] mt-1.5">₹580 / kg</span>
+                  <span className="text-[11px] text-[#9fadb8]">₹540 fish + ₹40 cleaning (~800–850g net/kg)</span>
+                  <span className="text-sm font-bold text-[#72ddfd] mt-1.5">₹580 / live kg</span>
                 </button>
 
                 <button
@@ -859,12 +860,33 @@ function CalculatorInner() {
 
             {/* Pricing Line Items */}
             <div className="py-4 space-y-2.5 text-sm">
-              <div className="flex items-center justify-between text-[#9fadb8]">
-                <span>
-                  Fish Cost ({weightKg} kg × ₹{ratePerKg}/kg):
-                </span>
-                <span className="font-semibold text-white">₹{fishCost.toLocaleString("en-IN")}</span>
-              </div>
+              {cutType === "cleaned" ? (
+                (() => {
+                  const split = computeGuttedYieldSummary(weightKg, ratePerKg);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between text-[#9fadb8]">
+                        <span>Live Whole Trout ({weightKg} kg × ₹{split.baseRatePerKg}/kg):</span>
+                        <span className="font-semibold text-white">₹{split.fishBaseTotal.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#9fadb8]">
+                        <span>Cleaning &amp; Chef-Cut ({weightKg} kg × ₹{split.cleaningRatePerKg}/kg):</span>
+                        <span className="font-semibold text-cyan-300">₹{split.cleaningTotal.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div className="text-[11px] text-[#9fadb8] bg-[#10212c] border border-white/10 rounded-lg px-2.5 py-1.5">
+                        ⚖️ Weighed whole live before gutting · yields <strong className="text-white">~{split.netRangeLabel}</strong> pan-ready steaks (15–20% natural visceral loss).
+                      </div>
+                    </>
+                  );
+                })()
+              ) : (
+                <div className="flex items-center justify-between text-[#9fadb8]">
+                  <span>
+                    Fish Cost ({weightKg} kg × ₹{ratePerKg}/kg):
+                  </span>
+                  <span className="font-semibold text-white">₹{fishCost.toLocaleString("en-IN")}</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between">
                 <div>

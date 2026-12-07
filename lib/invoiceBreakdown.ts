@@ -137,3 +137,48 @@ export function buildInvoiceCostBreakdown(
     adjustmentAmount,
   };
 }
+
+export interface GuttedYieldSummary {
+  liveWeightKg: number;
+  baseRatePerKg: number;
+  cleaningRatePerKg: number;
+  effectiveRatePerKg: number;
+  fishBaseTotal: number;
+  cleaningTotal: number;
+  combinedTotal: number;
+  netMinKg: number;
+  netMaxKg: number;
+  netRangeLabel: string;
+}
+
+/** Splits a Cleaned & Gutted rate (₹580/kg = ₹540/kg live trout + ₹40/kg cleaning) and computes 15–20% visceral loss yield. */
+export function computeGuttedYieldSummary(weightKg: number, ratePerKg: number = 580): GuttedYieldSummary {
+  const kg = Math.max(0, Number(weightKg) || 0);
+  const rate = Math.max(0, Number(ratePerKg) || 580);
+  const cleaningRatePerKg = rate >= 580 ? 40 : Math.max(0, rate - 540);
+  const baseRatePerKg = rate - cleaningRatePerKg;
+  const fishBaseTotal = Math.round(kg * baseRatePerKg);
+  const combinedTotal = Math.round(kg * rate);
+  const cleaningTotal = Math.max(0, combinedTotal - fishBaseTotal);
+  const netMinKg = Math.round(kg * 0.8 * 100) / 100;
+  const netMaxKg = Math.round(kg * 0.85 * 100) / 100;
+  const formatNet = (val: number) =>
+    val < 1 ? `${Math.round(val * 1000)}g` : `${Number(val.toFixed(2))} Kg`;
+  const netRangeLabel =
+    netMinKg < 1 && netMaxKg < 1
+      ? `${Math.round(netMinKg * 1000)}g–${Math.round(netMaxKg * 1000)}g`
+      : `${formatNet(netMinKg)} – ${formatNet(netMaxKg)}`;
+
+  return {
+    liveWeightKg: kg,
+    baseRatePerKg,
+    cleaningRatePerKg,
+    effectiveRatePerKg: rate,
+    fishBaseTotal,
+    cleaningTotal,
+    combinedTotal,
+    netMinKg,
+    netMaxKg,
+    netRangeLabel,
+  };
+}

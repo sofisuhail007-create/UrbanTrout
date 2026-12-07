@@ -5,6 +5,7 @@ import { useCart } from "@/context/CartContext";
 import toast from "react-hot-toast";
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import NutritionModal from "@/components/NutritionModal";
+import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 
 type Props = {
   productId: string;
@@ -181,6 +182,10 @@ export default function AddToCartButton({
                 (Original: ₹{originalPrice}/kg → Special: ₹{price}/kg)
               </span>
             </div>
+          )}
+
+          {isGutted && (
+            <CleanedWeightDisclosure variant="inline" weightKg={currentQuantity} ratePerKg={price} />
           )}
         </div>
       )}
