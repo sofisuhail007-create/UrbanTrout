@@ -162,12 +162,11 @@ export function computeGuttedYieldSummary(weightKg: number, ratePerKg: number = 
   const cleaningTotal = Math.max(0, combinedTotal - fishBaseTotal);
   const netMinKg = Math.round(kg * 0.8 * 100) / 100;
   const netMaxKg = Math.round(kg * 0.85 * 100) / 100;
-  const formatNet = (val: number) =>
-    val < 1 ? `${Math.round(val * 1000)}g` : `${Number(val.toFixed(2))} Kg`;
+  const fmtNum = (val: number) => `${Number(val.toFixed(2))}`;
   const netRangeLabel =
     netMinKg < 1 && netMaxKg < 1
-      ? `${Math.round(netMinKg * 1000)}g–${Math.round(netMaxKg * 1000)}g`
-      : `${formatNet(netMinKg)} – ${formatNet(netMaxKg)}`;
+      ? `${Math.round(netMinKg * 1000)}–${Math.round(netMaxKg * 1000)}g`
+      : `${fmtNum(netMinKg)}–${fmtNum(netMaxKg)} Kg`;
 
   return {
     liveWeightKg: kg,

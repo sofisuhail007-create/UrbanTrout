@@ -382,7 +382,7 @@ export default async function HomePage() {
               lineHeight: 1.75,
             }}
           >
-            Urban Trout delivers fresh cold-water Rainbow Trout (<em>Oncorhynchus mykiss</em>) directly from our Malabagh farm tanks to your kitchen in under 2 hours. Swimming in pure 10°C subterranean borewell water until you order, expertly cleaned &amp; gutted (<strong style={{ color: "#72ddfd" }}>₹580/kg</strong> = ₹540 live trout + ₹40 cleaning), packed in 100% food-grade biodegradable polythene (0% ice), and delivered fresh across Srinagar up to 16 km.
+            Urban Trout delivers fresh cold-water Rainbow Trout (<em>Oncorhynchus mykiss</em>) directly from our Malabagh farm tanks to your kitchen in under 2 hours. Swimming in pure 10°C subterranean borewell water until you order, expertly cleaned &amp; gutted (<strong style={{ color: "#72ddfd" }}>₹580/kg</strong> incl. cleaning), packed in 100% food-grade biodegradable polythene (0% ice), and delivered fresh across Srinagar up to 16 km.
           </p>
 
           {/* CTAs */}
@@ -562,7 +562,7 @@ export default async function HomePage() {
               <tbody className="divide-y divide-slate-800/80 font-sans text-slate-300">
                 <tr className="hover:bg-slate-900/30 transition-colors">
                   <td className="p-4 md:p-5 font-medium text-white">Cleaned &amp; Gutted Rate / Kg</td>
-                  <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹580 / Kg <span className="text-[11px] font-normal text-slate-400">(₹540 fish + ₹40 cleaning · ~800g–850g net steaks)</span></td>
+                  <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹580 / Kg <span className="text-[11px] font-normal text-slate-400">(~800–850g net steaks/kg)</span></td>
                   <td className="p-4 md:p-5 text-slate-400">₹720 – ₹780 / Kg</td>
                   <td className="p-4 md:p-5 text-slate-400">₹650 – ₹850 / Kg (Bulk frozen)</td>
                   <td className="p-4 md:p-5 text-slate-400">₹1,200 – ₹1,600 / Kg</td>

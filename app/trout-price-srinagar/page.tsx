@@ -143,15 +143,15 @@ export default function TroutPriceSrinagarPage() {
         {/* Live Rates Card (Cleaned & Gutted Only) */}
         <div className="max-w-xl mx-auto mb-12">
           <div className="p-8 rounded-2xl bg-slate-900/90 border border-emerald-500/40 shadow-xl shadow-emerald-950/30">
-            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">₹540 Live Fish + ₹40 Cleaning</span>
+            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">Pan-Ready Steaks • Incl. Cleaning</span>
             <h2 className="text-2xl font-bold text-white mt-1 mb-2 font-['Space_Grotesk']">Cleaned &amp; Gutted Trout</h2>
             <div className="flex items-baseline gap-2 mb-4">
               <span className="text-4xl font-extrabold text-emerald-400 font-mono">₹580</span>
-              <span className="text-slate-400 text-sm">/ Live Kg (Pan-Ready Steaks)</span>
+              <span className="text-slate-400 text-sm">/ Live Kg</span>
             </div>
             <ul className="text-xs text-slate-300 space-y-2 mb-6 font-sans">
-              <li>✓ ₹540/kg Live Whole Fish + ₹40/kg Cleaning &amp; Gutting charge</li>
-              <li>✓ Weighed whole live at harvest; ~800g–850g clean pan-ready steaks per kg (15%–20% visceral loss)</li>
+              <li>✓ Descaled, cleaned &amp; cut into steaks (incl. cleaning)</li>
+              <li>✓ Weighed before cleaning — delivers ~800–850g pan-ready steaks per kg</li>
               <li>✓ Fresh express delivery (biodegradable polythene, 0% ice) across 16km perimeter</li>
               <li>✓ Single central spine, effortless to debone (child-friendly)</li>
             </ul>

@@ -744,7 +744,7 @@ function CalculatorInner() {
                   <span className="text-xs font-bold text-white block">Cleaned &amp; Gutted (Pan-Ready Steaks)</span>
                   <span className="text-sm font-bold text-[#72ddfd]">₹580 / live kg</span>
                 </div>
-                <span className="text-[11px] text-[#9fadb8] mt-1">₹540 live fish + ₹40 cleaning · ~800g–850g net steaks/kg</span>
+                <span className="text-[11px] text-[#9fadb8] mt-1">Weighed before cleaning · ~800–850g pan-ready steaks/kg</span>
               </div>
             </div>
 

@@ -25,7 +25,7 @@ export const products: Product[] = [
     originalPrice: 650,
     unit: "Kg",
     label: "CLEANED & CHEF-CUT",
-    desc: "Weighed live whole (₹540/kg) + ₹40/kg hygienic descaling, gutting & chef-cutting. Yields ~800g–850g clean pan-ready steaks per kg ordered, packed in 100% food-grade biodegradable polythene (0% ice).",
+    desc: "Expertly descaled, gutted, and pre-cut into pan-ready chef steaks by default. Harvested live to order and packed in 100% food-grade biodegradable polythene (0% ice).",
     img: "/images/gutted-trout-v2.webp",
     minQuantity: 2,
   },

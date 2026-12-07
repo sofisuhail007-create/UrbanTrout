@@ -3,7 +3,6 @@ import Link from "next/link";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
-import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 import { supabase } from "@/lib/supabase";
 import { getCatalogProducts } from "@/lib/catalog";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
@@ -362,8 +361,8 @@ export default async function GuttedTroutPage() {
               }}
             >
               <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.9rem", color: C.onSurfVar, lineHeight: 1.75, margin: 0 }}>
-                Weighed whole live at harvest (₹540/kg) plus ₹40/kg for expert descaling, gutting &amp; slicing into pan-ready steaks (= ₹580/kg).
-                Because gills, scales &amp; viscera (~15%–20%) are removed before packing in clean food-grade packs, 1 Kg live harvest yields ~800g–850g of ready-to-cook steaks with zero kitchen mess.
+                Expertly descaled, gutted, and sliced into pan-ready chef steaks by default so it is ready to cook the moment it arrives.
+                Harvested live from our crystal-clear cold-water tanks and packed in clean food-grade packs with zero kitchen mess.
               </p>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", marginTop: "1rem" }}>
                 {[
@@ -388,9 +387,6 @@ export default async function GuttedTroutPage() {
                 ))}
               </div>
             </div>
-
-            {/* Transparent Pricing & Net Weight Breakdown (Shop Standard) */}
-            <CleanedWeightDisclosure variant="card" weightKg={minQuantity} ratePerKg={price} />
 
             {/* Divider */}
             <div style={{ height: "1px", background: "rgba(61,74,83,0.4)" }} />
