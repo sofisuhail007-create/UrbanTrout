@@ -4,13 +4,8 @@ import { products, Product } from "@/lib/data";
 const PRODUCT_META: Record<string, { label: string; desc: string; img: string }> = {
   "gutted-trout": {
     label: "CLEANED & CHEF-CUT",
-    desc: "Expertly descaled, gutted, and pre-cut into pan-ready chef portions by default. Delivered in clean food-grade packaging across Srinagar within 2 hours of harvest.",
+    desc: "Weighed live whole (₹540/kg) + ₹40/kg hygienic descaling, gutting & chef-cutting. Yields ~800g–850g clean pan-ready steaks per kg ordered, packed in 100% food-grade biodegradable polythene (0% ice).",
     img: "/images/gutted-trout-v2.webp",
-  },
-  "whole-trout": {
-    label: "WHOLE FRESH FISH",
-    desc: "Fresh whole rainbow trout straight from cold spring water. Ideal for grilling, frying, or roasting.",
-    img: "/images/whole-trout-v2.webp",
   },
 };
 
@@ -35,7 +30,9 @@ export async function getCatalogProducts(aquariumStockKg?: number, isOpen = true
     });
 
     if (invData && invData.length > 0) {
-      return invData.map((item) => {
+      return invData
+        .filter((item) => item.product_id !== "whole-trout")
+        .map((item) => {
         const hardcoded = PRODUCT_META[item.product_id];
         const savedMeta = metaMap[item.product_id] || {};
         const price = Number(item.price_per_kg);
@@ -45,8 +42,6 @@ export async function getCatalogProducts(aquariumStockKg?: number, isOpen = true
           ? Number(savedMeta.original_price_per_kg)
           : item.product_id === "gutted-trout"
           ? 650
-          : item.product_id === "whole-trout"
-          ? 600
           : Math.round(price * 1.2);
         const minQuantity = item.min_order_kg
           ? Number(item.min_order_kg)

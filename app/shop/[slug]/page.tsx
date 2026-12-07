@@ -1,7 +1,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
@@ -68,6 +68,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function DynamicProductPage({ params }: Props) {
   const { slug } = await params;
+  if (slug === "whole-trout") {
+    redirect("/shop/gutted-trout");
+  }
 
   // Fetch inventory + all product/store/rating settings in ONE parallel batch (no external HTTP blocking)
   const [{ data: invItem }, { data: settingsRows }] = await Promise.all([

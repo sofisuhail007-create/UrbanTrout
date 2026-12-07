@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Rainbow Trout Price Per Kg in Srinagar (2026 Live Rates)",
   description:
-    "Official 2026 Rainbow Trout rates in Srinagar. Whole trout at ₹540/kg, cleaned & gutted at ₹580/kg, packed in food-grade biodegradable polythene (0% ice) with fast express delivery. Compare direct farm rates vs retail markets.",
+    "Official 2026 Cleaned & Gutted Rainbow Trout rate in Srinagar: ₹580/kg (₹540/kg live trout + ₹40/kg cleaning), packed in food-grade biodegradable polythene (0% ice) with fast express delivery. Compare direct farm rates vs retail markets.",
   keywords: [
     "Rainbow Trout Price Srinagar",
     "Trout Price in Srinagar",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Rainbow Trout Price Per Kg in Srinagar (2026 Rates) | Urban Trout",
     description:
-      "Farm-direct live harvest rates for Rainbow Trout in Srinagar: ₹540/kg whole, ₹580/kg gutted, packed in food-grade biodegradable polythene (0% ice) with express delivery across our 16km zone within 2 hours.",
+      "Farm-direct live harvest rate for Cleaned & Gutted Rainbow Trout in Srinagar: ₹580/kg (₹540 live fish + ₹40 cleaning), packed in food-grade biodegradable polythene (0% ice) with express delivery across our 16km zone within 2 hours.",
     url: "https://urbantrout.in/trout-price-srinagar",
     siteName: "Urban Trout",
     images: [
@@ -49,7 +49,7 @@ const C = {
 const priceFaqs = [
   {
     q: "What is the current rate of Rainbow Trout per kg in Srinagar for 2026?",
-    a: "At Urban Trout farm in Malabagh, Srinagar, fresh Whole Rainbow Trout is priced at ₹540 per kg, and Premium Cleaned & Gutted Trout is ₹580 per kg. Both are packed fresh in 100% food-grade biodegradable polythene (0% ice) with fast express delivery to your shared GPS location across our 16km farm perimeter (express delivery included from 2 kg in Zone 1, 3 kg in Zone 2, 4 kg in Zone 3, and 5 kg Family Pack in Zone 4) within 90–120 minutes of harvest.",
+    a: "At Urban Trout farm in Malabagh, Srinagar, our Premium Cleaned & Gutted Rainbow Trout is ₹580 per live kg (₹540/kg live whole fish + ₹40/kg cleaning). Packed fresh in 100% food-grade biodegradable polythene (0% ice) with fast express delivery to your shared GPS location across our 16km farm perimeter (express delivery included from 2 kg in Zone 1, 3 kg in Zone 2, 4 kg in Zone 3, and 5 kg Family Pack in Zone 4) within 90–120 minutes of harvest.",
   },
   {
     q: "Why are market fish and IndiaMART rates higher than Urban Trout?",
@@ -140,31 +140,10 @@ export default function TroutPriceSrinagarPage() {
           </p>
         </header>
 
-        {/* Live Rates Card */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
-          <div className="p-8 rounded-2xl bg-slate-900/90 border border-cyan-500/40 shadow-xl shadow-cyan-950/30">
-            <span className="text-xs uppercase tracking-widest font-mono text-cyan-300 font-bold">Live Weight</span>
-            <h2 className="text-2xl font-bold text-white mt-1 mb-2 font-['Space_Grotesk']">Whole Rainbow Trout</h2>
-            <div className="flex items-baseline gap-2 mb-4">
-              <span className="text-4xl font-extrabold text-emerald-400 font-mono">₹540</span>
-              <span className="text-slate-400 text-sm">/ Kilogram</span>
-            </div>
-            <ul className="text-xs text-slate-300 space-y-2 mb-6 font-sans">
-              <li>✓ 100% natural weight (gills, scales, and head intact)</li>
-              <li>✓ Harvested live from Malabagh tanks upon order confirmation</li>
-              <li>✓ Fresh 2-hour express delivery (biodegradable polythene, 0% ice) across 16km perimeter</li>
-              <li>✓ Minimum order: 2 Kg</li>
-            </ul>
-            <Link
-              href="/shop/whole-trout"
-              className="block text-center py-3 px-6 rounded-xl font-bold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors uppercase tracking-wider text-xs font-['Space_Grotesk']"
-            >
-              Order Whole Trout (₹540/kg)
-            </Link>
-          </div>
-
+        {/* Live Rates Card (Cleaned & Gutted Only) */}
+        <div className="max-w-xl mx-auto mb-12">
           <div className="p-8 rounded-2xl bg-slate-900/90 border border-emerald-500/40 shadow-xl shadow-emerald-950/30">
-            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">₹540 Fish + ₹40 Cleaning</span>
+            <span className="text-xs uppercase tracking-widest font-mono text-emerald-300 font-bold">₹540 Live Fish + ₹40 Cleaning</span>
             <h2 className="text-2xl font-bold text-white mt-1 mb-2 font-['Space_Grotesk']">Cleaned &amp; Gutted Trout</h2>
             <div className="flex items-baseline gap-2 mb-4">
               <span className="text-4xl font-extrabold text-emerald-400 font-mono">₹580</span>
@@ -207,7 +186,7 @@ export default function TroutPriceSrinagarPage() {
               <tbody className="divide-y divide-slate-800 text-slate-400 font-sans">
                 <tr>
                   <td className="p-4 font-bold text-white">Urban Trout (Farm Direct)</td>
-                  <td className="p-4 font-bold text-emerald-400">₹540 – ₹580</td>
+                  <td className="p-4 font-bold text-emerald-400">₹580 / Kg</td>
                   <td className="p-4 text-emerald-400 font-bold">FREE (Tiered MOQ)</td>
                   <td className="p-4 text-slate-300">Live harvested to order from Malabagh RAS tanks</td>
                 </tr>
@@ -252,7 +231,7 @@ export default function TroutPriceSrinagarPage() {
               </div>
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800">
                 <span className="text-cyan-300 font-bold text-sm block mb-1">💰 Transparent Producer Pricing</span>
-                By ordering directly from the farm, there are zero middleman commissions or markups. You get premium whole trout at ₹540/kg and cleaned &amp; gutted trout at ₹580/kg with tiered delivery up to 16 km.
+                By ordering directly from the farm, there are zero middleman commissions or markups. You get premium Cleaned &amp; Gutted trout at ₹580/kg (₹540 live trout + ₹40 cleaning) with tiered delivery up to 16 km.
               </div>
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800">
                 <span className="text-emerald-300 font-bold text-sm block mb-1">🛡️ FSSAI Hygiene &amp; Biodegradable Packaging (0% Ice)</span>

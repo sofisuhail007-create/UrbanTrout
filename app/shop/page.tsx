@@ -11,14 +11,14 @@ import { getLiveAquariumStock } from "@/lib/aquariumStock";
 export const metadata: Metadata = {
   title: "Shop Fresh Rainbow Trout Online in Srinagar",
   description:
-    "Order live-harvested whole (₹540/kg) and cleaned & gutted (₹580/kg) Rainbow Trout online in Srinagar. Fast express delivery packed in food-grade biodegradable polythene (0% ice) within 2 hours across our 16km farm perimeter.",
+    "Order live-harvested Cleaned & Gutted Rainbow Trout (₹580/kg = ₹540/kg live trout + ₹40/kg cleaning) online in Srinagar. Fast express delivery packed in food-grade biodegradable polythene (0% ice) within 2 hours across our 16km farm perimeter.",
   alternates: {
     canonical: "https://urbantrout.in/shop",
   },
   openGraph: {
     title: "Shop Fresh Rainbow Trout Online in Srinagar | Urban Trout",
     description:
-      "Buy fresh Rainbow Trout from our Malabagh farm. Whole from ₹540/kg, gutted from ₹580/kg. Express delivery within 16km farm perimeter.",
+      "Buy fresh Cleaned & Gutted Rainbow Trout from our Malabagh farm at ₹580/kg. Express delivery within 16km farm perimeter.",
     url: "https://urbantrout.in/shop",
     siteName: "Urban Trout",
     images: [
@@ -49,12 +49,7 @@ const PRODUCT_META: Record<string, { img: string; label: string; desc: string }>
   "gutted-trout": {
     img: "/images/gutted-trout-v2.webp",
     label: "CLEANED & CHEF-CUT",
-    desc: "Expertly descaled, gutted, and pre-cut into pan-ready chef portions by default. Harvested fresh to order and packed in 100% food-grade biodegradable polythene (0% ice) for express delivery.",
-  },
-  "whole-trout": {
-    img: "/images/whole-trout-v2.webp",
-    label: "WHOLE FRESH FISH",
-    desc: "Fresh whole trout straight from our farm. Ideal for pan-frying, roasting, grilling, or curries.",
+    desc: "Weighed live whole (₹540/kg) + ₹40/kg hygienic descaling, gutting & chef-cutting. Yields ~800g–850g clean pan-ready steaks per kg ordered, packed in 100% food-grade biodegradable polythene (0% ice).",
   },
 };
 
@@ -118,9 +113,11 @@ export default async function ShopPage() {
     } catch (e) {}
   });
 
+  const filteredDbProducts = (invData || []).filter((item) => item.product_id !== "whole-trout");
+
   const productList =
-    invData && invData.length > 0
-      ? invData.map((item) => {
+    filteredDbProducts.length > 0
+      ? filteredDbProducts.map((item) => {
           const hardcoded = PRODUCT_META[item.product_id];
           const savedMeta = metaMap[item.product_id] || {};
           const price = Number(item.price_per_kg);
@@ -242,7 +239,7 @@ export default async function ShopPage() {
         </div>
 
         {/* Products Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl">
+        <div className={productList.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
           {productList.map((p) => (
             <ProductCard key={p.id} p={p} />
           ))}

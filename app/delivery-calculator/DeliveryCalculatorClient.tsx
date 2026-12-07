@@ -19,7 +19,6 @@ const FOUNDER_PIN = "4148"; // Last 4 digits of official phone 7006604148
 
 // Pricing & COGS
 const PRICE_CLEANED = 580; // ₹/kg
-const PRICE_WHOLE = 540;   // ₹/kg
 const COGS_PER_KG = 440;   // ₹435 supplier + ₹5 staff incentive
 
 // Real courier cost benchmarks (Rapido / courier bike)
@@ -155,7 +154,7 @@ function CalculatorInner() {
 
   // Inputs
   const [searchQuery, setSearchQuery] = useState(searchParams?.get("loc") || "");
-  const [cutType, setCutType] = useState<"cleaned" | "whole">("cleaned");
+  const cutType = "cleaned";
   const [weightKg, setWeightKg] = useState<number>(Number(searchParams?.get("weight")) || 2);
   const [selectedPlace, setSelectedPlace] = useState<SearchPlace | null>(null);
   const [isGpsLoading, setIsGpsLoading] = useState(false);
@@ -428,7 +427,7 @@ function CalculatorInner() {
   const tier = selectedPlace?.tier ?? "zone3";
   const isOutOfZone = tier === "out_of_zone";
 
-  const ratePerKg = cutType === "cleaned" ? PRICE_CLEANED : PRICE_WHOLE;
+  const ratePerKg = PRICE_CLEANED;
   const fishCost = ratePerKg * weightKg;
   const deliveryFee = computeDeliveryFee(tier, weightKg);
   const isFreeDelivery = !isOutOfZone && deliveryFee === 0;
@@ -515,7 +514,7 @@ function CalculatorInner() {
   const freeDeliveryAdvice = getFreeDeliveryAdvice();
 
   // WhatsApp Order Text
-  const cutName = cutType === "cleaned" ? "Cleaned & Gutted (Steaks)" : "Whole Fresh Trout";
+  const cutName = "Cleaned & Gutted (Steaks)";
   const whatsappMessage = encodeURIComponent(
     `Hi Urban Trout! I checked the Delivery Calculator on your website for my order:\n\n` +
       `📍 Location: ${selectedPlace?.name || searchQuery}\n` +
@@ -735,39 +734,17 @@ function CalculatorInner() {
 
           {/* STEP 2: Cut Type & Weight Selector */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6 pt-5 border-t border-white/5">
-            {/* Cut Selection */}
+            {/* Cut Selection (Single Cleaned & Gutted Option) */}
             <div>
               <label className="text-sm font-semibold text-white block mb-2">
                 🐟 Step 2: Fish Preparation
               </label>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setCutType("cleaned")}
-                  className={`p-3.5 rounded-xl text-left border transition cursor-pointer flex flex-col justify-between ${
-                    cutType === "cleaned"
-                      ? "bg-[#142e3e] border-[#72ddfd] shadow-[0_0_15px_rgba(114,221,253,0.15)]"
-                      : "bg-[#10212c] border-white/5 hover:border-white/20 text-[#9fadb8]"
-                  }`}
-                >
-                  <span className="text-xs font-bold text-white block">Cleaned & Gutted</span>
-                  <span className="text-[11px] text-[#9fadb8]">₹540 fish + ₹40 cleaning (~800–850g net/kg)</span>
-                  <span className="text-sm font-bold text-[#72ddfd] mt-1.5">₹580 / live kg</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCutType("whole")}
-                  className={`p-3.5 rounded-xl text-left border transition cursor-pointer flex flex-col justify-between ${
-                    cutType === "whole"
-                      ? "bg-[#142e3e] border-[#72ddfd] shadow-[0_0_15px_rgba(114,221,253,0.15)]"
-                      : "bg-[#10212c] border-white/5 hover:border-white/20 text-[#9fadb8]"
-                  }`}
-                >
-                  <span className="text-xs font-bold text-white block">Whole Fresh Trout</span>
-                  <span className="text-[11px] text-[#9fadb8]">Round live-harvested</span>
-                  <span className="text-sm font-bold text-[#72ddfd] mt-1.5">₹540 / kg</span>
-                </button>
+              <div className="p-3.5 rounded-xl text-left border bg-[#142e3e] border-[#72ddfd] shadow-[0_0_15px_rgba(114,221,253,0.15)] flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white block">Cleaned &amp; Gutted (Pan-Ready Steaks)</span>
+                  <span className="text-sm font-bold text-[#72ddfd]">₹580 / live kg</span>
+                </div>
+                <span className="text-[11px] text-[#9fadb8] mt-1">₹540 live fish + ₹40 cleaning · ~800g–850g net steaks/kg</span>
               </div>
             </div>
 

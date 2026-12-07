@@ -9,16 +9,16 @@ import { getGoogleReviewsData } from "@/lib/reviews";
 import GoogleReviewsMarquee from "@/components/GoogleReviewsMarquee";
 
 export const metadata: Metadata = {
-  title: "Fresh Trout Fish in Srinagar from ₹540/kg | Urban Trout",
+  title: "Fresh Cleaned & Gutted Trout Fish in Srinagar (₹580/kg) | Urban Trout",
   description:
-    "Order live-harvested fresh Rainbow Trout in Srinagar from ₹540/kg. Pan-ready cleaned & gutted, packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
+    "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg (₹540/kg live trout + ₹40/kg cleaning). Packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
   alternates: {
     canonical: "https://urbantrout.in",
   },
   openGraph: {
-    title: "Fresh Trout Fish in Srinagar from ₹540/kg | Urban Trout",
+    title: "Fresh Cleaned & Gutted Trout Fish in Srinagar (₹580/kg) | Urban Trout",
     description:
-      "Order live-harvested fresh Rainbow Trout in Srinagar from ₹540/kg. Pan-ready cleaned & gutted, packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
+      "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg. Packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
     url: "https://urbantrout.in",
     siteName: "Urban Trout",
     images: [
@@ -65,7 +65,7 @@ const faqs = [
   },
   {
     q: "What is the price of Rainbow Trout per Kg in Srinagar?",
-    a: "Our fresh Whole Rainbow Trout is ₹540 per Kg, and our Premium Cleaned & Gutted Trout is ₹580 per Kg. Unlike marketplace suppliers who charge extra for packing and delivery, our prices include express cold-chain delivery in food-grade biodegradable polythene (0% ice) within our delivery zones (up to 16km) in Srinagar based on order tier.",
+    a: "Our Premium Cleaned & Gutted Rainbow Trout is ₹580 per live Kg (₹540/kg live whole fish + ₹40/kg hygienic cleaning & chef-cutting). Unlike marketplace suppliers who charge extra for packing and delivery, our fish is weighed live before cleaning (~800g–850g clean pan-ready steaks per kg ordered) and packed in food-grade biodegradable polythene (0% ice) with express delivery across our 16km Srinagar zones.",
   },
   {
     q: "Do you clean and gut the trout before delivery?",
@@ -199,97 +199,11 @@ export default async function HomePage() {
       },
       {
         "@type": "Product",
-        "@id": "https://urbantrout.in/#whole-trout",
-        "name": "Fresh Whole Rainbow Trout (Srinagar)",
-        "image": "https://urbantrout.in/images/hero-trout-bg.webp",
-        "description":
-          "Live whole Rainbow Trout (Oncorhynchus mykiss) harvested live to order from pure cold borewell water in Malabagh, Srinagar. Delivered fresh in clean food-grade packaging within 2 hours.",
-        "sku": "UT-WHOLE-TROUT",
-        "mpn": "UT-WHOLE-TROUT",
-        "brand": {
-          "@type": "Brand",
-          "name": "Urban Trout",
-        },
-        "aggregateRating": {
-          "@type": "AggregateRating",
-          "ratingValue": String(Number(reviewsData.rating).toFixed(1)),
-          "reviewCount": String(reviewsData.reviewCount),
-          "bestRating": "5",
-          "worstRating": "1",
-        },
-        "review": [
-          {
-            "@type": "Review",
-            "author": {
-              "@type": "Person",
-              "name": "Tariq A.",
-            },
-            "datePublished": "2026-06-15",
-            "reviewBody": "Exceptionally fresh trout harvested directly to order in Srinagar. Perfect texture and delicate clean taste.",
-            "reviewRating": {
-              "@type": "Rating",
-              "ratingValue": "5",
-              "bestRating": "5",
-            },
-          },
-        ],
-        "offers": {
-          "@type": "Offer",
-          "url": "https://urbantrout.in/shop/whole-trout",
-          "priceCurrency": "INR",
-          "price": 540,
-          "validFrom": "2025-01-01",
-          "priceValidUntil": "2026-12-31",
-          "availability": "https://schema.org/InStock",
-          "itemCondition": "https://schema.org/NewCondition",
-          "seller": {
-            "@type": "Organization",
-            "name": "Urban Trout",
-          },
-          "shippingDetails": {
-            "@type": "OfferShippingDetails",
-            "shippingRate": {
-              "@type": "MonetaryAmount",
-              "value": "0",
-              "currency": "INR",
-            },
-            "shippingDestination": {
-              "@type": "DefinedRegion",
-              "addressCountry": "IN",
-              "addressRegion": "Jammu and Kashmir",
-              "addressLocality": "Srinagar",
-            },
-            "deliveryTime": {
-              "@type": "ShippingDeliveryTime",
-              "handlingTime": {
-                "@type": "QuantitativeValue",
-                "minValue": 0,
-                "maxValue": 0,
-                "unitCode": "DAY",
-              },
-              "transitTime": {
-                "@type": "QuantitativeValue",
-                "minValue": 0,
-                "maxValue": 1,
-                "unitCode": "DAY",
-              },
-            },
-          },
-          "hasMerchantReturnPolicy": {
-            "@type": "MerchantReturnPolicy",
-            "applicableCountry": "IN",
-            "returnPolicyCategory": "https://schema.org/MerchantReturnNotPermitted",
-            "merchantReturnDays": 0,
-          },
-        },
-      },
-      {
-        "@type": "Product",
         "@id": "https://urbantrout.in/#gutted-trout",
         "name": "Cleaned & Gutted Rainbow Trout (Srinagar)",
         "image": "https://urbantrout.in/images/hero-trout-bg.webp",
         "description":
-          "Expertly descaled, eviscerated, and cleaned Rainbow Trout. Billed on gross live harvest weight yielding ~820g–850g pan-ready net meat per kg. Zero kitchen prep mess.",
+          "Expertly descaled, eviscerated, and cleaned Rainbow Trout (₹540/kg live harvest + ₹40/kg cleaning = ₹580/kg). Billed on live harvest weight yielding ~800g–850g pan-ready steaks per kg. Zero kitchen prep mess.",
         "sku": "UT-GUTTED-TROUT",
         "mpn": "UT-GUTTED-TROUT",
         "brand": {
@@ -468,7 +382,7 @@ export default async function HomePage() {
               lineHeight: 1.75,
             }}
           >
-            Urban Trout delivers fresh cold-water Rainbow Trout (<em>Oncorhynchus mykiss</em>) directly from our Malabagh farm tanks to your kitchen in under 2 hours. Swimming in pure 10°C subterranean borewell water until you order, expertly cleaned, packed in 100% food-grade biodegradable polythene (0% ice), and delivered fresh across Srinagar up to 16 km. Whole from <strong style={{ color: "#72ddfd" }}>₹540/kg</strong>, pan-ready cleaned &amp; gutted from <strong style={{ color: "#72ddfd" }}>₹580/kg</strong>, or available for direct farm counter pickup.
+            Urban Trout delivers fresh cold-water Rainbow Trout (<em>Oncorhynchus mykiss</em>) directly from our Malabagh farm tanks to your kitchen in under 2 hours. Swimming in pure 10°C subterranean borewell water until you order, expertly cleaned &amp; gutted (<strong style={{ color: "#72ddfd" }}>₹580/kg</strong> = ₹540 live trout + ₹40 cleaning), packed in 100% food-grade biodegradable polythene (0% ice), and delivered fresh across Srinagar up to 16 km.
           </p>
 
           {/* CTAs */}
@@ -573,7 +487,7 @@ export default async function HomePage() {
           {/* Intelligent Delivery Zone Checker Widget */}
           <DeliveryZoneChecker />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+          <div className={updatedProducts.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
             {updatedProducts.map((p) => (
               <ProductCard key={p.id} p={p} />
             ))}
@@ -598,24 +512,18 @@ export default async function HomePage() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800 pb-4 mb-4">
               <div>
                 <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-cyan-400">Yield &amp; Butchery Transparency</span>
-                <h3 className="text-base font-bold text-white font-['Space_Grotesk'] mt-0.5">Whole vs. Cleaned &amp; Gutted Dressing Yield</h3>
+                <h3 className="text-base font-bold text-white font-['Space_Grotesk'] mt-0.5">Live Harvest Weight vs. Pan-Ready Steaks</h3>
               </div>
               <span className="px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-500/30 text-xs font-mono text-cyan-300 font-semibold">
                 ₹540/kg Live Fish + ₹40/kg Cleaning · 15%–20% Natural Cleaning Loss
               </span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed font-sans mb-3">
-              Just like our farm counter price board: Whole Rainbow Trout is <strong>₹540/kg</strong> weighed whole live at harvest, and our hygienic cleaning, descaling &amp; steak-cutting service is <strong>+₹40/kg (= ₹580/kg total)</strong>. Removing inedible gills, scales &amp; viscera naturally results in a <strong>15%–20% cleaning weight reduction</strong>, so every 1 Kg live harvest delivers approximately <strong>800g–850g of 100% pan-ready steaks</strong> (zero kitchen prep or mess). A standard 2 Kg live harvest provides 4–5 fish yielding ~1.6–1.7 Kg pan-ready steaks.
+              Just like our farm counter price board: Live Rainbow Trout is <strong>₹540/kg</strong> weighed whole live at harvest, and our hygienic cleaning, descaling &amp; steak-cutting service is <strong>+₹40/kg (= ₹580/kg total)</strong>. Removing inedible gills, scales &amp; viscera naturally results in a <strong>15%–20% cleaning weight reduction</strong>, so every 1 Kg live harvest delivers approximately <strong>800g–850g of 100% pan-ready steaks</strong> (zero kitchen prep or mess). A standard 2 Kg live harvest provides 4–5 fish yielding ~1.6–1.7 Kg pan-ready steaks.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                <span className="font-bold text-white block mb-0.5">Whole Live-Weight Trout (₹540/kg):</span>
-                <span className="text-slate-400">Available for walk-in counter pickup at Malabagh — full uncleaned round fish with head, gills &amp; scales intact before cleaning.</span>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                <span className="font-bold text-emerald-400 block mb-0.5">Cleaned &amp; Gutted (₹540/kg + ₹40/kg Cleaning = ₹580/kg):</span>
-                <span className="text-slate-400">Weighed live before cleaning (~800g–850g net pan-ready steaks per kg after 15%–20% viscera removal). Straight onto the tawa upon delivery.</span>
-              </div>
+            <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 text-xs">
+              <span className="font-bold text-emerald-400 block mb-0.5">Cleaned &amp; Gutted (₹540/kg Live Trout + ₹40/kg Cleaning = ₹580/kg):</span>
+              <span className="text-slate-400">Weighed live before cleaning (~800g–850g net pan-ready steaks per kg after 15%–20% viscera removal). Straight onto the tawa upon delivery.</span>
             </div>
           </div>
         </div>
@@ -652,13 +560,6 @@ export default async function HomePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 font-sans text-slate-300">
-                <tr className="hover:bg-slate-900/30 transition-colors">
-                  <td className="p-4 md:p-5 font-medium text-white">Whole Trout Rate / Kg</td>
-                  <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹540 / Kg</td>
-                  <td className="p-4 md:p-5 text-slate-400">₹650 – ₹700 / Kg</td>
-                  <td className="p-4 md:p-5 text-slate-400">₹550 – ₹750 / Kg (Wholesale bulk only)</td>
-                  <td className="p-4 md:p-5 text-slate-400">₹1,000 – ₹1,400 / Kg (Cooked)</td>
-                </tr>
                 <tr className="hover:bg-slate-900/30 transition-colors">
                   <td className="p-4 md:p-5 font-medium text-white">Cleaned &amp; Gutted Rate / Kg</td>
                   <td className="p-4 md:p-5 font-bold text-emerald-400 bg-cyan-950/30 border-x border-cyan-500/20 text-base">₹580 / Kg <span className="text-[11px] font-normal text-slate-400">(₹540 fish + ₹40 cleaning · ~800g–850g net steaks)</span></td>

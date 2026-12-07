@@ -98,7 +98,7 @@ export default function ScheduledCatalog({
       </div>
 
       {/* Product Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+      <div className={productList.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
         {productList.map((p) => (
           <ProductCard
             key={p.id}

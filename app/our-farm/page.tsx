@@ -209,10 +209,9 @@ export default async function OurFarmPage() {
             <h2 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "2.5rem", fontWeight: 800, letterSpacing: "-0.03em", color: C.onSurface, margin: "0 0 0.5rem" }}>Taste the Difference</h2>
             <p style={{ fontFamily: '"Manrope", sans-serif', color: C.onSurfVar, fontSize: "0.95rem" }}>Order today and get fresh catch packed in food-grade biodegradable polythene (0% ice) delivered to your shared GPS location.</p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+          <div className="grid grid-cols-1 gap-6 max-w-md mx-auto">
             {[
-              { href: "/shop/gutted-trout", label: "CLEANED & GUTTED", title: "Premium Gutted Trout", img: "/images/gutted-trout-v2.webp" },
-              { href: "/shop/whole-trout", label: "WHOLE FISH", title: "Whole Rainbow Trout", img: "/images/whole-trout-v2.webp" },
+              { href: "/shop/gutted-trout", label: "CLEANED & GUTTED", title: "Premium Gutted Trout (₹580/kg)", img: "/images/gutted-trout-v2.webp" },
             ].map(p => (
               <Link key={p.href} href={p.href} className="group relative rounded-2xl overflow-hidden block aspect-[16/10]" style={{ border: `1px solid rgba(61,74,83,0.5)`, textDecoration: "none" }}>
                 <img src={p.img} alt={p.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
