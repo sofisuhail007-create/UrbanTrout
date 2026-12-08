@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
 import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
+import { invalidateShopCache } from "@/lib/shopCache";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -304,6 +305,7 @@ export async function POST(request: Request) {
 
     // Revalidate public pages so dynamic reviews and store settings take effect immediately
     try {
+      invalidateShopCache();
       revalidatePath("/");
       revalidatePath("/shop");
       revalidatePath("/shop/gutted-trout");

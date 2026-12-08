@@ -7,7 +7,7 @@ import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
 import { supabase } from "@/lib/supabase";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
-import { getLiveAquariumStock } from "@/lib/aquariumStock";
+import { getCachedShopCatalogData } from "@/lib/shopCache";
 
 export const metadata: Metadata = {
   title: "Shop Fresh Rainbow Trout Online in Srinagar",
@@ -55,36 +55,8 @@ const PRODUCT_META: Record<string, { img: string; label: string; desc: string }>
 };
 
 export default async function ShopPage() {
-  // ── Fetch all shop data in ONE parallel batch (no sequential DB waterfalls) ──
-  const [settingsRes, invRes, metaRes, liveStockRes] = await Promise.all([
-    supabase
-      .from("app_settings")
-      .select("key, value")
-      .in("key", [
-        "store_manually_closed",
-        "farm_maintenance_active",
-        "allow_friday_orders",
-        "force_store_open",
-        "primary_phone",
-      ]),
-    supabase
-      .from("inventory")
-      .select("*")
-      .eq("available", true)
-      .order("product_name"),
-    supabase
-      .from("app_settings")
-      .select("*")
-      .like("key", "product_meta_%"),
-    getLiveAquariumStock().catch((err) => {
-      console.error("Failed to calculate live aquarium stock:", err);
-      return null;
-    }),
-  ]);
-
-  const settingsRows = settingsRes.data;
-  const invData = invRes.data;
-  const metaRows = metaRes.data;
+  const { settingsRows, invData, metaRows, liveStock: liveStockRes } =
+    await getCachedShopCatalogData();
 
   const overrides: Record<string, boolean> = {};
   let primaryPhone = "+918491006127";

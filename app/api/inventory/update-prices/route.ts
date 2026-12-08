@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { requireSuperAdminAuth } from "@/lib/adminAuth";
+import { invalidateShopCache } from "@/lib/shopCache";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
     }
 
     try {
+      invalidateShopCache();
       revalidatePath("/");
       revalidatePath("/shop");
       revalidatePath("/shop/gutted-trout");

@@ -8,7 +8,7 @@ import ScheduledCatalog from "@/components/ScheduledCatalog";
 import { supabase } from "@/lib/supabase";
 import { getCatalogProducts } from "@/lib/catalog";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
-import { getLiveAquariumStock } from "@/lib/aquariumStock";
+import { getCachedShopCatalogData } from "@/lib/shopCache";
 
 export const metadata: Metadata = {
   title: "Gutted & Chef-Cut Rainbow Trout (₹580/kg)",
@@ -49,30 +49,11 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function GuttedTroutPage() {
-  // ── Fetch all product page data in ONE parallel batch (zero external API blocking!) ──
-  const [settingsRes, invRes, liveStockRes] = await Promise.all([
-    supabase
-      .from("app_settings")
-      .select("key, value")
-      .in("key", [
-        "store_manually_closed",
-        "farm_maintenance_active",
-        "allow_friday_orders",
-        "force_store_open",
-        "primary_phone",
-        "google_rating",
-        "google_reviews_count",
-      ]),
-    supabase
-      .from("inventory")
-      .select("*")
-      .eq("product_id", "gutted-trout")
-      .single(),
-    getLiveAquariumStock().catch(() => null),
-  ]);
+  const { settingsRows, invData, liveStock: liveStockRes } =
+    await getCachedShopCatalogData();
 
   const settingsMap: Record<string, string> = {};
-  settingsRes.data?.forEach((r) => {
+  settingsRows.forEach((r) => {
     if (r.key && r.value !== undefined) settingsMap[r.key] = r.value;
   });
 
@@ -89,7 +70,7 @@ export default async function GuttedTroutPage() {
   });
   const isManuallyClosedFlag = settingsMap.store_manually_closed === "true";
 
-  const data = invRes.data;
+  const data = invData.find((item) => item.product_id === "gutted-trout");
   const price = data ? data.price_per_kg : 580;
   const minQuantity = data?.min_order_kg ? Number(data.min_order_kg) : 2;
   const originalPrice = data?.original_price_per_kg ? Number(data.original_price_per_kg) : 650;

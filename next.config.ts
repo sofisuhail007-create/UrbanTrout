@@ -118,6 +118,17 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/:path*",
+        has: [
+          {
+            type: "host",
+            value: "www.urbantrout.in",
+          },
+        ],
+        destination: "https://urbantrout.in/:path*",
+        permanent: true,
+      },
+      {
         source: "/shop/whole-trout",
         destination: "/shop/gutted-trout",
         permanent: true,
