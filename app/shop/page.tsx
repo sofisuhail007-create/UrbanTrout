@@ -11,7 +11,7 @@ import { getLiveAquariumStock } from "@/lib/aquariumStock";
 export const metadata: Metadata = {
   title: "Shop Fresh Rainbow Trout Online in Srinagar",
   description:
-    "Order live-harvested Cleaned & Gutted Rainbow Trout (₹580/kg = ₹540/kg live trout + ₹40/kg cleaning) online in Srinagar. Fast express delivery packed in food-grade biodegradable polythene (0% ice) within 2 hours across our 16km farm perimeter.",
+    "Order live-harvested Cleaned & Gutted Rainbow Trout (₹580/kg) online in Srinagar. 0% ice, biodegradable packaging, delivered fresh within 2 hours.",
   alternates: {
     canonical: "https://urbantrout.in/shop",
   },

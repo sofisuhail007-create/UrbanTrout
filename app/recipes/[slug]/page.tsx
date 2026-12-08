@@ -31,9 +31,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageUrl = `https://urbantrout.in/recipes/${recipe.slug}`;
   const ogImg = `https://urbantrout.in/images/recipes/${recipe.slug}.webp`;
 
+  const rawDesc = recipe.metaDescription;
+  const fallbackDesc = `Cook ${recipe.title} (${recipe.totalTime}) with fresh Srinagar Rainbow Trout. Includes chef tips & nutrition.`;
+  const cleanDesc =
+    rawDesc.length <= 158
+      ? rawDesc
+      : fallbackDesc.length <= 158
+      ? fallbackDesc
+      : `${fallbackDesc.slice(0, 155).replace(/\s+\S*$/, "")}...`;
+
   return {
-    title: `${recipe.title} Recipe | Authentic Himalayan Rainbow Trout`,
-    description: recipe.metaDescription,
+    title: `${recipe.title} Recipe`,
+    description: cleanDesc,
     alternates: {
       canonical: pageUrl,
     },
@@ -161,9 +170,18 @@ export default async function RecipePage({ params }: Props) {
     };
   }
 
+  const breadcrumbNode = {
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://urbantrout.in" },
+      { "@type": "ListItem", "position": 2, "name": "Recipes", "item": "https://urbantrout.in/recipes" },
+      { "@type": "ListItem", "position": 3, "name": recipe.title, "item": `https://urbantrout.in/recipes/${recipe.slug}` },
+    ],
+  };
+
   const recipeJsonLd = {
     "@context": "https://schema.org",
-    "@graph": [recipeNode],
+    "@graph": [recipeNode, breadcrumbNode],
   };
 
   return (

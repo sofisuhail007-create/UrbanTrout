@@ -3,7 +3,7 @@ import { RECIPES_DATA } from "@/lib/recipes-data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://urbantrout.in";
-  const now = new Date();
+  const now = new Date("2026-12-08T00:00:00Z");
 
   const coreRoutes: MetadataRoute.Sitemap = [
     {

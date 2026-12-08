@@ -9,9 +9,9 @@ import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getLiveAquariumStock } from "@/lib/aquariumStock";
 
 export const metadata: Metadata = {
-  title: "Fresh Premium Gutted & Chef-Cut Rainbow Trout (₹580/Kg)",
+  title: "Gutted & Chef-Cut Rainbow Trout (₹580/kg)",
   description:
-    "Expertly descaled, gutted, and pre-cut into pan-ready chef portions by default. Farmed in Malabagh, Srinagar. Fresh 2-hour express delivery in food-grade biodegradable polythene (0% ice) across Srinagar 16km farm zone.",
+    "Descaled, gutted, and chef-cut Rainbow Trout farmed in Malabagh, Srinagar. 0% ice biodegradable pack, delivered fresh within 2 hours.",
   alternates: {
     canonical: "https://urbantrout.in/shop/gutted-trout",
   },
@@ -187,6 +187,16 @@ export default async function GuttedTroutPage() {
     }
   };
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://urbantrout.in" },
+      { "@type": "ListItem", "position": 2, "name": "Shop", "item": "https://urbantrout.in/shop" },
+      { "@type": "ListItem", "position": 3, "name": "Gutted & Chef-Cut Rainbow Trout", "item": "https://urbantrout.in/shop/gutted-trout" },
+    ],
+  };
+
   // ── Render closed banner if outside hours ─────────────────────────────
   if (!effectiveHoursInfo.isOpen) {
     const productList = await getCatalogProducts(aquariumStockKg, false);
@@ -195,6 +205,10 @@ export default async function GuttedTroutPage() {
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
         />
         <StoreClosedBanner
           nextOpenISO={effectiveHoursInfo.nextOpenISO}
@@ -216,6 +230,10 @@ export default async function GuttedTroutPage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
       <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "7rem 1.5rem 5rem" }}>
 
@@ -347,7 +365,7 @@ export default async function GuttedTroutPage() {
                   margin: 0,
                 }}
               >
-                Fresh Premium Gutted &amp; Chef-Cut<br />Rainbow Trout
+                Fresh Premium Gutted &amp; Chef-Cut{" "}<br />Rainbow Trout
               </h1>
             </div>
 

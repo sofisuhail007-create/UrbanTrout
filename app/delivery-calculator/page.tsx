@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import DeliveryCalculatorClient from "./DeliveryCalculatorClient";
 
 export const metadata: Metadata = {
-  title: "Delivery Calculator & Zone Checker | Urban Trout Srinagar",
+  title: "Delivery Calculator & Zone Checker",
   description:
     "Calculate instant delivery fees, express delivery rates, distance from Malabagh Farm Hub, and express delivery thresholds across Srinagar.",
   robots: {

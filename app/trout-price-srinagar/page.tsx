@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Rainbow Trout Price Per Kg in Srinagar (2026 Live Rates)",
+  title: "Trout Price Per Kg in Srinagar (2026 Rates)",
   description:
-    "Official 2026 Cleaned & Gutted Rainbow Trout rate in Srinagar: ₹580/kg (₹540/kg live trout + ₹40/kg cleaning), packed in food-grade biodegradable polythene (0% ice) with fast express delivery. Compare direct farm rates vs retail markets.",
+    "Official 2026 Srinagar Rainbow Trout rate: ₹580/kg (₹540 live trout + ₹40 cleaning), 0% ice biodegradable pack, and 2-hour farm-direct delivery.",
   keywords: [
     "Rainbow Trout Price Srinagar",
     "Trout Price in Srinagar",

@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Bulk & Wholesale Trout Supply in Srinagar",
   description:
-    "Direct producer wholesale supply of fresh Rainbow Trout for Srinagar restaurants, hotels, weddings, and caterers. GST invoices, express delivery, food-grade biodegradable packaging (0% ice), and bulk rates from 10 kg.",
+    "Direct wholesale Rainbow Trout for Srinagar restaurants, hotels, and caterers. GST invoices, 0% ice pack, 2-hour delivery, bulk rates from 10 kg.",
   alternates: {
     canonical: "https://urbantrout.in/bulk",
   },

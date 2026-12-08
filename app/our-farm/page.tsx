@@ -3,14 +3,14 @@ import Link from "next/link";
 import { getGoogleReviewsData } from "@/lib/reviews";
 
 export const metadata: Metadata = {
-  title: "Our Farm & Cold-Water Aquaculture in Malabagh, Srinagar",
+  title: "Our Malabagh Trout Farm & Cold-Water RAS",
   description:
-    "Learn how Urban Trout raises fresh Rainbow Trout (Oncorhynchus mykiss) in Malabagh, Srinagar using clean deep borewell groundwater, advanced RAS tank technology, and zero antibiotics.",
+    "How Urban Trout raises Rainbow Trout (Oncorhynchus mykiss) in Malabagh, Srinagar using cold groundwater, RAS biosecurity, and zero antibiotics.",
   alternates: {
     canonical: "https://urbantrout.in/our-farm",
   },
   openGraph: {
-    title: "Our Farm & Cold-Water Aquaculture in Malabagh, Srinagar | Urban Trout",
+    title: "Our Malabagh Trout Farm & Cold-Water RAS | Urban Trout",
     description:
       "Deep borewell groundwater aquaculture in Malabagh, Srinagar. High dissolved oxygen, zero antibiotics, harvested live to order.",
     url: "https://urbantrout.in/our-farm",
@@ -48,7 +48,7 @@ export default async function OurFarmPage() {
           <div>
             <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "10px", letterSpacing: "0.25em", textTransform: "uppercase", color: C.primary, display: "block", marginBottom: "1.25rem" }}>Freshwater Aquaculture</span>
             <h1 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "clamp(2.75rem, 6vw, 4.75rem)", fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.95, color: C.onSurface, margin: "0 0 1.75rem" }}>
-              Pure Water.<br />
+              Pure Water.{" "}<br />
               <span style={{ color: "#63cfee", textShadow: "0 0 30px rgba(99,207,238,0.4)" }}>Fresh Harvest.</span>
             </h1>
             <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "1.05rem", color: C.onSurfVar, lineHeight: 1.75, margin: "0 0 2.5rem", maxWidth: "480px" }}>

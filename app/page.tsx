@@ -9,16 +9,16 @@ import { getGoogleReviewsData } from "@/lib/reviews";
 import GoogleReviewsMarquee from "@/components/GoogleReviewsMarquee";
 
 export const metadata: Metadata = {
-  title: "Fresh Cleaned & Gutted Trout Fish in Srinagar (₹580/kg) | Urban Trout",
+  title: "Fresh Cleaned Trout in Srinagar (₹580/kg) | Urban Trout",
   description:
-    "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg (₹540/kg live trout + ₹40/kg cleaning). Packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
+    "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg (0% ice). Delivered fresh in biodegradable packaging within 2 hours.",
   alternates: {
     canonical: "https://urbantrout.in",
   },
   openGraph: {
-    title: "Fresh Cleaned & Gutted Trout Fish in Srinagar (₹580/kg) | Urban Trout",
+    title: "Fresh Cleaned Trout in Srinagar (₹580/kg) | Urban Trout",
     description:
-      "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg. Packed in food-grade biodegradable polythene (0% ice) & delivered fresh via express delivery in 2 hrs.",
+      "Order live-harvested Cleaned & Gutted Rainbow Trout in Srinagar at ₹580/kg (0% ice). Delivered fresh in biodegradable packaging within 2 hours.",
     url: "https://urbantrout.in",
     siteName: "Urban Trout",
     images: [
@@ -153,50 +153,6 @@ export default async function HomePage() {
   const schemaJsonLd = {
     "@context": "https://schema.org",
     "@graph": [
-      {
-        "@type": "LocalBusiness",
-        "@id": "https://urbantrout.in/#localbusiness",
-        "name": "Urban Trout",
-        "alternateName": ["Urban Trout Srinagar", "Urban Trout Aquaculture"],
-        "description":
-          "Srinagar's premier cold-water trout aquaculture farm and co-located Live Trout Vending Center on Hazratbal Road, Malabagh. Harvested live to order from pure groundwater-fed RAS tanks, packed in 100% food-grade biodegradable polythene (0% ice) with express delivery within 2 hours across our 16km Srinagar zone and direct farm counter pickup.",
-        "url": "https://urbantrout.in",
-        "telephone": "+918491006127",
-        "priceRange": "₹₹",
-        "currenciesAccepted": "INR",
-        "paymentAccepted": ["Cash", "UPI"],
-        "image": "https://urbantrout.in/og-image.jpg",
-        "address": {
-          "@type": "PostalAddress",
-          "streetAddress": "Malabagh, Hazratbal Road",
-          "addressLocality": "Srinagar",
-          "addressRegion": "Jammu and Kashmir",
-          "postalCode": "190006",
-          "addressCountry": "IN",
-        },
-        "geo": {
-          "@type": "GeoCoordinates",
-          "latitude": 34.144709,
-          "longitude": 74.824525,
-        },
-        "areaServed": {
-          "@type": "City",
-          "name": "Srinagar",
-          "containedInPlace": {
-            "@type": "AdministrativeArea",
-            "name": "Jammu and Kashmir",
-          },
-        },
-        "openingHoursSpecification": [
-          {
-            "@type": "OpeningHoursSpecification",
-            "dayOfWeek": ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"],
-            "opens": "08:00",
-            "closes": "20:00",
-          },
-        ],
-        "sameAs": [reviewsData.mapsUrl],
-      },
       {
         "@type": "Product",
         "@id": "https://urbantrout.in/#gutted-trout",

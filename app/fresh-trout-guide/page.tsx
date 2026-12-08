@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "How to Spot Fresh Trout vs Stale Fish: Srinagar Buyer's Guide",
+  title: "Fresh Trout vs Stale Fish: Srinagar Guide",
   description:
-    "Learn the 5 biological freshness tests for Rainbow Trout: clear eyes, crimson gills, firm flesh, and zero fishy odor. Compare Rainbow vs Brown Trout species in Kashmir.",
+    "Learn the 5 biological freshness tests for Rainbow Trout: clear eyes, crimson gills, firm flesh, zero fishy odor, plus Rainbow vs Brown Trout comparison.",
   alternates: {
     canonical: "https://urbantrout.in/fresh-trout-guide",
   },
