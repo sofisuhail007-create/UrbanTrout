@@ -146,7 +146,21 @@ const jsonLd = {
         "https://www.google.com/maps/place/Urban+Trout+Aquaculture/@34.1445563,74.8245018,124m/data=!3m1!1e3!4m12!1m5!3m4!2zMzTCsDA4JzQwLjQiTiA3NMKwNDknMjguMyJF!8m2!3d34.1445563!4d74.8245018!3m5!1s0x38e185002b8cf0f1:0x4e0a6d5162a4d339!8m2!3d34.1445749!4d74.8245233!16s%2Fg%2F11wsm2z4l0"
       ],
       "telephone": "+918491006127",
-      "email": "info.urbantrout@gmail.com",
+      "email": "founder@urbantrout.in",
+      "contactPoint": [
+        {
+          "@type": "ContactPoint",
+          "telephone": "+918491006127",
+          "contactType": "customer service",
+          "availableLanguage": ["English", "Kashmiri", "Urdu", "Hindi"]
+        },
+        {
+          "@type": "ContactPoint",
+          "telephone": "+917006604148",
+          "contactType": "customer service",
+          "availableLanguage": ["English", "Kashmiri", "Urdu", "Hindi"]
+        }
+      ],
       "founder": {
         "@type": "Person",
         "name": "Skindar Mohd Sideeq"

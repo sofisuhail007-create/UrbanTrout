@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 
 const C = {
   bg: "#031018",
@@ -121,6 +122,12 @@ export default function ContactPage() {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }} className="pt-28 pb-20 px-6">
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Contact", item: "https://urbantrout.in/contact" },
+        ]}
+      />
       <div className="max-w-7xl mx-auto">
 
         {/* ─── Breadcrumb ─── */}

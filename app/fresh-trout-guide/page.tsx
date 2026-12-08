@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 
 export const metadata: Metadata = {
   title: "Fresh Trout vs Stale Fish: Srinagar Guide",
@@ -63,6 +64,12 @@ export default function FreshTroutGuidePage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(checklistJsonLd) }}
+      />
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Fresh Trout Guide", item: "https://urbantrout.in/fresh-trout-guide" },
+        ]}
       />
 
       <div className="max-w-4xl mx-auto px-6">

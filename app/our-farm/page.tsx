@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 import { getGoogleReviewsData } from "@/lib/reviews";
 
 export const metadata: Metadata = {
@@ -40,6 +42,12 @@ export default async function OurFarmPage() {
   const reviewsData = await getGoogleReviewsData();
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Our Farm", item: "https://urbantrout.in/our-farm" },
+        ]}
+      />
       {/* ── Hero ── */}
       <section className="relative pt-32 pb-20 px-6 overflow-hidden">
         <div style={{ position: "absolute", top: "20%", right: "0", width: "500px", height: "500px", background: "radial-gradient(circle, rgba(114,221,253,0.06) 0%, transparent 70%)", pointerEvents: "none" }} />
@@ -67,12 +75,14 @@ export default async function OurFarmPage() {
           {/* Hero image */}
           <div className="relative">
             <div style={{ position: "absolute", inset: 0, border: "1px solid rgba(114,221,253,0.15)", borderRadius: "18px", transform: "rotate(2deg)" }} />
-            <div className="relative rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
-              <img
+            <div className="relative h-80 md:h-96 rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
+              <Image
                 src="/images/farm-hero.jpg"
                 alt="Urban Trout Farm in Srinagar"
-                className="w-full h-80 md:h-96 object-cover opacity-85"
-                loading="lazy"
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="object-cover opacity-85"
               />
               {/* Status overlay */}
               <div className="absolute bottom-5 left-5 right-5 p-4 rounded-xl" style={{ background: "rgba(6,21,30,0.88)", backdropFilter: "blur(16px)", border: "1px solid rgba(114,221,253,0.15)" }}>
@@ -175,12 +185,13 @@ export default async function OurFarmPage() {
           </div>
 
           {/* Right Image */}
-          <div className="relative rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(114,221,253,0.15)" }}>
-            <img
+          <div className="relative h-80 md:h-[420px] rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(114,221,253,0.15)" }}>
+            <Image
               src="/images/farm-tanks.jpg"
-              alt="Fish tanks"
-              className="w-full h-80 md:h-[420px] object-cover"
-              loading="lazy"
+              alt="Urban Trout aquaculture fish tanks in Malabagh, Srinagar"
+              fill
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              className="object-cover"
             />
             <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, #031018 0%, transparent 60%)" }} />
             <div style={{ position: "absolute", bottom: "2rem", left: "2rem", right: "2rem" }}>
@@ -214,7 +225,7 @@ export default async function OurFarmPage() {
               { href: "/shop/gutted-trout", label: "CLEANED & GUTTED", title: "Fresh Premium Gutted & Chef-Cut Trout (₹580/kg)", img: "/images/gutted-trout-v2.webp" },
             ].map(p => (
               <Link key={p.href} href={p.href} className="group relative rounded-2xl overflow-hidden block aspect-[16/10]" style={{ border: `1px solid rgba(61,74,83,0.5)`, textDecoration: "none" }}>
-                <img src={p.img} alt={p.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
+                <Image src={p.img} alt={p.title} fill sizes="(max-width: 768px) 100vw, 448px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
                 <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(3,16,24,0.85) 0%, transparent 55%)" }} />
                 <div style={{ position: "absolute", bottom: "1.5rem", left: "1.5rem" }}>
                   <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "9px", letterSpacing: "0.2em", textTransform: "uppercase", color: C.primary, display: "block", marginBottom: "0.3rem" }}>{p.label}</span>

@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 import { RECIPES_DATA, RecipeItem } from "@/lib/recipes-data";
 
 interface CategoryMeta {
@@ -105,6 +106,12 @@ export default function RecipesDirectoryPage() {
 
   return (
     <div className="min-h-screen bg-[#031018] text-[#dfedf9] pt-28 pb-28 px-4 sm:px-6 lg:px-8 selection:bg-[#72ddfd]/20 selection:text-[#72ddfd]">
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Recipes", item: "https://urbantrout.in/recipes" },
+        ]}
+      />
       {/* Schema.org CollectionPage ItemList */}
       <script
         type="application/ld+json"

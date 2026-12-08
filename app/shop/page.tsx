@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 import { products } from "@/lib/data";
 import ProductCard from "@/components/ProductCard";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
@@ -186,6 +187,12 @@ export default async function ShopPage() {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Shop", item: "https://urbantrout.in/shop" },
+        ]}
+      />
       {/* ── Header ── */}
       <section style={{ padding: "9rem 1.5rem 4rem", maxWidth: "1280px", margin: "0 auto" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: "2rem", marginBottom: "3.5rem" }}>
@@ -239,6 +246,7 @@ export default async function ShopPage() {
         </div>
 
         {/* Products Grid */}
+        <h2 className="sr-only">Fresh Rainbow Trout Catalog</h2>
         <div className={productList.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
           {productList.map((p) => (
             <ProductCard key={p.id} p={p} />

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 
 export const metadata: Metadata = {
   title: "Trout Price Per Kg in Srinagar (2026 Rates)",
@@ -111,6 +112,12 @@ export default function TroutPriceSrinagarPage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
+      />
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Trout Price in Srinagar", item: "https://urbantrout.in/trout-price-srinagar" },
+        ]}
       />
 
       <div className="max-w-4xl mx-auto px-6">

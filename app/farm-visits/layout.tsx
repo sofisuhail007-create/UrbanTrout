@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Plan Your Farm Visit | Urban Trout Srinagar",
+  title: "Plan Your Malabagh Farm Visit",
   description:
-    "Pre-notify and schedule your farm visit to Urban Trout Aquaculture Farm in Malabagh, Srinagar. Experience modern cold-water trout aquaculture and farm-fresh harvest.",
+    "Schedule your visit to Urban Trout Aquaculture Farm in Malabagh, Srinagar. Explore biosecure cold-water RAS tanks and live harvest demonstrations.",
   alternates: {
     canonical: "https://urbantrout.in/farm-visits",
   },
   openGraph: {
-    title: "Plan Your Farm Visit | Urban Trout Srinagar",
+    title: "Plan Your Malabagh Farm Visit | Urban Trout",
     description:
-      "Pre-notify your visit to Urban Trout's cold-water borewell trout farm in Srinagar. Biosecure RAS facility tours and educational visits.",
+      "Schedule your visit to Urban Trout's cold-water RAS aquaculture farm in Malabagh, Srinagar.",
     url: "https://urbantrout.in/farm-visits",
     siteName: "Urban Trout Srinagar",
     images: [

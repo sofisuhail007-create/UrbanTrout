@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 
 export const metadata: Metadata = {
   title: "Bulk & Wholesale Trout Supply in Srinagar",
@@ -58,6 +59,12 @@ export default function BulkSupplyPage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(bulkJsonLd) }}
+      />
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Bulk & Wholesale Supply", item: "https://urbantrout.in/bulk" },
+        ]}
       />
 
       <div className="max-w-4xl mx-auto px-6">

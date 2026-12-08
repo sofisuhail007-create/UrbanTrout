@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Shipping & Delivery Policy",
-  description: "Official delivery coverage, tiered express delivery within 16km perimeter of Malabagh farm in food-grade biodegradable polythene (0% ice), pin-point GPS handover, and operating hours.",
+  description: "Official Urban Trout delivery coverage across our 16km Malabagh perimeter in Srinagar, 0% ice biodegradable packs, GPS delivery & farm hours.",
   alternates: {
     canonical: "https://urbantrout.in/shipping-policy",
   },

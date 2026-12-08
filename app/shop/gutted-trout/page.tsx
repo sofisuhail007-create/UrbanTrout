@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
@@ -187,15 +189,11 @@ export default async function GuttedTroutPage() {
     }
   };
 
-  const breadcrumbJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://urbantrout.in" },
-      { "@type": "ListItem", "position": 2, "name": "Shop", "item": "https://urbantrout.in/shop" },
-      { "@type": "ListItem", "position": 3, "name": "Gutted & Chef-Cut Rainbow Trout", "item": "https://urbantrout.in/shop/gutted-trout" },
-    ],
-  };
+  const breadcrumbItems = [
+    { name: "Home", item: "https://urbantrout.in" },
+    { name: "Shop", item: "https://urbantrout.in/shop" },
+    { name: "Gutted & Chef-Cut Rainbow Trout", item: "https://urbantrout.in/shop/gutted-trout" },
+  ];
 
   // ── Render closed banner if outside hours ─────────────────────────────
   if (!effectiveHoursInfo.isOpen) {
@@ -206,10 +204,7 @@ export default async function GuttedTroutPage() {
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
         />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
-        />
+        <BreadcrumbJsonLd items={breadcrumbItems} />
         <StoreClosedBanner
           nextOpenISO={effectiveHoursInfo.nextOpenISO}
           nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
@@ -231,10 +226,7 @@ export default async function GuttedTroutPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
-      />
+      <BreadcrumbJsonLd items={breadcrumbItems} />
       <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "7rem 1.5rem 5rem" }}>
 
         {/* Breadcrumb */}
@@ -276,10 +268,13 @@ export default async function GuttedTroutPage() {
                 border: `1px solid rgba(61,74,83,0.5)`,
               }}
             >
-              <img
-                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+              <Image
+                className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                 src="/images/gutted-trout-v2.webp"
                 alt="Fresh Premium Gutted & Chef-Cut Rainbow Trout"
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 58vw"
               />
               <div
                 className="absolute inset-0 pointer-events-none"
@@ -318,7 +313,7 @@ export default async function GuttedTroutPage() {
               ].map((src, i) => (
                 <div
                   key={i}
-                  className="overflow-hidden rounded-xl"
+                  className="relative overflow-hidden rounded-xl"
                   style={{
                     aspectRatio: "1/1",
                     background: C.bgHigh,
@@ -326,10 +321,12 @@ export default async function GuttedTroutPage() {
                     cursor: "pointer",
                   }}
                 >
-                  <img
-                    className="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
+                  <Image
+                    className="object-cover transition-transform duration-500 hover:scale-110"
                     src={src}
                     alt={`Gutted Trout detail ${i + 1}`}
+                    fill
+                    sizes="(max-width: 1024px) 33vw, 240px"
                   />
                 </div>
               ))}

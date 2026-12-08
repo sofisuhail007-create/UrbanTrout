@@ -321,7 +321,7 @@ export default async function HomePage() {
               textRendering: "optimizeSpeed",
             }}
           >
-            Fresh Trout Fish in Srinagar,<br />
+            Fresh Trout Fish in Srinagar,{" "}<br />
             <span style={{ color: "#72ddfd", textShadow: "0 0 35px rgba(114,221,253,0.4)" }}>
               Netted Live When You Order
             </span>

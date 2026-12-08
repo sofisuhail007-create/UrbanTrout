@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 
 const C = {
   bg: "#031018",
@@ -209,6 +210,12 @@ export default function FarmVisitsPage() {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }} className="pb-24 pt-28 md:pt-36">
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", item: "https://urbantrout.in" },
+          { name: "Farm Visits", item: "https://urbantrout.in/farm-visits" },
+        ]}
+      />
       {/* Background ambient glow */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
         <div
