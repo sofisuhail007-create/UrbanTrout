@@ -9,7 +9,7 @@ import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getLiveAquariumStock } from "@/lib/aquariumStock";
 
 export const metadata: Metadata = {
-  title: "Premium Gutted & Chef-Cut Rainbow Trout (₹580/Kg)",
+  title: "Fresh Premium Gutted & Chef-Cut Rainbow Trout (₹580/Kg)",
   description:
     "Expertly descaled, gutted, and pre-cut into pan-ready chef portions by default. Farmed in Malabagh, Srinagar. Fresh 2-hour express delivery in food-grade biodegradable polythene (0% ice) across Srinagar 16km farm zone.",
   alternates: {
@@ -105,7 +105,7 @@ export default async function GuttedTroutPage() {
   const productJsonLd = {
     "@context": "https://schema.org/",
     "@type": "Product",
-    "name": "Premium Gutted & Chef-Cut Rainbow Trout",
+    "name": "Fresh Premium Gutted & Chef-Cut Rainbow Trout",
     "image": ["https://urbantrout.in/images/gutted-trout-v2.webp"],
     "description": "Expertly cleaned, gutted, and pre-cut into pan-ready chef portions by default. Farmed locally in Srinagar and delivered fresh.",
     "sku": "UT-GUTTED-TROUT",
@@ -261,7 +261,7 @@ export default async function GuttedTroutPage() {
               <img
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                 src="/images/gutted-trout-v2.webp"
-                alt="Premium Gutted Rainbow Trout"
+                alt="Fresh Premium Gutted & Chef-Cut Rainbow Trout"
               />
               <div
                 className="absolute inset-0 pointer-events-none"
@@ -347,7 +347,7 @@ export default async function GuttedTroutPage() {
                   margin: 0,
                 }}
               >
-                Premium Gutted &amp; Chef-Cut<br />Rainbow Trout
+                Fresh Premium Gutted &amp; Chef-Cut<br />Rainbow Trout
               </h1>
             </div>
 
@@ -409,7 +409,7 @@ export default async function GuttedTroutPage() {
                   </p>
                   <AddToCartButton
                     productId="gutted-trout"
-                    productName="Premium Gutted & Chef-Cut Rainbow Trout"
+                    productName="Fresh Premium Gutted & Chef-Cut Rainbow Trout"
                     price={price}
                     originalPrice={originalPrice}
                     unit="Kg"

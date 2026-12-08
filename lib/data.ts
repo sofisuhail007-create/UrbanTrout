@@ -20,7 +20,7 @@ export type Product = {
 export const products: Product[] = [
   {
     id: "gutted-trout",
-    name: "Premium Gutted Rainbow Trout (Chef-Cut Pieces)",
+    name: "Fresh Premium Gutted & Chef-Cut Rainbow Trout",
     price: 580,
     originalPrice: 650,
     unit: "Kg",
