@@ -358,8 +358,11 @@ export default function CheckoutPage() {
   const [selectedZoneName, setSelectedZoneName] = useState<string>("");
   const [pinSource, setPinSource] = useState<"gps" | "manual_pin" | "landmark" | "geocode" | null>(null);
   const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
+  const [pinConfirmWarning, setPinConfirmWarning] = useState(false);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const gpsWatchIdRef = useRef<number | null>(null);
   const gpsSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gpsEarlySettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deliveryRadiusKm, setDeliveryRadiusKm] = useState<number>(16.0);
   const [farmLat, setFarmLat] = useState<number>(34.144709);
   const [farmLng, setFarmLng] = useState<number>(74.824525);
@@ -494,6 +497,10 @@ export default function CheckoutPage() {
   }, [deliveryMode, calculatedDistance, deliveryRadiusKm, currentZoneEvaluation.deliveryFee]);
 
   const grandTotal = total + deliveryFee;
+
+  const isAreaEstimatePin = pinSource === "landmark" || pinSource === "geocode";
+  const isCoarseGpsPin = pinSource === "gps" && gpsAccuracyMeters !== null && gpsAccuracyMeters > 150;
+  const needsExactPinConfirmation = Boolean(detectedCoords) && (isAreaEstimatePin || isCoarseGpsPin);
 
   useEffect(() => {
     async function fetchSettings() {
@@ -684,6 +691,9 @@ export default function CheckoutPage() {
       setDetectedCoords(null);
       setDeliveryMode(null);
       setSelectedZoneName("");
+      setPinSource(null);
+      setGpsAccuracyMeters(null);
+      setPinConfirmWarning(false);
       setCalculatedDistance(null);
       setLocationMsg("");
       setLocatingStep("idle");
@@ -740,6 +750,7 @@ export default function CheckoutPage() {
         navigator.geolocation.clearWatch(gpsWatchIdRef.current);
       }
       if (gpsSettleTimerRef.current) clearTimeout(gpsSettleTimerRef.current);
+      if (gpsEarlySettleTimerRef.current) clearTimeout(gpsEarlySettleTimerRef.current);
     };
   }, []);
 
@@ -760,6 +771,9 @@ export default function CheckoutPage() {
       setPinSource(source);
       setGpsAccuracyMeters(accuracyM);
       setCalculatedDistance(dist);
+      if (source === "manual_pin" || (source === "gps" && (accuracyM === null || accuracyM <= 150))) {
+        setPinConfirmWarning(false);
+      }
 
       let resolvedZoneTitle = options.customZoneLabel || selectedZoneName;
       let resolvedPin = options.customPincode || "";
@@ -787,10 +801,14 @@ export default function CheckoutPage() {
 
       const prefixLabel =
         source === "manual_pin"
-          ? "Pin-Point Locked"
-          : source === "gps" && accuracyM !== null
-          ? `GPS (±${Math.round(accuracyM)}m)`
-          : "Area Estimate";
+          ? "Exact Map Pin Locked"
+          : source === "gps" && (accuracyM === null || accuracyM <= 150)
+          ? accuracyM !== null
+            ? `Exact Live GPS (±${Math.round(accuracyM)}m)`
+            : "Live GPS Locked"
+          : source === "gps"
+          ? `Approximate GPS (±${Math.round(accuracyM || 0)}m)`
+          : "Area Center Estimate";
 
       if (dist <= deliveryRadiusKm) {
         setDeliveryMode("under5");
@@ -861,6 +879,10 @@ export default function CheckoutPage() {
       clearTimeout(gpsSettleTimerRef.current);
       gpsSettleTimerRef.current = null;
     }
+    if (gpsEarlySettleTimerRef.current) {
+      clearTimeout(gpsEarlySettleTimerRef.current);
+      gpsEarlySettleTimerRef.current = null;
+    }
 
     const timer = setTimeout(() => {
       setLocatingStep("scanning");
@@ -874,6 +896,10 @@ export default function CheckoutPage() {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (gpsEarlySettleTimerRef.current) {
+        clearTimeout(gpsEarlySettleTimerRef.current);
+        gpsEarlySettleTimerRef.current = null;
+      }
       if (gpsSettleTimerRef.current) {
         clearTimeout(gpsSettleTimerRef.current);
         gpsSettleTimerRef.current = null;
@@ -904,10 +930,16 @@ export default function CheckoutPage() {
       setIsLocating(false);
     };
 
-    // Refine up to 3.5s until accuracy <= 20m so coarse IP/tower fixes get replaced by true GPS
+    // Settle at 3.5s if we already have <= 150m fix; otherwise keep refining up to 6.5s so mobile satellite GPS can lock over coarse Wi-Fi/tower fixes
+    gpsEarlySettleTimerRef.current = setTimeout(() => {
+      if (bestPos && (bestPos.coords.accuracy ?? 9999) <= 150) {
+        finalizeBestReading();
+      }
+    }, 3500);
+
     gpsSettleTimerRef.current = setTimeout(() => {
       finalizeBestReading();
-    }, 3500);
+    }, 6500);
 
     gpsWatchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
@@ -918,7 +950,7 @@ export default function CheckoutPage() {
           bestPos = pos;
           setLocationMsg(`Refining GPS lock (±${Math.round(acc)}m)…`);
         }
-        if (acc <= 20) {
+        if (acc <= 25) {
           finalizeBestReading();
         }
       },
@@ -931,6 +963,10 @@ export default function CheckoutPage() {
         }
         settled = true;
         clearTimeout(timer);
+        if (gpsEarlySettleTimerRef.current) {
+          clearTimeout(gpsEarlySettleTimerRef.current);
+          gpsEarlySettleTimerRef.current = null;
+        }
         if (gpsSettleTimerRef.current) {
           clearTimeout(gpsSettleTimerRef.current);
           gpsSettleTimerRef.current = null;
@@ -963,6 +999,7 @@ export default function CheckoutPage() {
     setSelectedZoneName("");
     setPinSource(null);
     setGpsAccuracyMeters(null);
+    setPinConfirmWarning(false);
     setLocationMsg("");
     setLocatingStep("idle");
     setPermissionErrorHelp("");
@@ -976,6 +1013,7 @@ export default function CheckoutPage() {
     setSelectedZoneName("");
     setPinSource(null);
     setGpsAccuracyMeters(null);
+    setPinConfirmWarning(false);
     setCalculatedDistance(null);
     setLocationMsg("");
     setLocatingStep("idle");
@@ -1036,8 +1074,25 @@ export default function CheckoutPage() {
         setLocatingStep("locked");
         setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
       }
+    } else if (
+      savedProfile?.verifiedLat &&
+      savedProfile?.verifiedLng &&
+      (savedProfile.verifiedLocality || savedProfile.locality || "").trim().toLowerCase() ===
+        formData.locality.trim().toLowerCase() &&
+      (savedProfile.house || "").trim().toLowerCase() === formData.house.trim().toLowerCase()
+    ) {
+      // Returning customer at the exact same saved house/locality: restore previously verified GPS/map pin!
+      void applyResolvedCoords(
+        savedProfile.verifiedLat,
+        savedProfile.verifiedLng,
+        savedProfile.verifiedPinSource || "gps",
+        null,
+        {
+          customZoneLabel: savedProfile.verifiedZoneLabel || formData.locality.trim(),
+        }
+      );
     } else if (formData.locality && formData.locality.trim()) {
-      // Intelligently verify address using our Geolocation Engine / Google Maps API (marked as area estimate until pin-pointed)
+      // Center map cleanly on area estimate — Step 2 will require 1-tap GPS or satellite map pin confirmation before Payment!
       const matching = findMatchingLandmark(formData.locality);
       if (matching) {
         void applyResolvedCoords(matching.lat, matching.lng, "landmark", null, {
@@ -1110,6 +1165,12 @@ export default function CheckoutPage() {
       alert(`We currently deliver fresh catch only within ${deliveryRadiusKm}km of Urban Trout Farm, Srinagar.`);
       return;
     }
+    if (needsExactPinConfirmation) {
+      setPinConfirmWarning(true);
+      mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    setPinConfirmWarning(false);
     captureLead(formData, grandTotal, items);
     // ─── FB Pixel: User reached payment step ─────────────────────
     fbInitiateCheckout({ value: grandTotal, numItems: items.reduce((s, i) => s + i.quantity, 0) });
@@ -1159,8 +1220,11 @@ export default function CheckoutPage() {
     const mapsUrl = snap.detectedCoords
       ? `https://www.google.com/maps/dir/?api=1&destination=${snap.detectedCoords.lat},${snap.detectedCoords.lng}`
       : "";
+    const isVerifiedGpsOrMapPin =
+      snap.pinSource === "manual_pin" ||
+      (snap.pinSource === "gps" && (snap.gpsAccuracyMeters == null || snap.gpsAccuracyMeters <= 150));
     const gpsNote = snap.detectedCoords
-      ? ` | 📍 Exact GPS: ${mapsUrl} (~${(snap.calculatedDistance || 0).toFixed(1)} km from Urban Trout Aquaculture Farm, Malabagh)`
+      ? ` | ${isVerifiedGpsOrMapPin ? "📍 Exact GPS" : "⚠️ Area Estimate Pin"}: ${mapsUrl} (~${(snap.calculatedDistance || 0).toFixed(1)} km from Urban Trout Aquaculture Farm, Malabagh)`
       : "";
 
     const orderPayload = {
@@ -1215,6 +1279,10 @@ export default function CheckoutPage() {
     }
 
     if (snap.rememberDetails) {
+      const canSaveVerifiedPin =
+        Boolean(snap.detectedCoords) &&
+        (snap.pinSource === "manual_pin" ||
+          (snap.pinSource === "gps" && (snap.gpsAccuracyMeters == null || snap.gpsAccuracyMeters <= 150)));
       saveCustomerProfile({
         fullName: snap.formData.fullName.trim(),
         phone: cleanPhone,
@@ -1223,6 +1291,15 @@ export default function CheckoutPage() {
         house: snap.formData.house.trim(),
         pincode: snap.formData.pincode.trim(),
         notes: snap.formData.notes?.trim() || "",
+        verifiedLat: canSaveVerifiedPin ? snap.detectedCoords?.lat : undefined,
+        verifiedLng: canSaveVerifiedPin ? snap.detectedCoords?.lng : undefined,
+        verifiedLocality: canSaveVerifiedPin ? snap.formData.locality.trim() : undefined,
+        verifiedPinSource: canSaveVerifiedPin
+          ? snap.pinSource === "manual_pin"
+            ? "manual_pin"
+            : "gps"
+          : undefined,
+        verifiedZoneLabel: canSaveVerifiedPin ? selectedZoneName || snap.formData.locality.trim() : undefined,
       });
     }
 
@@ -2048,7 +2125,15 @@ export default function CheckoutPage() {
             <button
               type="button"
               onClick={() => {
-                if (deliveryMode === "under5" && formData.fullName && formData.phone && formData.house) {
+                if (currentStep === 2) {
+                  handleConfirmLocationProceed();
+                } else if (
+                  !needsExactPinConfirmation &&
+                  deliveryMode === "under5" &&
+                  formData.fullName &&
+                  formData.phone &&
+                  formData.house
+                ) {
                   setCurrentStep(3);
                 }
               }}
@@ -2965,56 +3050,67 @@ export default function CheckoutPage() {
                       </div>
                     </div>
 
-                    {/* Pin-Point Accuracy Callout for Landmark / Coarse Fixes */}
-                    {(pinSource === "landmark" || pinSource === "geocode" || (gpsAccuracyMeters !== null && gpsAccuracyMeters > 60)) && (
-                      <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-left text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="space-y-0.5">
-                          <div className="font-bold text-amber-300 flex items-center gap-1.5">
-                            <span>📌</span>
-                            <span>
-                              {pinSource === "landmark" || pinSource === "geocode"
-                                ? "Area Center Selected — May Be ~300m From Your Gate!"
-                                : `Approximate GPS (±${Math.round(gpsAccuracyMeters || 0)}m) — Let's Pin-Point Your Gate!`}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-amber-100/85 m-0">
-                            Tap <strong>Use My Live GPS</strong> if you are at the delivery spot, or <strong>drag the map pin / tap Satellite 🛰️</strong> directly onto your house rooftop below.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={detectLocation}
-                          disabled={isLocating}
-                          className="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex-shrink-0 cursor-pointer shadow-md"
+                    {/* Pin-Point Accuracy Callout + Satellite Map Wrapper */}
+                    <div ref={mapSectionRef} className="space-y-4">
+                      {needsExactPinConfirmation && (
+                        <div
+                          className={`p-3.5 rounded-xl border text-left text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                            pinConfirmWarning
+                              ? "bg-amber-500/25 border-amber-300 ring-2 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
+                              : "bg-amber-500/15 border-amber-400/50"
+                          }`}
                         >
-                          📡 {isLocating ? "Locking GPS…" : "Use My Live GPS"}
-                        </button>
-                      </div>
-                    )}
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                              <span>{pinConfirmWarning ? "⚠️" : "📌"}</span>
+                              <span>
+                                {pinConfirmWarning
+                                  ? "Confirm Your Exact House Pin to Continue:"
+                                  : isAreaEstimatePin
+                                  ? "Area Center Selected — Can Be 1–2 km From Your House!"
+                                  : `Approximate Wi-Fi/Tower GPS (±${Math.round(gpsAccuracyMeters || 0)}m) — Tap Your House!`}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-amber-100/90 m-0">
+                              Our rider delivers strictly to the map pin. Tap <strong>Use My Live GPS</strong> OR{" "}
+                              <strong>tap your exact house rooftop / lane on the satellite map below</strong> (just 1 tap locks it!).
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={detectLocation}
+                            disabled={isLocating}
+                            className="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex-shrink-0 cursor-pointer shadow-md"
+                          >
+                            📡 {isLocating ? "Locking GPS…" : "Use My Live GPS"}
+                          </button>
+                        </div>
+                      )}
 
-                    {/* Interactive Uber / Ola Live Pin-Point Map */}
-                    <CustomerLiveMap
-                      customerLat={detectedCoords.lat}
-                      customerLng={detectedCoords.lng}
-                      farmLat={farmLat}
-                      farmLng={farmLng}
-                      deliveryRadiusKm={deliveryRadiusKm}
-                      distanceKm={calculatedDistance || undefined}
-                      isInZone={deliveryMode === "under5"}
-                      localityName={selectedZoneName}
-                      interactivePin={true}
-                      accuracyMeters={gpsAccuracyMeters}
-                      pinSource={pinSource}
-                      onPinChange={handleManualPinChange}
-                    />
+                      {/* Interactive Uber / Ola Live Pin-Point Map */}
+                      <CustomerLiveMap
+                        customerLat={detectedCoords.lat}
+                        customerLng={detectedCoords.lng}
+                        farmLat={farmLat}
+                        farmLng={farmLng}
+                        deliveryRadiusKm={deliveryRadiusKm}
+                        distanceKm={calculatedDistance || undefined}
+                        isInZone={deliveryMode === "under5"}
+                        localityName={selectedZoneName}
+                        interactivePin={true}
+                        accuracyMeters={gpsAccuracyMeters}
+                        pinSource={pinSource}
+                        onPinChange={handleManualPinChange}
+                      />
+                    </div>
 
                     {/* Pin-Point Coordinates Bar & Google Maps Direct Link */}
                     <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                       <div className="text-left font-mono">
                         <span className="text-slate-500 block text-[10px] uppercase tracking-wider">
-                          {pinSource === "manual_pin" || (pinSource === "gps" && (!gpsAccuracyMeters || gpsAccuracyMeters <= 35))
+                          {!needsExactPinConfirmation
                             ? "🎯 Exact Shared Pin-Point Location"
-                            : "📌 Current Map Pin (Drag on Map Above to Refine)"}
+                            : "⚠️ Area Center Only (Tap Your House on Map or Use Live GPS Above)"}
                         </span>
                         <span className="text-cyan-300 font-semibold">
                           {detectedCoords.lat.toFixed(6)}° N, {detectedCoords.lng.toFixed(6)}° E
@@ -3096,12 +3192,18 @@ export default function CheckoutPage() {
                             style={{
                               fontFamily: '"Space Grotesk", sans-serif',
                               fontSize: "0.95rem",
-                              background: "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
-                              color: "#ffffff",
-                              boxShadow: "0 0 30px rgba(34,197,94,0.4)",
+                              background: needsExactPinConfirmation
+                                ? "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
+                                : "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
+                              color: needsExactPinConfirmation ? "#0f172a" : "#ffffff",
+                              boxShadow: needsExactPinConfirmation
+                                ? "0 0 25px rgba(245,158,11,0.35)"
+                                : "0 0 30px rgba(34,197,94,0.4)",
                             }}
                           >
-                            Proceed to Step 3: Payment
+                            {needsExactPinConfirmation
+                              ? "📌 Tap House Pin / Use GPS Above First"
+                              : "Proceed to Step 3: Payment"}
                             <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                               <line x1="5" y1="12" x2="19" y2="12" />
                               <polyline points="12 5 19 12 12 19" />

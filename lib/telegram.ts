@@ -906,10 +906,14 @@ export async function notifyCashfreePayment(params: {
   const pinPrecisionNote =
     params.pinSource === "manual_pin"
       ? " [Pin-Pointed on Map 🎯]"
-      : params.pinSource === "gps" && params.accuracyMeters && params.accuracyMeters <= 35
+      : params.pinSource === "gps" && params.accuracyMeters && params.accuracyMeters > 150
+      ? ` [⚠️ Coarse GPS ±${Math.round(params.accuracyMeters)}m]`
+      : params.pinSource === "gps" && params.accuracyMeters
       ? ` [Live GPS ±${Math.round(params.accuracyMeters)}m]`
-      : params.pinSource === "landmark"
-      ? " [Area Estimate]"
+      : params.pinSource === "gps"
+      ? " [Live GPS 🎯]"
+      : params.pinSource === "landmark" || params.pinSource === "geocode"
+      ? " [⚠️ Area Estimate]"
       : "";
 
   const locationLine = resolvedMapsUrl

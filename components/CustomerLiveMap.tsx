@@ -45,10 +45,22 @@ export default function CustomerLiveMap({
   const onPinChangeRef = useRef(onPinChange);
   onPinChangeRef.current = onPinChange;
 
+  const isApproxPin =
+    pinSource === "landmark" ||
+    pinSource === "geocode" ||
+    (pinSource === "gps" && accuracyMeters !== null && accuracyMeters > 150);
+
   const [mapReady, setMapReady] = useState(false);
   const [mapStyle, setMapStyle] = useState<"hybrid" | "roadmap">(
-    pinSource === "landmark" ? "hybrid" : "roadmap"
+    isApproxPin ? "hybrid" : "roadmap"
   );
+
+  // Switch automatically to satellite view whenever the user needs to pinpoint an approximate address
+  useEffect(() => {
+    if (isApproxPin) {
+      setMapStyle("hybrid");
+    }
+  }, [isApproxPin]);
 
   const canMovePin = Boolean(interactivePin && onPinChange);
 
@@ -348,22 +360,32 @@ export default function CustomerLiveMap({
         <div
           className="pointer-events-auto px-3 py-1.5 rounded-full backdrop-blur-md border shadow-lg flex items-center gap-2 text-xs font-bold"
           style={{
-            background: isInZone ? "rgba(6,35,20,0.88)" : "rgba(40,10,10,0.88)",
-            borderColor: isInZone ? "rgba(34,197,94,0.5)" : "rgba(239,68,68,0.5)",
-            color: isInZone ? "#86efac" : "#fca5a5",
+            background: !isInZone
+              ? "rgba(40,10,10,0.88)"
+              : isApproxPin
+              ? "rgba(69,39,3,0.92)"
+              : "rgba(6,35,20,0.88)",
+            borderColor: !isInZone
+              ? "rgba(239,68,68,0.5)"
+              : isApproxPin
+              ? "rgba(245,158,11,0.65)"
+              : "rgba(34,197,94,0.5)",
+            color: !isInZone ? "#fca5a5" : isApproxPin ? "#fde68a" : "#86efac",
           }}
         >
           <span
             className="w-2 h-2 rounded-full"
             style={{
-              background: isInZone ? "#22c55e" : "#ef4444",
-              boxShadow: `0 0 8px ${isInZone ? "#22c55e" : "#ef4444"}`,
+              background: !isInZone ? "#ef4444" : isApproxPin ? "#f59e0b" : "#22c55e",
+              boxShadow: `0 0 8px ${!isInZone ? "#ef4444" : isApproxPin ? "#f59e0b" : "#22c55e"}`,
             }}
           />
           <span>
-            {isInZone
-              ? `${pinSource === "manual_pin" ? "Pin-Point Locked" : "Zone Verified"} • ${distanceKm?.toFixed(1) || "0"} km`
-              : `Outside Zone • ${distanceKm?.toFixed(1) || "0"} km`}
+            {!isInZone
+              ? `Outside Zone • ${distanceKm?.toFixed(1) || "0"} km`
+              : isApproxPin
+              ? `Area Center Only (${distanceKm?.toFixed(1) || "0"} km) — Tap Your House`
+              : `${pinSource === "manual_pin" ? "Exact Pin Locked" : "GPS Verified"} • ${distanceKm?.toFixed(1) || "0"} km`}
           </span>
         </div>
 
@@ -398,10 +420,16 @@ export default function CustomerLiveMap({
 
       {/* Floating Bottom Drag-Pin Helper */}
       {canMovePin && (
-        <div className="px-3 py-2 bg-slate-950/95 border-t border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 text-[11px]">
-          <span className="text-cyan-200 font-medium">
+        <div
+          className={`px-3 py-2 border-t flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 text-[11px] ${
+            isApproxPin ? "bg-amber-950/85 border-amber-500/40" : "bg-slate-950/95 border-slate-800"
+          }`}
+        >
+          <span className={isApproxPin ? "text-amber-200 font-semibold" : "text-cyan-200 font-medium"}>
             {pinSource === "manual_pin"
               ? "✅ Exact gate/house pin locked! Drag or tap map anytime to adjust."
+              : isApproxPin
+              ? "📍 Tap directly on your house rooftop/lane above (or press Use My Live GPS) to lock exact delivery pin."
               : "👆 Drag the pin or tap directly on your exact house / lane above (use Satellite 🛰️ to see rooftops)."}
           </span>
           {accuracyMeters && accuracyMeters > 40 && pinSource !== "manual_pin" && (

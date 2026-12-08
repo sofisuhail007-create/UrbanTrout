@@ -13,6 +13,11 @@ export interface SavedCustomerProfile {
   house: string;
   pincode: string;
   notes?: string;
+  verifiedLat?: number;
+  verifiedLng?: number;
+  verifiedLocality?: string;
+  verifiedPinSource?: "gps" | "manual_pin";
+  verifiedZoneLabel?: string;
 }
 
 interface CustomerAuthContextType {
@@ -92,6 +97,11 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
           house: prev?.house || "",
           pincode: prev?.pincode || "",
           notes: prev?.notes || "",
+          verifiedLat: prev?.verifiedLat,
+          verifiedLng: prev?.verifiedLng,
+          verifiedLocality: prev?.verifiedLocality,
+          verifiedPinSource: prev?.verifiedPinSource,
+          verifiedZoneLabel: prev?.verifiedZoneLabel,
         };
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));

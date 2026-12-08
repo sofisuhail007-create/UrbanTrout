@@ -80,6 +80,8 @@ async function autoPoolOrderToSupabase(params: {
   longitude?: number | null;
   distanceKm?: number | null;
   googleMapsUrl?: string | null;
+  pinSource?: string | null;
+  accuracyMeters?: number | null;
   deliveryZone?: string;
   deliveryFee?: number;
   items?: Array<{ id?: string; name: string; quantity: number; unit?: string; price: number }>;
@@ -156,10 +158,15 @@ async function autoPoolOrderToSupabase(params: {
     if (params.isScheduled && params.scheduledSlot) {
       addressParts.push(`[SCHEDULED DELIVERY: ${params.scheduledDate || "Advance"} | Slot: ${params.scheduledSlot}]`);
     }
+    const isVerifiedPin =
+      !params.pinSource ||
+      params.pinSource === "manual_pin" ||
+      (params.pinSource === "gps" && (!params.accuracyMeters || params.accuracyMeters <= 150));
+    const gpsLabel = isVerifiedPin ? "Exact GPS" : "Area Estimate Pin (Not Exact GPS)";
     if (params.googleMapsUrl) {
-      addressParts.push(`Exact GPS: ${params.googleMapsUrl}`);
+      addressParts.push(`${gpsLabel}: ${params.googleMapsUrl}`);
     } else if (params.latitude && params.longitude) {
-      addressParts.push(`Exact GPS: https://www.google.com/maps/dir/?api=1&destination=${params.latitude},${params.longitude}`);
+      addressParts.push(`${gpsLabel}: https://www.google.com/maps/dir/?api=1&destination=${params.latitude},${params.longitude}`);
     }
 
     const { data: insertedOrder, error } = await supabase
@@ -463,6 +470,8 @@ export async function POST(request: Request) {
         longitude: savedCtx?.longitude || (linkNotes.longitude ? Number(linkNotes.longitude) : undefined),
         distanceKm: savedCtx?.distance_km || (linkNotes.distance_km ? Number(linkNotes.distance_km) : undefined),
         googleMapsUrl: savedCtx?.google_maps_url || linkNotes.google_maps_url,
+        pinSource: savedCtx?.pin_source || null,
+        accuracyMeters: savedCtx?.gps_accuracy_m ? Number(savedCtx.gps_accuracy_m) : null,
         deliveryZone: savedCtx?.delivery_zone,
         deliveryFee: savedCtx?.delivery_fee,
         items: savedCtx?.items,
