@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchLiveRoadDistance, calculateDistance, FARM_COORDS } from "@/lib/deliveryZones";
+import { checkRateLimit } from "@/lib/rateLimit";
+
+function isWithinKashmirBounds(lat: number, lng: number): boolean {
+  return lat >= 32 && lat <= 36 && lng >= 73 && lng <= 77;
+}
 
 export async function GET(req: NextRequest) {
+  const { limited } = checkRateLimit(req, 30, 60 * 1000);
+  if (limited) {
+    return NextResponse.json({ error: "Too many route-distance requests" }, { status: 429 });
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const latStr = searchParams.get("lat");
@@ -14,8 +24,8 @@ export async function GET(req: NextRequest) {
     const lat = parseFloat(latStr);
     const lng = parseFloat(lngStr);
 
-    if (isNaN(lat) || isNaN(lng)) {
-      return NextResponse.json({ error: "Invalid lat/lng numbers" }, { status: 400 });
+    if (isNaN(lat) || isNaN(lng) || !isWithinKashmirBounds(lat, lng)) {
+      return NextResponse.json({ error: "Coordinates invalid or outside service region" }, { status: 400 });
     }
 
     const dist = await fetchLiveRoadDistance(lat, lng);
@@ -35,13 +45,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { limited } = checkRateLimit(req, 30, 60 * 1000);
+  if (limited) {
+    return NextResponse.json({ error: "Too many route-distance requests" }, { status: 429 });
+  }
+
   try {
     const body = await req.json();
     const lat = parseFloat(body.lat);
     const lng = parseFloat(body.lng);
 
-    if (isNaN(lat) || isNaN(lng)) {
-      return NextResponse.json({ error: "Invalid lat/lng in body" }, { status: 400 });
+    if (isNaN(lat) || isNaN(lng) || !isWithinKashmirBounds(lat, lng)) {
+      return NextResponse.json({ error: "Coordinates invalid or outside service region" }, { status: 400 });
     }
 
     const dist = await fetchLiveRoadDistance(lat, lng);

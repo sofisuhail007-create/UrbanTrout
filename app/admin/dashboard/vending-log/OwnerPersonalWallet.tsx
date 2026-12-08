@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { OwnerPersonalExpense, OwnerWalletConfig } from "@/app/api/vending-log/personal-expenses/route";
+import { adminFetch } from "@/lib/adminClient";
 
 interface OwnerPersonalWalletProps {
   finalProfit: number; // Final business net profit (Sold Profit - Overheads - Mortality)
@@ -70,7 +71,7 @@ export default function OwnerPersonalWallet({
   // Fetch entries & config
   const fetchWalletData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/vending-log/personal-expenses?month=${activeMonth || "all"}&t=${Date.now()}`);
+      const res = await adminFetch(`/api/vending-log/personal-expenses?month=${activeMonth || "all"}&t=${Date.now()}`);
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
@@ -166,7 +167,7 @@ export default function OwnerPersonalWallet({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch("/api/vending-log/personal-expenses", {
+      const res = await adminFetch("/api/vending-log/personal-expenses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -203,7 +204,7 @@ export default function OwnerPersonalWallet({
   // Delete expense
   const handleDeleteExpense = async (id: string) => {
     try {
-      const res = await fetch(`/api/vending-log/personal-expenses?id=${id}`, {
+      const res = await adminFetch(`/api/vending-log/personal-expenses?id=${id}`, {
         method: "DELETE",
       });
       if (res.ok) {
@@ -220,7 +221,7 @@ export default function OwnerPersonalWallet({
     e.preventDefault();
     const parsedCap = Math.max(0, Math.round(Number(budgetCapInput) || 0));
     try {
-      const res = await fetch("/api/vending-log/personal-expenses", {
+      const res = await adminFetch("/api/vending-log/personal-expenses", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

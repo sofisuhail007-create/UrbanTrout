@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import type { InventoryItem } from "@/lib/supabase";
+import { adminFetch } from "@/lib/adminClient";
 
 interface FullInventoryItem extends InventoryItem {
   image_url?: string;
@@ -49,7 +50,7 @@ export default function InventoryPage() {
     // 1. Fetch live aquarium stock first
     let liveKg: number | null = null;
     try {
-      const stockRes = await fetch("/api/aquarium-stock");
+      const stockRes = await adminFetch("/api/aquarium-stock");
       if (stockRes.ok) {
         const stockJson = await stockRes.json();
         if (stockJson.liveSummary) {

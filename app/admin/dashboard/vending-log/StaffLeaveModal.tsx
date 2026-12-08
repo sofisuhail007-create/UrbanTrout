@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { WorkerSalaryDeduction } from "@/app/api/vending-log/salary/route";
 import { formatIstDateDisplay } from "./page";
+import { adminFetch } from "@/lib/adminClient";
 
 interface StaffLeaveModalProps {
   isOpen: boolean;
@@ -51,7 +52,7 @@ export default function StaffLeaveModal({
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch("/api/vending-log/salary", {
+      const res = await adminFetch("/api/vending-log/salary", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

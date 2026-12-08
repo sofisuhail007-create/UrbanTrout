@@ -968,7 +968,7 @@ export default function POSBillingPage() {
             speakPaymentAnnouncement(data.payment.amount, "Cashfree QR", customerName);
 
             // Send instant real-time Telegram alert
-            fetch("/api/telegram-notify", {
+            adminFetch("/api/telegram-notify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({

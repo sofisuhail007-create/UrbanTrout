@@ -131,7 +131,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `${item.name || id} is currently unavailable.` }, { status: 400 });
       }
 
-      const unitPrice = priceMap.get(id) ?? DEFAULT_PRICES[id] ?? Number(item.price) ?? 580;
+      const unitPrice = priceMap.get(id) ?? DEFAULT_PRICES[id];
+      if (unitPrice === undefined) {
+        return NextResponse.json({ error: `Invalid or unknown product ID: ${id}` }, { status: 400 });
+      }
       serverSubtotal += Math.round(unitPrice * qty);
       totalWeightKg += qty;
       itemSummaries.push(`${qty} kg ${item.name || id}`);
@@ -205,7 +208,7 @@ export async function POST(request: Request) {
               name: i.name,
               quantity: Number(i.quantity),
               unit: i.unit || "Kg",
-              price: priceMap.get(String(i.id || "")) ?? DEFAULT_PRICES[String(i.id || "")] ?? Number(i.price) ?? 580,
+              price: priceMap.get(String(i.id || "")) ?? DEFAULT_PRICES[String(i.id || "")] ?? 580,
             })),
             is_scheduled: Boolean(isScheduledOrder),
             scheduled_date: isScheduledOrder ? String(scheduledDate || "").slice(0, 30) : "",

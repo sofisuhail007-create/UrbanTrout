@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rateLimit";
 import {
   resolveLocationFromText,
   resolveLocationFromCoordsAsync,
@@ -10,19 +11,27 @@ import {
 } from "@/lib/geolocationEngine";
 
 export async function POST(req: NextRequest) {
+  const { limited } = checkRateLimit(req, 15, 60 * 1000);
+  if (limited) {
+    return NextResponse.json({ error: "Too many geocoding requests. Please wait a minute." }, { status: 429 });
+  }
+
   try {
     const body = await req.json();
     const { address, coords, weightKg = 2 } = body;
 
     // 1. Direct device GPS resolution (highest precision with live road routing)
     if (coords && typeof coords.lat === "number" && typeof coords.lng === "number") {
+      if (coords.lat < 32 || coords.lat > 36 || coords.lng < 73 || coords.lng > 77) {
+        return NextResponse.json({ error: "Coordinates outside service region" }, { status: 400 });
+      }
       const result = await resolveLocationFromCoordsAsync(coords.lat, coords.lng, Number(weightKg));
       return NextResponse.json(result);
     }
 
-    if (!address || typeof address !== "string" || !address.trim()) {
+    if (!address || typeof address !== "string" || !address.trim() || address.trim().length > 150) {
       return NextResponse.json(
-        { error: "Address or coordinates required" },
+        { error: "Valid address (max 150 chars) or coordinates required" },
         { status: 400 }
       );
     }

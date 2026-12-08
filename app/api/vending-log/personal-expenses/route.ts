@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -140,6 +141,8 @@ async function saveConfig(config: OwnerWalletConfig): Promise<boolean> {
 
 // GET: fetch personal expenses with optional ?month=YYYY-MM filter
 export async function GET(request: NextRequest) {
+  const authError = await requireSuperAdminAuth(request);
+  if (authError) return authError;
   try {
     const { searchParams } = new URL(request.url);
     const month = searchParams.get("month"); // YYYY-MM
@@ -175,6 +178,8 @@ export async function GET(request: NextRequest) {
 
 // POST: Add a new personal expense
 export async function POST(request: NextRequest) {
+  const authError = await requireSuperAdminAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { title, amount, category, payment_source, notes, expense_date, expense_time } = body;
@@ -222,6 +227,8 @@ export async function POST(request: NextRequest) {
 
 // PUT: Update an entry OR update budget config
 export async function PUT(request: NextRequest) {
+  const authError = await requireSuperAdminAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
 
@@ -270,6 +277,8 @@ export async function PUT(request: NextRequest) {
 
 // DELETE: Delete an expense by ID
 export async function DELETE(request: NextRequest) {
+  const authError = await requireSuperAdminAuth(request);
+  if (authError) return authError;
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");

@@ -49,11 +49,14 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id") || "";
+    const id = (searchParams.get("id") || "").trim();
 
-    // If no ID is passed, return list of all recent invoices/remote orders
+    // If no ID is passed, require Admin auth before listing invoices
     if (!id) {
-      const limit = parseInt(searchParams.get("limit") || "100", 10);
+      const authError = await requireAdminAuth(request);
+      if (authError) return authError;
+
+      const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "100", 10) || 100));
       const { data: rows, error } = await supabase
         .from("invoices")
         .select("id, data, created_at, expires_at")
@@ -99,10 +102,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, invoices: list });
     }
 
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
+      return NextResponse.json({ success: false, error: "Invalid invoice ID format" }, { status: 400 });
+    }
+
     const cleanDigits = id.replace(/\D/g, "");
     const lookupId = cleanDigits || id;
 
-    // Fetch single invoice: matches either raw string or clean digits
+    // Fetch single invoice: matches either raw string or clean digits (safe validated tokens only)
     const { data: row, error } = await supabase
       .from("invoices")
       .select("data, expires_at")

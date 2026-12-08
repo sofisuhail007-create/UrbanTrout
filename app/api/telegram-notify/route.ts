@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { notifyNewOrder, notifyAbandonedLead, notifyBioAlarm, notifyCashfreePayment, notifyPosInvoice } from "@/lib/telegram";
 import { sendOrderConfirmationEmail } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { requireAdminAuth } from "@/lib/adminAuth";
 
 // In-memory cooldown cache: prevent sending duplicate Telegram alerts for same phone within 15 mins
 const lastAbandonedLeadSent = new Map<string, number>();
@@ -19,6 +20,12 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { type, data } = body;
+
+    // Require admin authentication for all transactional emails, payment alerts, POS invoices, alarms, and stock triggers
+    if (type !== "abandoned_lead") {
+      const authError = await requireAdminAuth(request);
+      if (authError) return authError;
+    }
 
     if (type === "new_order") {
       // 1. Send Telegram Alert

@@ -854,7 +854,7 @@ export default function VendingCenterLoggerPage() {
     let isMounted = true;
     const loadPersonalSpent = async () => {
       try {
-        const res = await fetch(`/api/vending-log/personal-expenses?month=${selectedMonth || "all"}&t=${Date.now()}`);
+        const res = await adminFetch(`/api/vending-log/personal-expenses?month=${selectedMonth || "all"}&t=${Date.now()}`);
         if (res.ok) {
           const d = await res.json();
           if (d.success && isMounted) {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -69,6 +70,9 @@ async function saveStoredMortalityLedger(
 
 // ─── GET: Fetch all mortality logs ───
 export async function GET(req: NextRequest) {
+  const authError = await requireAdminAuth(req);
+  if (authError) return authError;
+
   try {
     // 1. Try dedicated table first
     const { data, error } = await supabase
@@ -126,6 +130,9 @@ export async function GET(req: NextRequest) {
 
 // ─── POST: Add a new mortality log ───
 export async function POST(req: NextRequest) {
+  const authError = await requireAdminAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json();
     const {
@@ -217,6 +224,9 @@ export async function POST(req: NextRequest) {
 
 // ─── DELETE: Delete a mortality log by ID ───
 export async function DELETE(req: NextRequest) {
+  const authError = await requireAdminAuth(req);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

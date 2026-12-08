@@ -64,8 +64,12 @@ export async function GET(req: NextRequest) {
     const atTime = req.nextUrl.searchParams.get("at_time");
     const excludeId = req.nextUrl.searchParams.get("exclude_id") || undefined;
 
-    // ⚡ Dynamic stock lookup at a specific historical date & time
+    // ⚡ Dynamic stock lookup at a specific historical date & time (Admin only)
     if (atDate && atTime) {
+      const { requireAdminAuth } = await import("@/lib/adminAuth");
+      const authError = await requireAdminAuth(req);
+      if (authError) return authError;
+
       const { getAquariumStockAtTimestamp } = await import("@/lib/aquariumStock");
       const atTimeRes = await getAquariumStockAtTimestamp(atDate, atTime, excludeId, supabaseAdmin);
       return NextResponse.json({
@@ -195,6 +199,10 @@ export async function GET(req: NextRequest) {
 
 // ─── POST: Add a new procurement entry ───
 export async function POST(req: NextRequest) {
+  const { requireAdminAuth } = await import("@/lib/adminAuth");
+  const authError = await requireAdminAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json();
     const {
@@ -302,6 +310,10 @@ export async function POST(req: NextRequest) {
 
 // ─── DELETE: Remove a stock entry by id ───
 export async function DELETE(req: NextRequest) {
+  const { requireSuperAdminAuth } = await import("@/lib/adminAuth");
+  const authError = await requireSuperAdminAuth(req);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

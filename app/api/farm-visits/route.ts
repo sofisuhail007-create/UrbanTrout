@@ -210,54 +210,70 @@ export async function GET(request: Request) {
     const passId = searchParams.get("id");
     const statusFilter = searchParams.get("status");
 
-    // If fetching a single pass by ID (e.g. for visitor QR verification), allow lookup without exposing all visits
+    // If fetching a single pass by ID (e.g. for visitor QR verification), validate format & require exact match (never substring!)
     if (passId) {
+      if (!/^[A-Za-z0-9_-]{4,80}$/.test(passId)) {
+        return NextResponse.json({ success: false, error: "Invalid pass ID" }, { status: 400 });
+      }
+
       // Try direct farm_visits table first
       try {
         const { data: directVisit } = await supabase
           .from("farm_visits")
-          .select("*")
+          .select("id, visitor_name, phone, visit_date, time_slot, guest_count, visit_purpose, special_requests, status, created_at, updated_at")
           .eq("id", passId)
           .maybeSingle();
 
         if (directVisit) {
-          return NextResponse.json({ success: true, visit: directVisit });
+          const maskedPhone = directVisit.phone
+            ? `******${String(directVisit.phone).replace(/\D/g, "").slice(-4)}`
+            : null;
+          return NextResponse.json({
+            success: true,
+            visit: { ...directVisit, phone: maskedPhone, email: null, admin_notes: null },
+          });
         }
       } catch (_) {}
 
-      // Fallback: search in leads table
+      // Fallback: search in leads table using exact JSON visit_id match
       try {
         const { data: leadsData } = await supabase
           .from("leads")
-          .select("*")
-          .order("created_at", { ascending: false });
+          .select("id, customer_name, customer_phone, notes, created_at, updated_at")
+          .ilike("notes", "%[FARM_VISIT]%")
+          .order("created_at", { ascending: false })
+          .limit(200);
 
         if (leadsData) {
           for (const item of leadsData) {
-            if (item.id === passId || (item.notes && item.notes.includes(passId))) {
-              try {
-                const jsonStr = item.notes.replace("[FARM_VISIT]", "").trim();
-                const parsed = JSON.parse(jsonStr);
+            if (!item.notes) continue;
+            try {
+              const jsonStr = item.notes.replace("[FARM_VISIT]", "").trim();
+              const parsed = JSON.parse(jsonStr);
+              if (item.id === passId || parsed.visit_id === passId) {
+                const maskedPhone = item.customer_phone
+                  ? `******${String(item.customer_phone).replace(/\D/g, "").slice(-4)}`
+                  : null;
                 return NextResponse.json({
                   success: true,
                   visit: {
                     id: parsed.visit_id || item.id,
                     visitor_name: parsed.visitor_name || item.customer_name || "Visitor",
-                    phone: item.customer_phone,
-                    email: item.customer_email || null,
+                    phone: maskedPhone,
+                    email: null,
                     visit_date: parsed.date || item.created_at?.split("T")[0],
                     time_slot: parsed.slot || "Morning",
                     guest_count: parsed.guests || 1,
                     visit_purpose: parsed.purpose || "Live Trout Purchase / Viewing",
                     special_requests: parsed.requests || null,
                     status: (parsed.status as VisitStatus) || "pending",
-                    admin_notes: parsed.admin_notes || null,
+                    admin_notes: null,
                     created_at: item.created_at,
                     updated_at: item.updated_at,
                   },
                 });
-              } catch (_) {}
-            }
+              }
+            } catch (_) {}
           }
         }
       } catch (_) {}

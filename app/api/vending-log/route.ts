@@ -351,6 +351,9 @@ function computeKpis(entries: VendingSalesEntry[]) {
 
 // ─── GET: Fetch entries, KPIs, and custom column definitions ─────────────────
 export async function GET(request: Request) {
+  const authError = await requireAdminAuth(request);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
@@ -919,12 +922,17 @@ export async function DELETE(request: Request) {
             const member = Array.isArray(staffList)
               ? staffList.find((s: any) => s.email?.toLowerCase().trim() === userEmail)
               : null;
-            if (member && member.permissions?.can_delete !== true) {
+            if (!member || member.permissions?.can_delete !== true) {
               return NextResponse.json(
                 { success: false, error: "Access denied: You do not have delete permission. Please ask the admin to enable it." },
                 { status: 403 }
               );
             }
+          } else {
+            return NextResponse.json(
+              { success: false, error: "Access denied: Staff delete permissions not configured." },
+              { status: 403 }
+            );
           }
         }
       }

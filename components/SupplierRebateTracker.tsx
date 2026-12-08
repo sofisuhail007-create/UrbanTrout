@@ -482,6 +482,14 @@ export default function SupplierRebateTracker({
     };
     const currentTierNum = monthData?.currentSlab?.tier ?? 1;
 
+    const escHtml = (v: unknown) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
     const batchCards = batches.map((b: any, i: number) => {
       runningKg += Number(b.weight_kg) || 0;
       const gross = ((Number(b.weight_kg) || 0) * (Number(b.cost_per_kg) || 435)).toLocaleString("en-IN", { maximumFractionDigits: 0 });
@@ -490,14 +498,14 @@ export default function SupplierRebateTracker({
         <div class="batch-card">
           <div class="card-header">
             <span class="card-num">BATCH #${i + 1}</span>
-            <span class="card-date">${b.stock_date ?? ""}  ${b.stock_time ? b.stock_time.slice(0, 5) : ""}</span>
+            <span class="card-date">${escHtml(b.stock_date ?? "")}  ${escHtml(b.stock_time ? b.stock_time.slice(0, 5) : "")}</span>
           </div>
           <div class="card-weight">${Number(b.weight_kg).toFixed(3)} <span class="unit">Kg</span></div>
           <div class="card-rows">
             <div class="card-row"><span>Rate Billed</span><span class="val">₹${Number(b.cost_per_kg) || 435}/Kg</span></div>
             <div class="card-row"><span>Gross Invoice</span><span class="val emph">₹${gross}</span></div>
             <div class="card-row"><span>Running Total</span><span class="val">${runningKg.toFixed(3)} Kg</span></div>
-            <div class="card-row"><span>Notes</span><span class="val note">${b.batch_notes ?? b.notes ?? "Standard Delivery"}</span></div>
+            <div class="card-row"><span>Notes</span><span class="val note">${escHtml(b.batch_notes ?? b.notes ?? "Standard Delivery")}</span></div>
           </div>
           <div class="progress-wrap">
             <div class="progress-label">
@@ -531,17 +539,17 @@ export default function SupplierRebateTracker({
       ? `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:12px;">No deductions recorded yet</td></tr>`
       : deductions.map((d: any) => `
           <tr>
-            <td>${d.date}</td>
+            <td>${escHtml(d.date)}</td>
             <td style="color:#f87171;font-weight:700;">-₹${Number(d.amount).toLocaleString("en-IN")}</td>
-            <td>${d.notes ?? "—"}</td>
-            <td>${d.logged_by ?? "Admin"}</td>
+            <td>${escHtml(d.notes ?? "—")}</td>
+            <td>${escHtml(d.logged_by ?? "Admin")}</td>
           </tr>`).join("\n");
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<title>Khyber Aquaculture Monthly Report — ${monthLabel} — Urban Trout</title>
+<title>Khyber Aquaculture Monthly Report — ${escHtml(monthLabel)} — Urban Trout</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0a0f1e; color: #e2e8f0; font-size: 12px; }

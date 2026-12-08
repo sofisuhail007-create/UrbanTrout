@@ -139,15 +139,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [adminRole, setAdminRole] = useState<string>("staff");
   const [adminName, setAdminName] = useState<string>("Suhail");
   const [permissions, setPermissions] = useState<StaffPermissions>({
-    billing: true,
-    orders: true,
-    leads: true,
-    inventory: true,
-    customers: true,
-    analytics: true,
-    farm: true,
-    settings: true,
-    can_delete: true,
+    billing: false,
+    orders: false,
+    leads: false,
+    inventory: false,
+    customers: false,
+    analytics: false,
+    farm: false,
+    settings: false,
+    can_delete: false,
   });
 
   useEffect(() => {
@@ -266,7 +266,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       const userEmail = session.user.email.toLowerCase().trim();
       const isOwner = userEmail === "sofisuhail007@gmail.com" || userEmail === "info.urbantrout@gmail.com";
-      const userRole = isOwner ? "super_admin" : (localStorage.getItem("ut_admin_role") || "sales_staff");
+      const userRole = isOwner ? "super_admin" : "sales_staff";
 
       localStorage.setItem("ut_admin_auth", "1");
       localStorage.setItem("ut_admin_email", userEmail);
@@ -274,6 +274,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       setAdminEmail(userEmail);
       setAdminRole(userRole);
+      if (isOwner) {
+        setPermissions({
+          billing: true,
+          orders: true,
+          leads: true,
+          inventory: true,
+          customers: true,
+          analytics: true,
+          farm: true,
+          settings: true,
+          can_delete: true,
+        });
+      }
       setAdminName(resolveStaffName(userEmail));
 
       // Dynamically fetch and sync latest permissions from DB on session restore
@@ -317,9 +330,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         const isCurrentOwner = userEmail === "sofisuhail007@gmail.com" || userEmail === "info.urbantrout@gmail.com";
         localStorage.setItem("ut_admin_auth", "1");
         localStorage.setItem("ut_admin_email", userEmail);
-        if (isCurrentOwner && !localStorage.getItem("ut_admin_role")) {
-          localStorage.setItem("ut_admin_role", "super_admin");
-          setAdminRole("super_admin");
+        const resolvedRole = isCurrentOwner ? "super_admin" : "sales_staff";
+        localStorage.setItem("ut_admin_role", resolvedRole);
+        setAdminRole(resolvedRole);
+        if (isCurrentOwner) {
+          setPermissions({
+            billing: true,
+            orders: true,
+            leads: true,
+            inventory: true,
+            customers: true,
+            analytics: true,
+            farm: true,
+            settings: true,
+            can_delete: true,
+          });
         }
         setAdminEmail(userEmail);
         setAdminName(resolveStaffName(userEmail));
@@ -440,10 +465,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
-      if (item.ownerOnly && !isOwnerUser) return false;
+      if (isOwnerUser) return true;
+      if (item.ownerOnly) return false;
       if (!item.permKey) return true;
       if (isMohdAmin && (item.permKey === "orders" || item.permKey === "billing")) return true;
-      return permissions[item.permKey as keyof StaffPermissions] !== false;
+      return permissions[item.permKey as keyof StaffPermissions] === true;
     }),
   })).filter((group) => group.items.length > 0);
 
@@ -452,13 +478,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const currentNav = allItems.find(
     (item) => pathname === item.href || (item.href !== "/admin/dashboard" && pathname.startsWith(item.href + "/"))
   );
-  const isRouteBlocked =
-    Boolean(currentNav?.ownerOnly && !isOwnerUser) ||
+  const isRouteBlocked = !isOwnerUser && (
+    Boolean(currentNav?.ownerOnly) ||
     Boolean(
       currentNav?.permKey &&
       !(isMohdAmin && (currentNav.permKey === "orders" || currentNav.permKey === "billing")) &&
-      permissions[currentNav.permKey as keyof StaffPermissions] === false
-    );
+      permissions[currentNav.permKey as keyof StaffPermissions] !== true
+    )
+  );
 
   const isItemActive = (href: string) => {
     if (href === "/admin/dashboard") {

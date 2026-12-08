@@ -241,7 +241,7 @@ export default async function DynamicProductPage({ params }: Props) {
     <div style={{ background: C.bg, minHeight: "100vh" }}>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema).replace(/</g, "\\u003c") }}
       />
 
       {/* ── Scheduled Pre-Order Announcement Banner when paused ── */}

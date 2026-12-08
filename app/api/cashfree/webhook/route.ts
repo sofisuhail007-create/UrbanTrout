@@ -24,7 +24,7 @@ const processedPaymentsInMemory = new Map<string, number>();
 
 async function acquirePaymentLock(paymentId: string): Promise<boolean> {
   const cleanId = (paymentId || "").trim();
-  if (!cleanId) return true;
+  if (!cleanId) return false;
 
   const now = Date.now();
   const memTs = processedPaymentsInMemory.get(cleanId);
@@ -61,8 +61,7 @@ async function acquirePaymentLock(paymentId: string): Promise<boolean> {
     processedPaymentsInMemory.set(cleanId, now);
     return true;
   } catch {
-    processedPaymentsInMemory.set(cleanId, now);
-    return true;
+    return false;
   }
 }
 
@@ -111,9 +110,11 @@ async function autoPoolOrderToSupabase(params: {
       } catch (_) {}
     }
 
+    const safePayId = String(params.paymentId || "").replace(/[^A-Za-z0-9_-]/g, "");
+    const safeOrderRef = String(params.orderRef || "").replace(/[^A-Za-z0-9_-]/g, "");
     const matchFilters: string[] = [];
-    if (params.paymentId) matchFilters.push(`customer_address.ilike.%${params.paymentId}%`);
-    if (params.orderRef) matchFilters.push(`customer_address.ilike.%${params.orderRef}%`);
+    if (safePayId) matchFilters.push(`customer_address.ilike.%${safePayId}%`);
+    if (safeOrderRef) matchFilters.push(`customer_address.ilike.%${safeOrderRef}%`);
     if (matchFilters.length > 0) {
       const { data: existingByPay } = await supabase
         .from("orders")
@@ -272,28 +273,43 @@ export async function POST(request: Request) {
     const timestamp = request.headers.get("x-webhook-timestamp");
     const { webhookSecret } = getCashfreeCredentials();
 
+    if (!webhookSecret) {
+      console.error("[Cashfree Webhook] Missing CASHFREE_WEBHOOK_SECRET / CASHFREE_SECRET_KEY");
+      return NextResponse.json({ error: "Webhook verification not configured" }, { status: 500 });
+    }
+
     const hmacValid = Boolean(
       signature && timestamp && verifyCashfreeWebhookSignature(rawBody, signature, timestamp)
     );
 
-    if (webhookSecret && !hmacValid) {
-      // Cashfree Payment Link v1 webhooks can omit v2 timestamp headers; confirm directly via Cashfree REST API before trusting.
+    if (!hmacValid) {
+      // Only allow v1 Payment Link webhook fallback when authoritative link data is re-fetched from Cashfree REST API
       let serverVerified = false;
       try {
         if (eventType === "PAYMENT_LINK_EVENT" && data?.link_id) {
           const linkRes = await getCashfreePaymentLink(String(data.link_id));
           const linkStatus = String(linkRes.data?.link_status || "").toUpperCase();
-          serverVerified = linkRes.ok && (linkStatus === "PAID" || Number(linkRes.data?.link_amount_paid || 0) > 0);
-        } else if (data?.order?.order_id || data?.order_id) {
-          const orderRes = await getCashfreeOrder(String(data.order?.order_id || data.order_id));
-          serverVerified = orderRes.ok && String(orderRes.data?.order_status || "").toUpperCase() === "PAID";
+          const paidAmt = Number(linkRes.data?.link_amount_paid || 0);
+          if (linkRes.ok && linkStatus === "PAID" && paidAmt > 0) {
+            serverVerified = true;
+            // Overwrite untrusted body fields exclusively with Cashfree's authoritative API response
+            data.link_status = linkRes.data.link_status;
+            data.link_amount_paid = paidAmt;
+            data.link_notes = linkRes.data.link_notes || {};
+            data.customer_details = linkRes.data.customer_details || {};
+            data.payment = {
+              ...(data.payment || {}),
+              cf_payment_id: linkRes.data.cf_link_id ? `link_${linkRes.data.cf_link_id}` : String(data.link_id),
+              payment_amount: paidAmt,
+            };
+          }
         }
       } catch (_) {
         serverVerified = false;
       }
 
       if (!serverVerified) {
-        console.error("[Cashfree Webhook] Invalid signature and server verification failed!");
+        console.error("[Cashfree Webhook] Invalid signature and authoritative link verification failed!");
         return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
       }
     }
@@ -429,12 +445,15 @@ export async function POST(request: Request) {
     const lookupInvId = invoiceId || khataRes.invoiceId || orderRef;
     if (lookupInvId) {
       try {
-        const cleanDigits = String(lookupInvId).replace(/\D/g, "");
-        const { data: invRow } = await supabase
-          .from("invoices")
-          .select("id, data")
-          .or(cleanDigits ? `id.eq.${lookupInvId},id.eq.${cleanDigits}` : `id.eq.${lookupInvId}`)
-          .maybeSingle();
+        const safeInvLookup = String(lookupInvId).replace(/[^A-Za-z0-9_-]/g, "");
+        const cleanDigits = safeInvLookup.replace(/\D/g, "");
+        const { data: invRow } = safeInvLookup
+          ? await supabase
+              .from("invoices")
+              .select("id, data")
+              .or(cleanDigits ? `id.eq.${safeInvLookup},id.eq.${cleanDigits}` : `id.eq.${safeInvLookup}`)
+              .maybeSingle()
+          : { data: null };
 
         if (invRow?.data) {
           const d = typeof invRow.data === "object" ? invRow.data : JSON.parse(invRow.data || "{}");

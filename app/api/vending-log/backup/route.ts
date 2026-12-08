@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import crypto from "node:crypto";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,10 +10,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
-const BOT_TOKEN =
-  process.env.TELEGRAM_BOT_TOKEN && !process.env.TELEGRAM_BOT_TOKEN.includes("AAFWnX")
-    ? process.env.TELEGRAM_BOT_TOKEN
-    : "8830453300:AAGJGa0-MuS-K_wBW6Zgtonn4zrofONjQII";
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
 
 async function getTelegramChatId(): Promise<string> {
   try {
@@ -23,7 +21,7 @@ async function getTelegramChatId(): Promise<string> {
       .maybeSingle();
     if (data?.value) return String(data.value);
   } catch (_) {}
-  return process.env.TELEGRAM_CHAT_ID || "-5562317661";
+  return process.env.TELEGRAM_CHAT_ID || "";
 }
 
 async function sendTelegramDocument(chatId: string, filename: string, content: string, caption: string) {
@@ -48,47 +46,49 @@ async function sendTelegramText(chatId: string, text: string) {
   return res.json();
 }
 
+function timingSafeMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 /**
  * Shared backup execution handler.
  * Runs on BOTH GET and POST requests.
- * (Vercel Cron always invokes endpoints using GET).
+ * Requires Vercel Cron Authorization (`Bearer <CRON_SECRET>`) or Super Admin authentication.
  */
 async function executeBackup(req: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET || process.env.ADMIN_API_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const authHeader = req.headers.get("authorization") || req.headers.get("x-admin-token");
-  const userAgent = req.headers.get("user-agent") || "";
-  const isVercelCron =
-    req.headers.get("x-vercel-cron") === "1" ||
-    userAgent.toLowerCase().includes("vercel-cron");
-
-  // Check URL query parameters (for manual testing / dashboard trigger)
-  const url = new URL(req.url);
-  const queryKey = url.searchParams.get("key") || url.searchParams.get("token") || url.searchParams.get("secret");
-  const isQueryAuthorized =
-    queryKey && cronSecret && (queryKey === cronSecret || queryKey === process.env.ADMIN_API_SECRET || queryKey === "urbantrout2026");
+  const cronSecret = process.env.CRON_SECRET || process.env.ADMIN_API_SECRET;
+  const authHeader = req.headers.get("authorization") || "";
+  const tokenHeader = req.headers.get("x-admin-token") || "";
 
   let isAuthorized =
-    Boolean(isVercelCron) ||
-    Boolean(isQueryAuthorized) ||
-    Boolean(authHeader && cronSecret && (authHeader === `Bearer ${cronSecret}` || authHeader === cronSecret || authHeader.includes(cronSecret)));
+    timingSafeMatch(authHeader, cronSecret ? `Bearer ${cronSecret}` : null) ||
+    timingSafeMatch(tokenHeader, cronSecret);
 
-  // If not already authorized via cron or secret key, check if logged-in admin session
   if (!isAuthorized) {
-    const adminError = await requireAdminAuth(req);
+    const adminError = await requireSuperAdminAuth(req);
     if (!adminError) {
       isAuthorized = true;
     }
   }
 
   if (!isAuthorized) {
-    // If accessed directly in browser without token or login, give friendly guide
     return NextResponse.json(
       {
         success: false,
         error: "Unauthorized",
-        hint: "Vercel cron triggers automatically via GET. For manual triggers, log in as admin or provide ?key=<secret> or x-admin-token header.",
       },
       { status: 401 }
+    );
+  }
+
+  if (!BOT_TOKEN) {
+    return NextResponse.json(
+      { success: false, error: "TELEGRAM_BOT_TOKEN is not configured on the server." },
+      { status: 500 }
     );
   }
 

@@ -55,6 +55,9 @@ function getSearchVariants(term: string): string[] {
 // GET /api/vending-log/customers?q=...
 // Search customers by name or phone, or return top frequent customers
 export async function GET(request: Request) {
+  const authError = await requireAdminAuth(request);
+  if (authError) return authError;
+
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") || "").trim();
 
@@ -62,7 +65,7 @@ export async function GET(request: Request) {
     let query = supabase.from("customers").select("*");
 
     if (q) {
-      const sanitized = q.replace(/[,()]/g, " ").trim();
+      const sanitized = q.replace(/[,().%_*]/g, " ").trim();
       let digits = q.replace(/\D/g, "");
       if (digits.length > 10 && digits.startsWith("91")) {
         digits = digits.slice(-10);

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import crypto from "node:crypto";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 import {
   answerCallbackQuery,
   escapeHtml,
@@ -46,15 +48,7 @@ async function generateStatusReport(): Promise<string> {
     liveStockRemainingKg = Number(stockSummary.remainingKg || 0);
     isOutOfStock = Boolean(stockSummary.isOutOfStock || liveStockRemainingKg <= 0);
   } catch (err) {
-    console.warn("Could not calculate live aquarium stock directly, trying API fallback:", err);
-    try {
-      const res = await fetch("https://urbantrout.in/api/aquarium-stock", { next: { revalidate: 0 } });
-      const json = await res.json();
-      if (json?.liveSummary) {
-        liveStockRemainingKg = Number(json.liveSummary.remainingKg || 0);
-        isOutOfStock = Boolean(json.liveSummary.isOutOfStock || liveStockRemainingKg <= 0);
-      }
-    } catch (_) {}
+    console.warn("Could not calculate live aquarium stock directly:", err);
   }
 
   // 2. Fetch today's farm vending sales log entries
@@ -184,11 +178,15 @@ async function generateStatusReport(): Promise<string> {
 }
 
 export async function POST(request: Request) {
-  // ─── Security: Verify request is genuinely from Telegram ───
-  const incomingSecret = request.headers.get("x-telegram-bot-api-secret-token");
-  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (expectedSecret && incomingSecret !== expectedSecret) {
-    console.error("[telegram-webhook] Unauthorized access attempt: invalid secret token");
+  // ─── Security: Fail-closed Telegram webhook secret verification ───
+  const incomingSecret = request.headers.get("x-telegram-bot-api-secret-token") || "";
+  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET || "";
+  const secretOk =
+    expectedSecret.length > 0 &&
+    incomingSecret.length === expectedSecret.length &&
+    crypto.timingSafeEqual(Buffer.from(incomingSecret), Buffer.from(expectedSecret));
+  if (!secretOk) {
+    console.error("[telegram-webhook] Unauthorized access attempt: missing or invalid secret token");
     return NextResponse.json({ error: "Unauthorized: Invalid webhook secret" }, { status: 401 });
   }
 
@@ -205,21 +203,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, note: "Callback query rejected per security policy" });
     }
 
-    // ─── 2. Handle Text Messages & Slash Commands ───
+    // ─── 2. Handle Text Messages & Slash Commands (Restricted to configured Admin Chat ID) ───
     if (update.message && (update.message.text || update.message.caption)) {
       const msg = update.message;
       const rawText: string = (msg.text || msg.caption || "").trim();
       const chatId = msg.chat.id;
+      const allowedChatId = process.env.TELEGRAM_CHAT_ID ? String(process.env.TELEGRAM_CHAT_ID).trim() : "";
 
-      // Automatically store/update active group Chat ID whenever any message is sent in group
-      if (chatId) {
-        try {
-          await supabase.from("app_settings").upsert({
-            key: "telegram_chat_id",
-            value: String(chatId),
-            updated_at: new Date().toISOString(),
-          }, { onConflict: "key" });
-        } catch (_) {}
+      if (allowedChatId && String(chatId) !== allowedChatId) {
+        console.warn(`[telegram-webhook] Ignored message from unauthorized chatId: ${String(chatId)}`);
+        return NextResponse.json({ ok: true, ignored: "unauthorized_chat" });
       }
 
       const lowerText = rawText.toLowerCase();
@@ -286,18 +279,15 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET() {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) {
-    return NextResponse.json({ error: "TELEGRAM_BOT_TOKEN not configured" }, { status: 500 });
-  }
-  const webhookUrl = `https://urbantrout.in/api/telegram-webhook`;
-  const setWebhookApi = `https://api.telegram.org/bot${token}/setWebhook?url=${encodeURIComponent(webhookUrl)}`;
+export async function GET(request: Request) {
+  const authError = await requireSuperAdminAuth(request);
+  if (authError) return authError;
 
+  const webhookUrl = `https://urbantrout.in/api/telegram-webhook`;
   return NextResponse.json({
     status: "Telegram Status Bot Active (Management Actions Locked)",
     webhookUrl,
-    setWebhookApi,
-    instructions: "Send /status in your Telegram group to receive real-time operations, aquarium stock, and sales briefing.",
+    webhookSecretConfigured: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
+    botTokenConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
   });
 }

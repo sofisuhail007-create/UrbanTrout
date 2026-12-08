@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -91,8 +91,102 @@ function writeLocalCache(settings: Record<string, string>) {
   }
 }
 
-export async function GET() {
+const PUBLIC_ALLOWED_SETTING_KEYS = new Set([
+  "delivery_radius_km",
+  "farm_latitude",
+  "farm_longitude",
+  "farm_address_label",
+  "delivery_fee_outside_5km",
+  "allow_outside_radius_delivery",
+  "max_dispatch_mins",
+  "upi_id",
+  "primary_phone",
+  "alternate_phone",
+  "email",
+  "google_review_url",
+  "google_maps_url",
+  "google_reviews_count",
+  "google_rating",
+  "google_place_id",
+  "store_manually_closed",
+  "farm_maintenance_active",
+  "allow_friday_orders",
+  "force_store_open",
+  "out_of_stock_manual",
+]);
+
+function isPublicSettingKey(key: string): boolean {
+  return PUBLIC_ALLOWED_SETTING_KEYS.has(key) || key.startsWith("product_meta_");
+}
+
+function isSuperAdminOnlySettingKey(key: string): boolean {
+  const k = key.toLowerCase();
+  return (
+    k === "admin_whitelist" ||
+    k === "staff_permissions" ||
+    k === "telegram_chat_id" ||
+    k === "upi_id" ||
+    k === "payment_channels" ||
+    k === "google_places_api_key" ||
+    k.startsWith("jk_bank_") ||
+    k.startsWith("worker_salary_") ||
+    k.startsWith("owner_") ||
+    k.startsWith("vending_") ||
+    k.startsWith("aquarium_") ||
+    k.startsWith("customer_balances_") ||
+    k.startsWith("cf_order_ctx_") ||
+    k.startsWith("cf_short_") ||
+    k.startsWith("pay_lock_") ||
+    k.startsWith("tg_lock_") ||
+    k.startsWith("order_pool_lock_") ||
+    k === "remote_invoices_cache" ||
+    k === "staff_audit_trail_logs" ||
+    k === "staff_incentive_payouts" ||
+    k === "khyber_rebate_credits" ||
+    k === "push_subscriptions_data" ||
+    k === "whatsapp_dispatch_queue"
+  );
+}
+
+export async function GET(request: Request) {
   try {
+    const authError = await requireAdminAuth(request);
+    const isAdmin = authError === null;
+
+    if (!isAdmin) {
+      // 🔒 Public storefront caller: strictly return non-sensitive public config allowlist only
+      const publicMap: Record<string, string> = {};
+      for (const k of Object.keys(DEFAULT_SETTINGS)) {
+        if (isPublicSettingKey(k)) {
+          publicMap[k] = DEFAULT_SETTINGS[k];
+        }
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from("app_settings")
+          .select("key, value")
+          .or("key.like.product_meta_%,key.in.(delivery_radius_km,farm_latitude,farm_longitude,farm_address_label,delivery_fee_outside_5km,allow_outside_radius_delivery,max_dispatch_mins,upi_id,primary_phone,alternate_phone,email,google_review_url,google_maps_url,google_reviews_count,google_rating,google_place_id,store_manually_closed,farm_maintenance_active,allow_friday_orders,force_store_open,out_of_stock_manual)");
+        if (!error && Array.isArray(data)) {
+          data.forEach((row: { key: string; value: string }) => {
+            if (row.key && row.value !== undefined && isPublicSettingKey(row.key)) {
+              publicMap[row.key] = row.value;
+            }
+          });
+        }
+      } catch (_) {}
+
+      const rows = Object.entries(publicMap).map(([key, value]) => ({ key, value }));
+      return NextResponse.json({
+        success: true,
+        settings: rows,
+        settingsMap: publicMap,
+      });
+    }
+
+    const superAdminError = await requireSuperAdminAuth(request);
+    const isSuperAdmin = superAdminError === null;
+
     let settingsMap: Record<string, string> = readLocalCache();
 
     // Try reading from Supabase app_settings table
@@ -108,6 +202,14 @@ export async function GET() {
       }
     } catch (_) {
       // Supabase table not created yet, use local cache
+    }
+
+    if (!isSuperAdmin) {
+      // Redact API secrets and owner-only financial caches from non-super-admin staff
+      delete settingsMap.google_places_api_key;
+      delete settingsMap.owner_personal_wallet_ledger;
+      delete settingsMap.owner_wallet_budget_config;
+      delete settingsMap.push_subscriptions_data;
     }
 
     if (!settingsMap.upi_id) {
@@ -135,8 +237,12 @@ export async function GET() {
       settingsMap,
     });
   } catch (err: any) {
+    const publicFallback: Record<string, string> = {};
+    for (const k of Object.keys(DEFAULT_SETTINGS)) {
+      if (isPublicSettingKey(k)) publicFallback[k] = DEFAULT_SETTINGS[k];
+    }
     return NextResponse.json(
-      { success: false, error: err.message, settingsMap: readLocalCache() },
+      { success: false, error: err.message, settingsMap: publicFallback },
       { status: 500 }
     );
   }
@@ -159,6 +265,14 @@ export async function POST(request: Request) {
         key,
         value: String(value),
       }));
+    }
+
+    const requiresSuperAdmin = updates.some(
+      (item) => item.key && isSuperAdminOnlySettingKey(String(item.key))
+    );
+    if (requiresSuperAdmin) {
+      const superErr = await requireSuperAdminAuth(request);
+      if (superErr) return superErr;
     }
 
     const currentCache = readLocalCache();

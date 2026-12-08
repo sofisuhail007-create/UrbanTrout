@@ -235,7 +235,7 @@ export default function DashboardPage() {
 
       // Fetch live aquarium stock for flash card
       try {
-        const stockRes = await fetch("/api/aquarium-stock");
+        const stockRes = await adminFetch("/api/aquarium-stock");
         if (stockRes.ok) {
           const stockJson = await stockRes.json();
           const live = stockJson?.liveSummary || stockJson?.summary;

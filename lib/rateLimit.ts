@@ -8,10 +8,17 @@ export function checkRateLimit(
   limit: number = 30,
   windowMs: number = 60 * 1000
 ): { limited: boolean; remaining: number } {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const ip = forwarded ? forwarded.split(",")[0].trim() : "127.0.0.1";
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  const vercelXff = request.headers.get("x-vercel-forwarded-for")?.split(",").pop()?.trim();
+  const xff = request.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  const ip = realIp || vercelXff || xff || "127.0.0.1";
 
   const now = Date.now();
+  if (ipRequests.size > 1500) {
+    for (const [k, v] of ipRequests.entries()) {
+      if (now > v.resetAt) ipRequests.delete(k);
+    }
+  }
   const entry = ipRequests.get(ip);
 
   if (!entry || now > entry.resetAt) {

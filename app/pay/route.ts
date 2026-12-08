@@ -9,16 +9,19 @@ export async function GET(request: NextRequest) {
   const am = searchParams.get("am") || searchParams.get("amount");
   const ord = searchParams.get("ord") || searchParams.get("order");
 
-  // 1. Direct explicit link query param
+  // 1. Direct explicit link query param (strict URL hostname validation)
   if (link) {
-    if (link.startsWith("https://payments.cashfree.com/") || link.startsWith("https://cashfree.com/")) {
-      return NextResponse.redirect(link, 307);
-    }
+    try {
+      const parsed = new URL(link);
+      if (parsed.protocol === "https:" && (parsed.hostname === "payments.cashfree.com" || parsed.hostname === "cashfree.com")) {
+        return NextResponse.redirect(parsed.toString(), 307);
+      }
+    } catch {}
   }
 
-  // 2. Slug / ID query param
-  if (id) {
-    return NextResponse.redirect(`https://payments.cashfree.com/links/${id}`, 307);
+  // 2. Slug / ID query param (alphanumeric/dash/underscore only)
+  if (id && /^[A-Za-z0-9_-]{1,80}$/.test(id)) {
+    return NextResponse.redirect(`https://payments.cashfree.com/links/${encodeURIComponent(id)}`, 307);
   }
 
   // 3. Amount & Order query param -> Route to official branded QR page

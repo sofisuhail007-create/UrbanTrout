@@ -160,6 +160,9 @@ async function saveSalaryConfig(cfg: WorkerSalarySettings): Promise<boolean> {
 
 // ─── GET: List all salary payments + deductions + config ─────────────────────
 export async function GET(request: Request) {
+  const authError = await requireAdminAuth(request);
+  if (authError) return authError;
+
   try {
     const [payments, deductions, config] = await Promise.all([
       getStoredSalaryPayments(),

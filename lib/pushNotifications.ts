@@ -1,6 +1,8 @@
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
-import { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } from "./vapidKeys";
+import { VAPID_PUBLIC_KEY, VAPID_SUBJECT } from "./vapidKeys";
+
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;

@@ -78,22 +78,54 @@ export async function POST(req: NextRequest) {
       successPayment?.cf_payment_id || cashfree_payment_id || cfOrderId
     ).trim();
 
+    const paidAmountRupees = Number(
+      successPayment?.payment_amount || orderRes.data?.order_amount || 0
+    );
+
+    // Load authoritative server-side checkout context persisted by /api/cashfree/create-order
+    let savedCtx: any = null;
+    try {
+      const { data: ctxRow } = await supabaseServer
+        .from("app_settings")
+        .select("value")
+        .eq("key", `cf_order_ctx_${cfOrderId}`)
+        .maybeSingle();
+      if (ctxRow?.value) savedCtx = JSON.parse(ctxRow.value);
+    } catch (_) {}
+
+    const authoritativeTotal = Number(savedCtx?.total ?? orderRes.data?.order_amount ?? 0);
+    const clientTotal = Number(orderData.total || 0);
+    if (!Number.isFinite(paidAmountRupees) || paidAmountRupees <= 0 || paidAmountRupees + 1 < Math.max(authoritativeTotal, clientTotal)) {
+      console.error("[orders/place] Paid amount mismatch!", { cfOrderId, paidAmountRupees, authoritativeTotal, clientTotal });
+      return NextResponse.json(
+        { success: false, error: "Payment amount verification mismatch." },
+        { status: 400 }
+      );
+    }
+
     const cleanPhone = String(orderData.customer_phone).replace(/\D/g, "").slice(-10);
     const customerEmail = orderData.customer_email ? String(orderData.customer_email).trim() : "";
     let finalAddress = String(orderData.customer_address || "").trim();
+    if (verifiedPaymentId && !finalAddress.includes(verifiedPaymentId)) {
+      finalAddress += ` | (Ref: #${cfOrderId}, Cashfree: ${verifiedPaymentId})`;
+    }
     if (customerEmail && !finalAddress.toLowerCase().includes(customerEmail.toLowerCase())) {
       finalAddress += ` (Email: ${customerEmail})`;
     }
 
-    const isScheduled = Boolean(orderData.is_scheduled);
-    const scheduledDate = orderData.scheduled_date ? String(orderData.scheduled_date).trim() : "";
-    const scheduledSlot = orderData.scheduled_slot ? String(orderData.scheduled_slot).trim() : "";
+    const isScheduled = Boolean(savedCtx?.is_scheduled ?? orderData.is_scheduled);
+    const scheduledDate = String(savedCtx?.scheduled_date || orderData.scheduled_date || "").trim();
+    const scheduledSlot = String(savedCtx?.scheduled_slot || orderData.scheduled_slot || "").trim();
     if (isScheduled && scheduledSlot && !finalAddress.includes("[SCHEDULED DELIVERY:")) {
       finalAddress += `\n📅 [SCHEDULED DELIVERY: ${scheduledDate || "Next Day"} | Slot: ${scheduledSlot}]`;
     }
 
-    const itemsSummaryStr = Array.isArray(orderData.items)
-      ? orderData.items.map((i: any) => `${i.quantity} ${i.unit || "Kg"} ${i.name}`).join(", ")
+    const authoritativeItems = Array.isArray(savedCtx?.items) && savedCtx.items.length > 0 ? savedCtx.items : orderData.items;
+    const authoritativeSubtotal = Number(savedCtx?.subtotal ?? orderData.subtotal ?? 0);
+    const authoritativeDeliveryFee = Number(savedCtx?.delivery_fee ?? orderData.delivery_fee ?? 0);
+
+    const itemsSummaryStr = Array.isArray(authoritativeItems)
+      ? authoritativeItems.map((i: any) => `${i.quantity} ${i.unit || "Kg"} ${i.name}`).join(", ")
       : "Fresh Rainbow Trout";
 
     const sendWebsiteTelegramSummary = async (orderNumberVal: string | number) => {
@@ -101,9 +133,9 @@ export async function POST(req: NextRequest) {
         paymentId: verifiedPaymentId,
         orderId: String(orderNumberVal || cfOrderId),
         orderRef: cfOrderId,
-        amount: Number(orderData.total) || 0,
-        subtotal: Number(orderData.subtotal) || 0,
-        deliveryFee: Number(orderData.delivery_fee) || 0,
+        amount: authoritativeTotal || paidAmountRupees,
+        subtotal: authoritativeSubtotal,
+        deliveryFee: authoritativeDeliveryFee,
         status: "captured",
         method: successPayment?.payment_group || "upi",
         vpa: successPayment?.payment_method?.upi?.upi_id || null,
@@ -128,16 +160,18 @@ export async function POST(req: NextRequest) {
       }).catch(() => {});
     };
 
-    // 4. Prevent Replay Attacks: Check if this payment ID was already used (e.g. Cashfree webhook beat client redirect)
+    // 4. Prevent Replay Attacks: Check both paymentId and cfOrderId in orders, plus atomic order_pool_lock
+    const safePayId = verifiedPaymentId.replace(/[,()]/g, "");
+    const safeCfOrderId = cfOrderId.replace(/[,()]/g, "");
     const { data: existingOrder } = await supabaseServer
       .from("orders")
       .select("id, order_number")
-      .like("customer_address", `%${verifiedPaymentId}%`)
+      .or(`customer_address.ilike.%${safePayId}%,customer_address.ilike.%${safeCfOrderId}%`)
+      .limit(1)
       .maybeSingle();
 
     if (existingOrder) {
       console.warn("[orders/place] Duplicate order placement attempt for payment ID:", verifiedPaymentId);
-      // Guarantee Telegram summary arrived (atomic tg_lock dedup skips immediately if webhook already succeeded)
       await sendWebsiteTelegramSummary(existingOrder.order_number || cfOrderId);
       return NextResponse.json({
         success: true,
@@ -147,16 +181,42 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Acquire atomic lock shared with webhook to stop concurrent double inserts
+    try {
+      const { error: lockErr } = await supabaseServer.from("app_settings").insert({
+        key: `order_pool_lock_${safePayId}`,
+        value: JSON.stringify({ ts: Date.now(), source: "orders_place", cfOrderId }),
+        description: "Atomic Order Pool Lock",
+        updated_at: new Date().toISOString(),
+      });
+      if (lockErr && (lockErr.code === "23505" || lockErr.message?.toLowerCase().includes("duplicate"))) {
+        const { data: raceOrder } = await supabaseServer
+          .from("orders")
+          .select("id, order_number")
+          .or(`customer_address.ilike.%${safePayId}%,customer_address.ilike.%${safeCfOrderId}%`)
+          .limit(1)
+          .maybeSingle();
+        if (raceOrder) {
+          return NextResponse.json({
+            success: true,
+            order: raceOrder,
+            payment_id: verifiedPaymentId,
+            message: "Order was already confirmed.",
+          });
+        }
+      }
+    } catch (_) {}
+
     const orderPayload = {
       customer_name: String(orderData.customer_name || "Valued Customer").trim(),
       customer_phone: cleanPhone,
       customer_address: finalAddress,
       customer_locality: String(orderData.customer_locality || "").trim(),
       customer_pincode: String(orderData.customer_pincode || "").trim(),
-      items: orderData.items,
-      subtotal: Number(orderData.subtotal) || 0,
-      delivery_fee: Number(orderData.delivery_fee) || 0,
-      total: Number(orderData.total) || 0,
+      items: authoritativeItems,
+      subtotal: authoritativeSubtotal,
+      delivery_fee: authoritativeDeliveryFee,
+      total: authoritativeTotal || paidAmountRupees,
       delivery_zone: orderData.delivery_zone || "express_delivery",
       status: "confirmed",
     };

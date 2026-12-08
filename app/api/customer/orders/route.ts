@@ -19,10 +19,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { searchParams } = new URL(req.url);
-    const phoneParam = searchParams.get("phone");
-
-    // 2. Check for authenticated user via Authorization header
+    // 2. Require authenticated Supabase session (never expose order history/addresses/GPS solely by unauthenticated ?phone=)
     let authUserEmail: string | null = null;
     let authUserId: string | null = null;
     let authUserPhone: string | null = null;
@@ -35,45 +32,39 @@ export async function GET(req: NextRequest) {
         if (!authErr && user) {
           authUserId = user.id;
           authUserEmail = user.email ? user.email.toLowerCase().trim() : null;
-          authUserPhone = user.user_metadata?.phone
-            ? String(user.user_metadata.phone).replace(/\D/g, "").slice(-10)
-            : null;
+          const rawPhone = user.phone || user.user_metadata?.phone || "";
+          const digits = String(rawPhone).replace(/\D/g, "").slice(-10);
+          authUserPhone = digits.length === 10 ? digits : null;
         }
       } catch (_) {}
     }
 
-    // Determine search criteria
-    const cleanPhone = phoneParam ? String(phoneParam).replace(/\D/g, "").slice(-10) : null;
-
-    if (!authUserEmail && !authUserId && !cleanPhone) {
+    if (!authUserEmail && !authUserId) {
       return NextResponse.json(
-        { success: false, error: "Authentication or valid phone number required to view orders." },
+        { success: false, error: "Please sign in to view your order history." },
         { status: 401 }
       );
     }
 
-    // 3. Build query for customer orders
+    // 3. Build query bound strictly to the authenticated user's verified email/phone (never trust arbitrary ?phone= params)
     let query = supabaseServer
       .from("orders")
       .select("id, order_number, customer_name, customer_phone, customer_address, customer_locality, customer_pincode, items, subtotal, delivery_fee, total, delivery_zone, status, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
 
-    if (authUserEmail && cleanPhone) {
+    const safeEmail = authUserEmail ? authUserEmail.replace(/[,()%_*]/g, "") : null;
+
+    if (safeEmail && authUserPhone) {
       query = query.or(
-        `customer_phone.eq.${cleanPhone},customer_address.ilike.%${authUserEmail}%`
+        `customer_phone.eq.${authUserPhone},customer_address.ilike.%${safeEmail}%`
       );
-    } else if (authUserEmail) {
-      // Search by email in address/notes, or if customer has phone in metadata
-      if (authUserPhone) {
-        query = query.or(
-          `customer_phone.eq.${authUserPhone},customer_address.ilike.%${authUserEmail}%`
-        );
-      } else {
-        query = query.ilike("customer_address", `%${authUserEmail}%`);
-      }
-    } else if (cleanPhone) {
-      query = query.eq("customer_phone", cleanPhone);
+    } else if (safeEmail) {
+      query = query.ilike("customer_address", `%${safeEmail}%`);
+    } else if (authUserPhone) {
+      query = query.eq("customer_phone", authUserPhone);
+    } else {
+      return NextResponse.json({ success: true, orders: [] });
     }
 
     const { data: orders, error: dbError } = await query;

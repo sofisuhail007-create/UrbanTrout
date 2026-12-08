@@ -3,16 +3,25 @@ import { ImageResponse } from "next/og";
 import React from "react";
 import { cashfreeFetch, extractCashfreeLinkSlug } from "@/lib/cashfree";
 import { createShortCashfreeUrl } from "@/lib/payRedirect";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const { limited } = checkRateLimit(request, 8, 60 * 1000);
+  if (limited) {
+    return NextResponse.json(
+      { success: false, error: "Too many payment QR requests. Please wait a minute." },
+      { status: 429 }
+    );
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const rawAmount = searchParams.get("amount") || searchParams.get("am") || "0";
-    const riderName = searchParams.get("rider") || "Express Rider";
+    const riderName = String(searchParams.get("rider") || "Express Rider").replace(/[^\w\s.-]/g, "").slice(0, 40) || "Express Rider";
     const format = searchParams.get("format") || "image";
-    const note = searchParams.get("note") || "Live Cashfree Delivery Collection";
+    const note = String(searchParams.get("note") || "Live Cashfree Delivery Collection").slice(0, 100);
 
     const amountNum = parseFloat(rawAmount);
     if (isNaN(amountNum) || amountNum <= 0 || amountNum > 50000) {

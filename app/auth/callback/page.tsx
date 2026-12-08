@@ -24,7 +24,12 @@ function AuthCallbackContent() {
         }
 
         const nextParam = searchParams.get("next");
-        const destination = nextParam && nextParam.startsWith("/") ? nextParam : "/account";
+        const isSafeRelativePath =
+          Boolean(nextParam) &&
+          nextParam!.startsWith("/") &&
+          !nextParam!.startsWith("//") &&
+          !nextParam!.startsWith("/\\");
+        const destination = isSafeRelativePath ? nextParam! : "/account";
 
         if (session?.user) {
           router.replace(destination);

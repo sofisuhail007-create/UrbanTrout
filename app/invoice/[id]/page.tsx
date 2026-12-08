@@ -992,33 +992,39 @@ export default function PublicInvoicePage() {
                 </div>
 
                 {/* 1-Tap Pay Online Button */}
-                <div className="print:hidden w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-end gap-2">
-                  <a
-                    href={invoice.paymentLinkUrl || "#"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/30 transition-all active:scale-95 cursor-pointer"
-                  >
-                    <span>💳</span>
-                    <span>PAY NOW VIA CASHFREE (₹{remainingAmount.toLocaleString("en-IN")})</span>
-                    <span>→</span>
-                  </a>
-                  {invoice.paymentLinkUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (invoice.paymentLinkUrl) {
-                          navigator.clipboard.writeText(invoice.paymentLinkUrl);
-                          setCopiedLink(true);
-                          setTimeout(() => setCopiedLink(false), 2000);
-                        }
-                      }}
+                {(() => {
+                  const safePayUrl =
+                    invoice.paymentLinkUrl && /^https:\/\/(?:payments\.cashfree\.com|cashfree\.com|urbantrout\.in)\//i.test(invoice.paymentLinkUrl)
+                      ? invoice.paymentLinkUrl
+                      : "#";
+                  return (
+                    <div className="print:hidden w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-end gap-2">
+                      <a
+                        href={safePayUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/30 transition-all active:scale-95 cursor-pointer"
+                      >
+                        <span>💳</span>
+                        <span>PAY NOW VIA CASHFREE (₹{remainingAmount.toLocaleString("en-IN")})</span>
+                        <span>→</span>
+                      </a>
+                      {safePayUrl !== "#" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(safePayUrl);
+                            setCopiedLink(true);
+                            setTimeout(() => setCopiedLink(false), 2000);
+                          }}
                       className="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 text-[10px] font-bold cursor-pointer transition-colors"
                     >
                       {copiedLink ? "Payment Link Copied! ✓" : "Copy Payment Link"}
                     </button>
                   )}
                 </div>
+                  );
+                })()}
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 print-avoid-break flex flex-col sm:flex-row items-center justify-between gap-4">

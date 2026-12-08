@@ -9,6 +9,34 @@ function getResend() {
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Urban Trout <orders@urbantrout.in>";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "founder@urbantrout.in";
 
+function escHtml(val: unknown): string {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function cleanSubjectText(val: unknown, maxLen = 180): string {
+  return String(val ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, maxLen);
+}
+
+function sanitizeMapsHref(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(String(rawUrl).trim());
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "maps.google.com" || host === "www.google.com" || host === "google.com" || host === "maps.app.goo.gl") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sendOrderConfirmationEmail(order: {
   orderNumber: string;
   customerName: string;
@@ -52,13 +80,15 @@ export async function sendOrderConfirmationEmail(order: {
     }
   }
 
+  resolvedMapsUrl = sanitizeMapsHref(resolvedMapsUrl);
+
   const itemsHtml = order.items
     .map(
       (item) => `
       <tr style="border-bottom: 1px solid #1e293b;">
-        <td style="padding: 12px 0; color: #f1f5f9; font-size: 14px; font-weight: 600;">${item.name}</td>
-        <td style="padding: 12px 0; text-align: center; color: #94a3b8; font-size: 14px;">${item.quantity} ${item.unit || "Kg"}</td>
-        <td style="padding: 12px 0; text-align: right; color: #38bdf8; font-size: 14px; font-weight: 600;">₹${(item.price * item.quantity).toLocaleString("en-IN")}</td>
+        <td style="padding: 12px 0; color: #f1f5f9; font-size: 14px; font-weight: 600;">${escHtml(item.name)}</td>
+        <td style="padding: 12px 0; text-align: center; color: #94a3b8; font-size: 14px;">${Number(item.quantity) || 0} ${escHtml(item.unit || "Kg")}</td>
+        <td style="padding: 12px 0; text-align: right; color: #38bdf8; font-size: 14px; font-weight: 600;">₹${((Number(item.price) || 0) * (Number(item.quantity) || 0)).toLocaleString("en-IN")}</td>
       </tr>
     `
     )
@@ -90,7 +120,7 @@ export async function sendOrderConfirmationEmail(order: {
             Payment Verified via Cashfree
           </p>
           <p style="margin: 8px 0 0; font-size: 14px; color: #9fadb8; line-height: 1.6;">
-            Thank you, <strong>${order.customerName}</strong>! Your payment has been received and verified. Our aquaculture specialists at Urban Trout Aquaculture Farm, Malabagh are now preparing your fresh catch for same-day delivery.
+            Thank you, <strong>${escHtml(order.customerName)}</strong>! Your payment has been received and verified. Our aquaculture specialists at Urban Trout Aquaculture Farm, Malabagh are now preparing your fresh catch for same-day delivery.
           </p>
         </div>
 
@@ -98,13 +128,13 @@ export async function sendOrderConfirmationEmail(order: {
         <div style="background: #06151e; border: 1px solid #152834; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 12px; margin-bottom: 12px;">
             <span style="font-size: 12px; color: #6a7782; text-transform: uppercase; font-weight: 700;">Order ID</span>
-            <span style="font-size: 14px; color: #72ddfd; font-weight: 700;">#${order.orderNumber}</span>
+            <span style="font-size: 14px; color: #72ddfd; font-weight: 700;">#${escHtml(order.orderNumber)}</span>
           </div>
 
           ${(order.cashfreePaymentId || order.razorpayPaymentId) ? `
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 12px; font-size: 12px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Cashfree Payment ID</span>
-            <span style="color: #4ade80; font-family: monospace; font-weight: 600;">${order.cashfreePaymentId || order.razorpayPaymentId}</span>
+            <span style="color: #4ade80; font-family: monospace; font-weight: 600;">${escHtml(order.cashfreePaymentId || order.razorpayPaymentId)}</span>
           </div>
           ` : ""}
 
@@ -151,13 +181,13 @@ export async function sendOrderConfirmationEmail(order: {
         <div style="background: #06151e; border: 1px solid #152834; border-radius: 12px; padding: 18px; margin-bottom: 24px;">
           <h3 style="margin: 0 0 8px; font-size: 12px; color: #6a7782; text-transform: uppercase; letter-spacing: 1px;">Delivery Destination</h3>
           <p style="margin: 0; font-size: 14px; color: #dfedf9; line-height: 1.5;">
-            <strong>${order.customerName}</strong> (+91 ${order.phone})<br>
-            ${order.address ? `${order.address}, ` : ""}${order.locality || "Srinagar"}${order.pincode ? ` - ${order.pincode}` : ""}<br>
+            <strong>${escHtml(order.customerName)}</strong> (+91 ${escHtml(order.phone)})<br>
+            ${order.address ? `${escHtml(order.address)}, ` : ""}${escHtml(order.locality || "Srinagar")}${order.pincode ? ` - ${escHtml(order.pincode)}` : ""}<br>
             <span style="font-size: 12px; color: #9fadb8;">Farm Source: Urban Trout Aquaculture Farm, Malabagh</span>
           </p>
           ${resolvedMapsUrl ? `
           <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #152834;">
-            <a href="${resolvedMapsUrl}" target="_blank" style="display: inline-block; background: rgba(114,221,253,0.15); border: 1px solid rgba(114,221,253,0.35); color: #72ddfd; text-decoration: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700;">
+            <a href="${escHtml(resolvedMapsUrl)}" target="_blank" style="display: inline-block; background: rgba(114,221,253,0.15); border: 1px solid rgba(114,221,253,0.35); color: #72ddfd; text-decoration: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700;">
               🗺️ 1-Tap Google Maps (Navigate)
             </a>
           </div>
@@ -169,7 +199,7 @@ export async function sendOrderConfirmationEmail(order: {
           <p style="font-size: 13px; color: #9fadb8; margin: 0 0 14px;">
             Have questions about preparation or delivery timing?
           </p>
-          <a href="https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20Question%20regarding%20my%20confirmed%20order%20%23${order.orderNumber}" style="display: inline-block; background: #25d366; color: #ffffff; text-decoration: none; padding: 11px 22px; border-radius: 10px; font-size: 13px; font-weight: 700;">
+          <a href="https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20Question%20regarding%20my%20confirmed%20order%20%23${encodeURIComponent(order.orderNumber)}" style="display: inline-block; background: #25d366; color: #ffffff; text-decoration: none; padding: 11px 22px; border-radius: 10px; font-size: 13px; font-weight: 700;">
             💬 Chat with Farm Support on WhatsApp
           </a>
         </div>
@@ -192,7 +222,7 @@ export async function sendOrderConfirmationEmail(order: {
         from: FROM_EMAIL,
         to: order.email,
         replyTo: ADMIN_EMAIL,
-        subject: `✅ Order Confirmed: #${order.orderNumber} - Urban Trout Srinagar`,
+        subject: cleanSubjectText(`✅ Order Confirmed: #${order.orderNumber} - Urban Trout Srinagar`),
         html: emailHtml,
       });
     } catch (err) {
@@ -205,7 +235,7 @@ export async function sendOrderConfirmationEmail(order: {
       from: FROM_EMAIL,
       to: ADMIN_EMAIL,
       replyTo: order.email || ADMIN_EMAIL,
-      subject: `🎉 [ORDER PAID & CONFIRMED] #${order.orderNumber} - ₹${order.total} by ${order.customerName}`,
+      subject: cleanSubjectText(`🎉 [ORDER PAID & CONFIRMED] #${order.orderNumber} - ₹${order.total} by ${order.customerName}`),
       html: emailHtml,
     });
   } catch (err) {
@@ -298,10 +328,10 @@ export async function sendOrderStatusUpdateEmail(order: {
       </p>
 
       <div style="background: #06151e; border: 1px solid #152834; border-radius: 10px; padding: 14px; margin-bottom: 24px; font-size: 13px; color: #9fadb8;">
-        <div><strong>Order ID:</strong> #${order.orderNumber} | <strong>Amount:</strong> ₹${order.total}</div>
+        <div><strong>Order ID:</strong> #${escHtml(order.orderNumber)} | <strong>Amount:</strong> ₹${Number(order.total) || 0}</div>
       </div>
 
-      <a href="https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20Inquiry%20regarding%20Order%20%23${order.orderNumber}" style="display: inline-block; background: #25d366; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 8px; font-size: 13px; font-weight: 700;">
+      <a href="https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20Inquiry%20regarding%20Order%20%23${encodeURIComponent(order.orderNumber)}" style="display: inline-block; background: #25d366; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 8px; font-size: 13px; font-weight: 700;">
         Contact Farm on WhatsApp
       </a>
 
@@ -346,14 +376,14 @@ export async function sendContactInquiryEmail(inquiry: {
   <body style="background-color: #031018; color: #dfedf9; font-family: sans-serif; padding: 20px;">
     <div style="max-width: 550px; margin: 0 auto; background: #0b1b25; border: 1px solid #1a3648; border-radius: 12px; padding: 24px;">
       <h2 style="color: #72ddfd; margin-top: 0;">New Website Inquiry Received</h2>
-      <p><strong>Name:</strong> ${inquiry.name}</p>
-      <p><strong>Phone:</strong> +91 ${inquiry.phone}</p>
-      ${inquiry.email ? `<p><strong>Email:</strong> ${inquiry.email}</p>` : ""}
-      <p><strong>Topic:</strong> ${inquiry.subject || "General"}</p>
+      <p><strong>Name:</strong> ${escHtml(inquiry.name)}</p>
+      <p><strong>Phone:</strong> +91 ${escHtml(inquiry.phone)}</p>
+      ${inquiry.email ? `<p><strong>Email:</strong> ${escHtml(inquiry.email)}</p>` : ""}
+      <p><strong>Topic:</strong> ${escHtml(inquiry.subject || "General")}</p>
       <hr style="border-color: #1a3648;">
       <p><strong>Message:</strong></p>
       <blockquote style="background: #06151e; padding: 12px; border-left: 3px solid #72ddfd; margin: 0;">
-        ${inquiry.message}
+        ${escHtml(inquiry.message).replace(/\n/g, "<br>")}
       </blockquote>
     </div>
   </body>
@@ -364,7 +394,7 @@ export async function sendContactInquiryEmail(inquiry: {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: ADMIN_EMAIL,
-      subject: `📩 [INQUIRY] from ${inquiry.name}: ${inquiry.subject || "Website Contact"}`,
+      subject: cleanSubjectText(`📩 [INQUIRY] from ${inquiry.name}: ${inquiry.subject || "Website Contact"}`),
       html: emailHtml,
     });
   } catch (err) {
@@ -396,14 +426,14 @@ export async function sendFarmVisitEmail(visit: {
       <p style="color: #9fadb8;">A visitor has submitted a visit request for the Urban Trout RAS facility in Malabagh, Srinagar:</p>
       
       <div style="background: #06151e; border: 1px solid #152834; border-radius: 8px; padding: 16px; margin: 20px 0; font-size: 14px; line-height: 1.6;">
-        <p style="margin: 0 0 8px;"><strong>Visitor Name:</strong> ${visit.visitor_name}</p>
-        <p style="margin: 0 0 8px;"><strong>Phone / WhatsApp:</strong> +91 ${visit.phone}</p>
-        ${visit.email ? `<p style="margin: 0 0 8px;"><strong>Email:</strong> ${visit.email}</p>` : ""}
-        <p style="margin: 0 0 8px;"><strong>Requested Date:</strong> <span style="color: #72ddfd; font-weight: bold;">${visit.visit_date}</span></p>
-        <p style="margin: 0 0 8px;"><strong>Requested Time Slot:</strong> <span style="color: #72ddfd; font-weight: bold;">${visit.time_slot}</span></p>
-        <p style="margin: 0 0 8px;"><strong>Group Size:</strong> ${visit.guest_count} Person(s)</p>
-        <p style="margin: 0 0 8px;"><strong>Purpose:</strong> ${visit.visit_purpose}</p>
-        ${visit.special_requests ? `<p style="margin: 0;"><strong>Special Notes:</strong> <em>"${visit.special_requests}"</em></p>` : ""}
+        <p style="margin: 0 0 8px;"><strong>Visitor Name:</strong> ${escHtml(visit.visitor_name)}</p>
+        <p style="margin: 0 0 8px;"><strong>Phone / WhatsApp:</strong> +91 ${escHtml(visit.phone)}</p>
+        ${visit.email ? `<p style="margin: 0 0 8px;"><strong>Email:</strong> ${escHtml(visit.email)}</p>` : ""}
+        <p style="margin: 0 0 8px;"><strong>Requested Date:</strong> <span style="color: #72ddfd; font-weight: bold;">${escHtml(visit.visit_date)}</span></p>
+        <p style="margin: 0 0 8px;"><strong>Requested Time Slot:</strong> <span style="color: #72ddfd; font-weight: bold;">${escHtml(visit.time_slot)}</span></p>
+        <p style="margin: 0 0 8px;"><strong>Group Size:</strong> ${Number(visit.guest_count) || 1} Person(s)</p>
+        <p style="margin: 0 0 8px;"><strong>Purpose:</strong> ${escHtml(visit.visit_purpose)}</p>
+        ${visit.special_requests ? `<p style="margin: 0;"><strong>Special Notes:</strong> <em>"${escHtml(visit.special_requests)}"</em></p>` : ""}
       </div>
 
       <div style="text-align: center; margin-top: 24px;">
@@ -420,7 +450,7 @@ export async function sendFarmVisitEmail(visit: {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: ADMIN_EMAIL,
-      subject: `🌿 [VISIT REQUEST - PENDING APPROVAL] ${visit.visitor_name} on ${visit.visit_date} (${visit.time_slot})`,
+      subject: cleanSubjectText(`🌿 [VISIT REQUEST - PENDING APPROVAL] ${visit.visitor_name} on ${visit.visit_date} (${visit.time_slot})`),
       html: emailHtml,
     });
   } catch (err) {
@@ -438,13 +468,13 @@ export async function sendFarmVisitEmail(visit: {
         <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #fbbf24; font-weight: 800;">Awaiting Farm Manager Approval</span>
         <h2 style="color: #ffffff; margin: 8px 0 12px;">Visit Request Received</h2>
         <p style="color: #9fadb8; font-size: 14px; line-height: 1.6;">
-          Hi <strong>${visit.visitor_name}</strong>, thank you for requesting a visit to Urban Trout Aquaculture Farm. Due to our strict <strong>RAS Bio-Security Protocols</strong> and feeding schedules, all visits must be reviewed and approved by our Farm Manager before entry.
+          Hi <strong>${escHtml(visit.visitor_name)}</strong>, thank you for requesting a visit to Urban Trout Aquaculture Farm. Due to our strict <strong>RAS Bio-Security Protocols</strong> and feeding schedules, all visits must be reviewed and approved by our Farm Manager before entry.
         </p>
 
         <div style="background: #06151e; border: 1px solid #152834; border-radius: 8px; padding: 16px; margin: 20px 0; text-align: left; font-size: 14px; line-height: 1.6;">
-          <p style="margin: 0 0 6px;">📅 <strong>Requested Date:</strong> ${visit.visit_date}</p>
-          <p style="margin: 0 0 6px;">⏰ <strong>Requested Slot:</strong> ${visit.time_slot}</p>
-          <p style="margin: 0 0 6px;">👥 <strong>Group Size:</strong> ${visit.guest_count} Person(s)</p>
+          <p style="margin: 0 0 6px;">📅 <strong>Requested Date:</strong> ${escHtml(visit.visit_date)}</p>
+          <p style="margin: 0 0 6px;">⏰ <strong>Requested Slot:</strong> ${escHtml(visit.time_slot)}</p>
+          <p style="margin: 0 0 6px;">👥 <strong>Group Size:</strong> ${Number(visit.guest_count) || 1} Person(s)</p>
           <p style="margin: 0;">📍 <strong>Location:</strong> Malabagh, Srinagar</p>
         </div>
 
@@ -525,7 +555,7 @@ export async function sendFarmVisitApprovedEmail(visit: {
           </div>
           <div style="text-align: right;">
             <div style="font-family: monospace; font-size: 12px; font-weight: bold; color: #34d399; background: #020d14; padding: 4px 10px; border-radius: 6px; border: 1px solid #1e3a4e;">
-              ${passId}
+              ${escHtml(passId)}
             </div>
           </div>
         </div>
@@ -536,8 +566,8 @@ export async function sendFarmVisitApprovedEmail(visit: {
           <!-- Visitor Name Plate -->
           <div style="border-bottom: 1px dashed #1a3648; padding-bottom: 16px; margin-bottom: 18px;">
             <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #6a7782; font-weight: bold;">Authorized Visitor</div>
-            <div style="font-size: 22px; font-weight: 800; color: #ffffff; margin: 2px 0 4px;">${visit.visitor_name}</div>
-            <div style="font-size: 13px; color: #72ddfd;">+91 ${visit.phone.replace(/\D/g, '').slice(-10)} • ${visit.email || ""}</div>
+            <div style="font-size: 22px; font-weight: 800; color: #ffffff; margin: 2px 0 4px;">${escHtml(visit.visitor_name)}</div>
+            <div style="font-size: 13px; color: #72ddfd;">+91 ${escHtml(visit.phone.replace(/\D/g, '').slice(-10))} • ${escHtml(visit.email || "")}</div>
           </div>
 
           <!-- Schedule Grid Details -->
@@ -545,28 +575,28 @@ export async function sendFarmVisitApprovedEmail(visit: {
             <tr>
               <td style="width: 50%; padding: 8px 10px; background: rgba(2,13,20,0.6); border: 1px solid #152834; border-radius: 8px 0 0 0;">
                 <div style="font-size: 10px; text-transform: uppercase; color: #6a7782; font-weight: bold;">Approved Date</div>
-                <div style="font-size: 15px; font-weight: 800; color: #ffffff; margin-top: 2px;">${visit.visit_date}</div>
+                <div style="font-size: 15px; font-weight: 800; color: #ffffff; margin-top: 2px;">${escHtml(visit.visit_date)}</div>
               </td>
               <td style="width: 50%; padding: 8px 10px; background: rgba(2,13,20,0.6); border: 1px solid #152834; border-radius: 0 8px 0 0; border-left: none;">
                 <div style="font-size: 10px; text-transform: uppercase; color: #6a7782; font-weight: bold;">Approved Batch</div>
-                <div style="font-size: 14px; font-weight: 800; color: #34d399; margin-top: 2px;">${visit.time_slot}</div>
+                <div style="font-size: 14px; font-weight: 800; color: #34d399; margin-top: 2px;">${escHtml(visit.time_slot)}</div>
               </td>
             </tr>
             <tr>
               <td style="padding: 8px 10px; background: rgba(2,13,20,0.6); border: 1px solid #152834; border-radius: 0 0 0 8px; border-top: none;">
                 <div style="font-size: 10px; text-transform: uppercase; color: #6a7782; font-weight: bold;">Admitted Guests</div>
-                <div style="font-size: 14px; font-weight: 800; color: #ffffff; margin-top: 2px;">👥 ${visit.guest_count} Person(s)</div>
+                <div style="font-size: 14px; font-weight: 800; color: #ffffff; margin-top: 2px;">👥 ${Number(visit.guest_count) || 1} Person(s)</div>
               </td>
               <td style="padding: 8px 10px; background: rgba(2,13,20,0.6); border: 1px solid #152834; border-radius: 0 0 8px 0; border-top: none; border-left: none;">
                 <div style="font-size: 10px; text-transform: uppercase; color: #6a7782; font-weight: bold;">Purpose</div>
-                <div style="font-size: 13px; font-weight: 600; color: #dfedf9; margin-top: 2px;">${visit.visit_purpose}</div>
+                <div style="font-size: 13px; font-weight: 600; color: #dfedf9; margin-top: 2px;">${escHtml(visit.visit_purpose)}</div>
               </td>
             </tr>
           </table>
 
           ${visit.admin_notes ? `
           <div style="background: rgba(114,221,253,0.08); border: 1px solid rgba(114,221,253,0.25); border-radius: 8px; padding: 12px; margin-bottom: 20px; font-size: 13px; color: #72ddfd;">
-            <strong>Farm Manager Note:</strong> ${visit.admin_notes}
+            <strong>Farm Manager Note:</strong> ${escHtml(visit.admin_notes)}
           </div>` : ""}
 
           <!-- ─── QR CODE FOR LIVE SCANNING ─── -->
@@ -613,7 +643,7 @@ export async function sendFarmVisitApprovedEmail(visit: {
           🛡️ Mandatory RAS Bio-Security Protocols:
         </h4>
         <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #9fadb8; line-height: 1.7;">
-          <li><strong>Strict Punctuality:</strong> Arrive strictly within your approved batch window (<strong style="color: #dfedf9;">${visit.time_slot}</strong>) so feeding cycles are not disturbed.</li>
+          <li><strong>Strict Punctuality:</strong> Arrive strictly within your approved batch window (<strong style="color: #dfedf9;">${escHtml(visit.time_slot)}</strong>) so feeding cycles are not disturbed.</li>
           <li><strong>Disinfection Foot Dip:</strong> All visitors must step onto the sanitizing foot mat upon entering the culture building.</li>
           <li><strong>Zero Contact:</strong> Do not touch the tank water or bring outside fish feeds/objects.</li>
           <li><strong>Child Safety:</strong> Children must be held by hand at all times on paved walkways near deep tanks.</li>
@@ -652,7 +682,7 @@ export async function sendFarmVisitApprovedEmail(visit: {
     const result = await resend.emails.send({
       from: FROM_EMAIL,
       to: cleanToEmail,
-      subject: `🎟️ [OFFICIAL VISIT PASS] Urban Trout Farm Visit Confirmed for ${visit.visit_date} (${visit.time_slot})`,
+      subject: cleanSubjectText(`🎟️ [OFFICIAL VISIT PASS] Urban Trout Farm Visit Confirmed for ${visit.visit_date} (${visit.time_slot})`),
       html: emailHtml,
     });
     console.log("Resend approval pass sent successfully to", cleanToEmail, result);
@@ -722,29 +752,29 @@ export async function sendPaymentLinkConfirmationEmail(params: {
         <div style="background: #06151e; border: 1px solid #152834; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 10px; font-size: 13px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Order Reference:</span>
-            <span style="color: #72ddfd; font-weight: 700; font-family: monospace;">#${params.orderRef}</span>
+            <span style="color: #72ddfd; font-weight: 700; font-family: monospace;">#${escHtml(params.orderRef)}</span>
           </div>
 
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 10px; font-size: 13px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Customer Name:</span>
-            <span style="color: #ffffff; font-weight: 600;">${params.customerName}</span>
+            <span style="color: #ffffff; font-weight: 600;">${escHtml(params.customerName)}</span>
           </div>
 
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 10px; font-size: 13px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Customer Phone:</span>
-            <span style="color: #ffffff; font-family: monospace;">+91 ${cleanPhone}</span>
+            <span style="color: #ffffff; font-family: monospace;">+91 ${escHtml(cleanPhone)}</span>
           </div>
 
           ${params.itemsSummary ? `
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 10px; font-size: 13px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Order Description:</span>
-            <span style="color: #38bdf8; font-weight: 600;">${params.itemsSummary}</span>
+            <span style="color: #38bdf8; font-weight: 600;">${escHtml(params.itemsSummary)}</span>
           </div>
           ` : ""}
 
           <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #152834; padding-bottom: 10px; margin-bottom: 10px; font-size: 13px;">
             <span style="color: #6a7782; text-transform: uppercase; font-weight: 700;">Cashfree Txn ID:</span>
-            <span style="color: #4ade80; font-family: monospace; font-weight: 600;">${params.paymentId}</span>
+            <span style="color: #4ade80; font-family: monospace; font-weight: 600;">${escHtml(params.paymentId)}</span>
           </div>
 
           <div style="display: flex; justify-content: space-between; font-size: 13px;">
@@ -782,7 +812,7 @@ export async function sendPaymentLinkConfirmationEmail(params: {
     const result = await resend.emails.send({
       from: FROM_EMAIL,
       to: recipients,
-      subject: `💰 [PAYMENT RECEIVED] ₹${formattedAmt} for Order #${params.orderRef} (${params.customerName})`,
+      subject: cleanSubjectText(`💰 [PAYMENT RECEIVED] ₹${formattedAmt} for Order #${params.orderRef} (${params.customerName})`),
       html: emailHtml,
     });
     console.log("Payment link confirmation email dispatched to:", recipients, result);
