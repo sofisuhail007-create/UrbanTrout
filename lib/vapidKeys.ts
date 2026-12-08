@@ -4,7 +4,7 @@
 
 // Public Web Push VAPID key (safe for client subscription only; private key stays server-side in process.env.VAPID_PRIVATE_KEY)
 export const DEFAULT_VAPID_PUBLIC_KEY =
-  "BC0i2x-GIhDkQLL80sJxbY8SWXakV-jx8h_PPas8NukE7EkmGeOCABq5fyE4-Dhs2M6DU9GjmCR0wBB3_E2hOp4";
+  "BPRqDCzABa4NOL5QzeAfZ8jZCS1bdKupCmQyd-C7eRcLWh35_WgJ3psvGr9zhg6uCf_-qQ3zuEhe8zXfa3My-ss";
 
 export const DEFAULT_VAPID_SUBJECT = "mailto:info.urbantrout@gmail.com";
 
