@@ -85,19 +85,14 @@ $$;
 DO $$
 DECLARE
   tbl text;
+  pol record;
 BEGIN
   -- 1. ORDERS (Admin only; server API routes use service_role)
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'orders') THEN
     ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
-    DROP POLICY IF EXISTS "Public access for orders" ON public.orders;
-    DROP POLICY IF EXISTS "Allow select orders" ON public.orders;
-    DROP POLICY IF EXISTS "Allow insert orders" ON public.orders;
-    DROP POLICY IF EXISTS "Allow update orders" ON public.orders;
-    DROP POLICY IF EXISTS "Allow delete orders" ON public.orders;
-    DROP POLICY IF EXISTS "Admins and service_role can select orders" ON public.orders;
-    DROP POLICY IF EXISTS "Admins and service_role can insert orders" ON public.orders;
-    DROP POLICY IF EXISTS "Admins and service_role can update orders" ON public.orders;
-    DROP POLICY IF EXISTS "Admins and service_role can delete orders" ON public.orders;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'orders' LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.orders', pol.policyname);
+    END LOOP;
 
     CREATE POLICY "Admins and service_role can select orders" ON public.orders FOR SELECT USING (public.is_admin_user());
     CREATE POLICY "Admins and service_role can insert orders" ON public.orders FOR INSERT WITH CHECK (public.is_admin_user());
@@ -108,15 +103,9 @@ BEGIN
   -- 2. CUSTOMERS (Admin read/write; delete super-admin only)
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'customers') THEN
     ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
-    DROP POLICY IF EXISTS "Public access for customers" ON public.customers;
-    DROP POLICY IF EXISTS "Allow select customers" ON public.customers;
-    DROP POLICY IF EXISTS "Allow insert customers" ON public.customers;
-    DROP POLICY IF EXISTS "Allow update customers" ON public.customers;
-    DROP POLICY IF EXISTS "Allow delete customers" ON public.customers;
-    DROP POLICY IF EXISTS "Admins and service_role can select customers" ON public.customers;
-    DROP POLICY IF EXISTS "Admins and service_role can insert customers" ON public.customers;
-    DROP POLICY IF EXISTS "Admins and service_role can update customers" ON public.customers;
-    DROP POLICY IF EXISTS "Admins and service_role can delete customers" ON public.customers;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'customers' LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.customers', pol.policyname);
+    END LOOP;
 
     CREATE POLICY "Admins and service_role can select customers" ON public.customers FOR SELECT USING (public.is_admin_user());
     CREATE POLICY "Admins and service_role can insert customers" ON public.customers FOR INSERT WITH CHECK (public.is_admin_user());
@@ -127,10 +116,9 @@ BEGIN
   -- 3. INVENTORY (Public read, Super Admin update/delete)
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inventory') THEN
     ALTER TABLE public.inventory ENABLE ROW LEVEL SECURITY;
-    DROP POLICY IF EXISTS "Public read inventory" ON public.inventory;
-    DROP POLICY IF EXISTS "Admins and service_role can insert inventory" ON public.inventory;
-    DROP POLICY IF EXISTS "Admins and service_role can update inventory" ON public.inventory;
-    DROP POLICY IF EXISTS "Admins and service_role can delete inventory" ON public.inventory;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'inventory' LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.inventory', pol.policyname);
+    END LOOP;
 
     CREATE POLICY "Public read inventory" ON public.inventory FOR SELECT USING (true);
     CREATE POLICY "Admins and service_role can insert inventory" ON public.inventory FOR INSERT WITH CHECK (public.is_super_admin_user());
@@ -141,14 +129,9 @@ BEGIN
   -- 4. APP SETTINGS (CRITICAL: Strictly allowlist public keys; NO SELECT USING (true)!)
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'app_settings') THEN
     ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
-    DROP POLICY IF EXISTS "Allow select app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Allow insert app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Allow update app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Public read app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Public read non-sensitive app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Admins and service_role can manage app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Super admins can manage all app_settings" ON public.app_settings;
-    DROP POLICY IF EXISTS "Admins can read operational app_settings" ON public.app_settings;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'app_settings' LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.app_settings', pol.policyname);
+    END LOOP;
 
     CREATE POLICY "Public read non-sensitive app_settings"
       ON public.app_settings
@@ -208,26 +191,14 @@ BEGIN
     'feed_log',
     'tank_stocking',
     'energy_log',
-    'vending_sales_entries'
+    'vending_sales_entries',
+    'push_subscriptions'
   ] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = tbl) THEN
       EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Public access for %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Allow select %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Allow insert %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Allow update %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Allow delete %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Allow all %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Enable all for %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Public read %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Public insert %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can select %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can insert %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can update %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can delete %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can manage %s" ON public.%I', tbl, tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can manage invoices" ON public.%I', tbl);
-      EXECUTE format('DROP POLICY IF EXISTS "Admins and service_role can manage customer_balances" ON public.%I', tbl);
+      FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = tbl LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol.policyname, tbl);
+      END LOOP;
 
       EXECUTE format(
         'CREATE POLICY "Admins and service_role can manage %s" ON public.%I FOR ALL USING (public.is_admin_user()) WITH CHECK (public.is_admin_user())',
