@@ -370,7 +370,7 @@ export default function StoreClosedBanner({
             <div style={{ width: "28px", height: "1px", background: "rgba(114,221,253,0.4)" }} />
           </div>
 
-          <h1
+          <h2
             style={{
               fontFamily: '"Space Grotesk", sans-serif',
               fontSize: "clamp(2rem, 6vw, 3.25rem)",
@@ -399,7 +399,7 @@ export default function StoreClosedBanner({
                 ? "Closed for Farm Maintenance"
                 : "Closed Right Now"}
             </span>
-          </h1>
+          </h2>
 
           <p
             style={{

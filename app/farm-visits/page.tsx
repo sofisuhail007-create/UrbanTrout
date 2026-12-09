@@ -104,8 +104,8 @@ export default function FarmVisitsPage() {
   const [submittedVisit, setSubmittedVisit] = useState<any | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [reviewsData, setReviewsData] = useState<{ rating: number; reviewCount: number; mapsUrl: string }>({
-    rating: 5.0,
-    reviewCount: 22,
+    rating: 4.9,
+    reviewCount: 61,
     mapsUrl: "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
   });
 

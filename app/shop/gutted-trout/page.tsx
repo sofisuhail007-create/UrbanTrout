@@ -196,6 +196,7 @@ export default async function GuttedTroutPage() {
         <ScheduledCatalog
           productList={productList}
           nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
+          pageTitle={`Fresh Gutted & Chef-Cut Rainbow Trout (₹${price}/Kg)`}
         />
       </div>
     );

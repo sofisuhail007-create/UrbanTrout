@@ -36,8 +36,8 @@ export default function ContactPage() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const [reviewsInfo, setReviewsInfo] = useState({
-    rating: 5.0,
-    reviewCount: 22,
+    rating: 4.9,
+    reviewCount: 61,
     mapsUrl: "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
   });
 
@@ -48,8 +48,8 @@ export default function ContactPage() {
       .then((data) => {
         if (data?.success && data?.reviews) {
           setReviewsInfo({
-            rating: data.reviews.rating || 5.0,
-            reviewCount: data.reviews.reviewCount || 22,
+            rating: data.reviews.rating || 4.9,
+            reviewCount: data.reviews.reviewCount || 61,
             mapsUrl: data.reviews.mapsUrl || "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
           });
         }

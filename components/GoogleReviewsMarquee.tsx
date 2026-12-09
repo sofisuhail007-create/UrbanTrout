@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import type { GoogleReviewsData, GoogleReviewItem } from "@/lib/reviews";
 
 function GoogleGIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -77,15 +78,12 @@ function ReviewCard({
       <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {review.photoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <Image
               src={review.photoUrl}
               alt={review.author}
               width={32}
               height={32}
               loading="lazy"
-              decoding="async"
-              fetchPriority="low"
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-full object-cover border border-cyan-400/30 flex-shrink-0"
             />

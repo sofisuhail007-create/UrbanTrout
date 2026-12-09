@@ -5,11 +5,13 @@ import { Product } from "@/lib/data";
 interface ScheduledCatalogProps {
   productList: Product[];
   nextOpenLabel?: string;
+  pageTitle?: string;
 }
 
 export default function ScheduledCatalog({
   productList,
   nextOpenLabel,
+  pageTitle = "Schedule Your Fresh Catch Order",
 }: ScheduledCatalogProps) {
   return (
     <section
@@ -53,7 +55,7 @@ export default function ScheduledCatalog({
             📅
           </div>
           <div>
-            <h2
+            <h1
               style={{
                 fontFamily: '"Space Grotesk", sans-serif',
                 fontSize: "1.3rem",
@@ -62,8 +64,8 @@ export default function ScheduledCatalog({
                 margin: 0,
               }}
             >
-              Schedule Your Fresh Catch Order
-            </h2>
+              {pageTitle}
+            </h1>
             <p
               style={{
                 fontFamily: '"Manrope", sans-serif',

@@ -142,6 +142,12 @@ export default async function ShopPage() {
   if (!effectiveHoursInfo.isOpen) {
     return (
       <div style={{ background: C.bg, minHeight: "100vh" }}>
+        <BreadcrumbJsonLd
+          items={[
+            { name: "Home", item: "https://urbantrout.in" },
+            { name: "Shop", item: "https://urbantrout.in/shop" },
+          ]}
+        />
         <StoreClosedBanner
           nextOpenISO={effectiveHoursInfo.nextOpenISO}
           nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
@@ -152,6 +158,7 @@ export default async function ShopPage() {
         <ScheduledCatalog
           productList={productList}
           nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
+          pageTitle="Fresh Rainbow Trout Shop in Srinagar — Schedule Order"
         />
       </div>
     );
