@@ -154,6 +154,17 @@ export default async function HomePage() {
     "@context": "https://schema.org",
     "@graph": [
       {
+        "@type": "WebSite",
+        "@id": "https://urbantrout.in/#website",
+        "url": "https://urbantrout.in",
+        "name": "Urban Trout",
+        "alternateName": ["Urban Trout Srinagar", "UrbanTrout", "Urban Trout Aquaculture"],
+        "publisher": {
+          "@id": "https://urbantrout.in/#organization",
+        },
+        "inLanguage": "en-IN",
+      },
+      {
         "@type": "Product",
         "@id": "https://urbantrout.in/#gutted-trout",
         "name": "Cleaned & Gutted Rainbow Trout (Srinagar)",

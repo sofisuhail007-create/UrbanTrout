@@ -14,8 +14,8 @@ const C = {
 export default function Footer() {
   const pathname = usePathname();
   const [reviewsData, setReviewsData] = useState<{ rating: number; reviewCount: number; mapsUrl: string }>({
-    rating: 5.0,
-    reviewCount: 22,
+    rating: 4.9,
+    reviewCount: 61,
     mapsUrl: "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
   });
 
@@ -267,7 +267,47 @@ export default function Footer() {
             </div>
           </div>
           {/* Social links */}
-          <div style={{ display: "flex", gap: "10px" }}>
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            {/* Instagram */}
+            <a
+              href="https://www.instagram.com/urbantroutaquaculture/"
+              target="_blank"
+              rel="me noopener noreferrer"
+              className="flex items-center justify-center rounded-xl transition-all hover:border-[#E4405F] hover:text-[#E4405F]"
+              style={{
+                width: "38px",
+                height: "38px",
+                border: `1px solid rgba(61,74,83,0.5)`,
+                color: C.onSurfVar,
+              }}
+              aria-label="Urban Trout on Instagram"
+              title="Follow @urbantroutaquaculture on Instagram"
+            >
+              <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+              </svg>
+            </a>
+            {/* Facebook */}
+            <a
+              href="https://www.facebook.com/profile.php?id=61594139671552"
+              target="_blank"
+              rel="me noopener noreferrer"
+              className="flex items-center justify-center rounded-xl transition-all hover:border-[#1877F2] hover:text-[#1877F2]"
+              style={{
+                width: "38px",
+                height: "38px",
+                border: `1px solid rgba(61,74,83,0.5)`,
+                color: C.onSurfVar,
+              }}
+              aria-label="Urban Trout on Facebook"
+              title="Follow Urban Trout Aquaculture on Facebook"
+            >
+              <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116c.73 0 1.323-.593 1.323-1.325V1.325C24 .593 23.407 0 22.675 0z" />
+              </svg>
+            </a>
             {/* WhatsApp */}
             <a
               href="https://wa.me/918491006127"

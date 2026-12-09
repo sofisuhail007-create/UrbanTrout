@@ -48,6 +48,7 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://urbantrout.in"),
+  applicationName: "Urban Trout",
   title: {
     default: "Fresh Cleaned & Gutted Rainbow Trout in Srinagar (₹580/kg) | Urban Trout",
     template: "%s | Urban Trout",
@@ -120,17 +121,6 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
     {
-      "@type": "WebSite",
-      "@id": "https://urbantrout.in/#website",
-      "url": "https://urbantrout.in/",
-      "name": "Urban Trout",
-      "alternateName": ["Urban Trout Srinagar", "UrbanTrout", "Urban Trout Aquaculture"],
-      "publisher": {
-        "@id": "https://urbantrout.in/#organization"
-      },
-      "inLanguage": "en-IN"
-    },
-    {
       "@type": ["LocalBusiness", "FishStore", "Store", "Organization"],
       "@id": "https://urbantrout.in/#organization",
       "name": "Urban Trout",
@@ -142,6 +132,8 @@ const jsonLd = {
       "url": "https://urbantrout.in",
       "hasMap": "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
       "sameAs": [
+        "https://www.instagram.com/urbantroutaquaculture/",
+        "https://www.facebook.com/profile.php?id=61594139671552",
         "https://maps.app.goo.gl/4N8A8ywhJpys9EaDA",
         "https://www.google.com/maps/place/Urban+Trout+Aquaculture/@34.1445563,74.8245018,124m/data=!3m1!1e3!4m12!1m5!3m4!2zMzTCsDA4JzQwLjQiTiA3NMKwNDknMjguMyJF!8m2!3d34.1445563!4d74.8245018!3m5!1s0x38e185002b8cf0f1:0x4e0a6d5162a4d339!8m2!3d34.1445749!4d74.8245233!16s%2Fg%2F11wsm2z4l0"
       ],
