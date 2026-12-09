@@ -312,6 +312,75 @@ export const getNextMonthKey = (monthKey?: string): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
 
+export interface EntryPaymentBreakdown {
+  rev: number;
+  isCredit: boolean;
+  isExplicitCash: boolean;
+  isSplit: boolean;
+  cashPart: number;
+  onlinePart: number;
+  channel: "jk" | "cashfree" | "hdfc" | "none";
+}
+
+export function getEntryPaymentBreakdown(e: VendingSalesEntry): EntryPaymentBreakdown {
+  const modeStr = (e.payment_mode || "").toLowerCase().trim();
+  const cf = e.custom_fields || {};
+  const rev = Number(e.amount_paid) || 0;
+  const isCredit =
+    (cf.balance_status === "pending" && Number(cf.balance_amount) > 0) ||
+    modeStr.includes("credit") ||
+    modeStr.includes("khata") ||
+    (rev === 0 && cf.balance_status !== "waived_final");
+
+  const isExplicitCash =
+    modeStr === "cash" ||
+    (modeStr.startsWith("cash ") &&
+      !modeStr.includes("split") &&
+      !modeStr.includes("online") &&
+      !modeStr.includes("qr"));
+
+  const isSplit =
+    !isExplicitCash &&
+    (modeStr.includes("split") || (!modeStr.includes("credit") && !modeStr.includes("khata") && Boolean(cf.is_split)));
+
+  let cashPart = 0;
+  let onlinePart = 0;
+
+  if (isSplit && rev > 0) {
+    cashPart = Number(cf.cash_portion);
+    if (isNaN(cashPart) || cashPart <= 0) {
+      const cashMatch = (e.notes || "").match(/cash[:\s]+[₹Rs.]*(\d+)/i);
+      cashPart = cashMatch ? Number(cashMatch[1]) : Math.round(rev / 2);
+    }
+    cashPart = Math.min(rev, Math.max(0, cashPart));
+    const rawOnline = Number(cf.online_portion);
+    onlinePart = !isNaN(rawOnline) && rawOnline >= 0 ? Math.min(rev, rawOnline) : Math.max(0, rev - cashPart);
+  } else if (isExplicitCash && rev > 0) {
+    cashPart = rev;
+  } else if (!isCredit && rev > 0) {
+    onlinePart = rev;
+  }
+
+  let channel: EntryPaymentBreakdown["channel"] = "none";
+  if (onlinePart > 0) {
+    const onlineChan = String(cf.online_channel || "").toLowerCase();
+    if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
+      channel = "jk";
+    } else if (
+      onlineChan.includes("cashfree") ||
+      modeStr.includes("cashfree") ||
+      onlineChan.includes("razorpay") ||
+      modeStr.includes("razorpay")
+    ) {
+      channel = "cashfree";
+    } else {
+      channel = "hdfc";
+    }
+  }
+
+  return { rev, isCredit, isExplicitCash, isSplit, cashPart, onlinePart, channel };
+}
+
 const VENDING_SQL_QUERY = `-- URBAN TROUT VENDING CENTER SALES DATA LOGGER TABLE
 CREATE TABLE IF NOT EXISTS public.vending_sales_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1872,70 +1941,56 @@ export default function VendingCenterLoggerPage() {
       }
 
       // Split vs Cash vs Online accounting & channel breakdown
-      const isSplit = modeStr.includes("split") || Boolean(e.custom_fields?.is_split);
-      if (isSplit && rev > 0) {
-        let cashPart = Number(e.custom_fields?.cash_portion);
-        if (isNaN(cashPart) || cashPart <= 0) {
-          const cashMatch = (e.notes || "").match(/cash[:\s]+[₹Rs.]*(\d+)/i);
-          cashPart = cashMatch ? Number(cashMatch[1]) : Math.round(rev / 2);
-        }
-        cashPart = Math.min(rev, Math.max(0, cashPart));
-        const onlinePart = Number(e.custom_fields?.online_portion) || Math.max(0, rev - cashPart);
-        cashRevenue += cashPart;
-        onlineRevenue += onlinePart;
-        if (cashPart > 0) cashCount += 1;
-        if (onlinePart > 0) onlineCount += 1;
-        cashKg = Math.round((cashKg + (rev > 0 ? (cashPart / rev) * w : 0)) * 1000) / 1000;
-        onlineKg = Math.round((onlineKg + (rev > 0 ? (onlinePart / rev) * w : 0)) * 1000) / 1000;
+      const pb = getEntryPaymentBreakdown(e);
+      if (pb.isSplit && pb.rev > 0) {
+        cashRevenue += pb.cashPart;
+        onlineRevenue += pb.onlinePart;
+        if (pb.cashPart > 0) cashCount += 1;
+        if (pb.onlinePart > 0) onlineCount += 1;
+        cashKg = Math.round((cashKg + (pb.cashPart / pb.rev) * w) * 1000) / 1000;
+        onlineKg = Math.round((onlineKg + (pb.onlinePart / pb.rev) * w) * 1000) / 1000;
 
-        splitTotalRevenue += rev;
-        splitCashRevenue += cashPart;
-        splitOnlineRevenue += onlinePart;
+        splitTotalRevenue += pb.rev;
+        splitCashRevenue += pb.cashPart;
+        splitOnlineRevenue += pb.onlinePart;
         splitCount += 1;
         splitKg = Math.round((splitKg + w) * 1000) / 1000;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += onlinePart;
-          if (onlinePart > 0) {
+        if (pb.onlinePart > 0) {
+          const shareKg = (pb.onlinePart / pb.rev) * w;
+          if (pb.channel === "jk") {
+            jkBankRevenue += pb.onlinePart;
             jkBankCount += 1;
-            jkBankKg = Math.round((jkBankKg + (rev > 0 ? (onlinePart / rev) * w : 0)) * 1000) / 1000;
-          }
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += onlinePart;
-          if (onlinePart > 0) {
+            jkBankKg = Math.round((jkBankKg + shareKg) * 1000) / 1000;
+          } else if (pb.channel === "cashfree") {
+            cashfreeRevenue += pb.onlinePart;
             cashfreeCount += 1;
-            cashfreeKg = Math.round((cashfreeKg + (rev > 0 ? (onlinePart / rev) * w : 0)) * 1000) / 1000;
-          }
-        } else {
-          // Default HDFC Bank
-          hdfcRevenue += onlinePart;
-          if (onlinePart > 0) {
+            cashfreeKg = Math.round((cashfreeKg + shareKg) * 1000) / 1000;
+          } else {
+            hdfcRevenue += pb.onlinePart;
             hdfcCount += 1;
-            hdfcKg = Math.round((hdfcKg + (rev > 0 ? (onlinePart / rev) * w : 0)) * 1000) / 1000;
+            hdfcKg = Math.round((hdfcKg + shareKg) * 1000) / 1000;
           }
         }
-      } else if (modeStr === "cash" && rev > 0) {
-        cashRevenue += rev;
+      } else if (pb.cashPart > 0) {
+        cashRevenue += pb.cashPart;
         cashCount += 1;
         cashKg = Math.round((cashKg + w) * 1000) / 1000;
-      } else if (rev > 0 && !isCredit) {
-        onlineRevenue += rev;
+      } else if (pb.onlinePart > 0) {
+        onlineRevenue += pb.onlinePart;
         onlineCount += 1;
         onlineKg = Math.round((onlineKg + w) * 1000) / 1000;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += rev;
+        if (pb.channel === "jk") {
+          jkBankRevenue += pb.onlinePart;
           jkBankCount += 1;
           jkBankKg = Math.round((jkBankKg + w) * 1000) / 1000;
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += rev;
+        } else if (pb.channel === "cashfree") {
+          cashfreeRevenue += pb.onlinePart;
           cashfreeCount += 1;
           cashfreeKg = Math.round((cashfreeKg + w) * 1000) / 1000;
         } else {
-          // Default HDFC Bank
-          hdfcRevenue += rev;
+          hdfcRevenue += pb.onlinePart;
           hdfcCount += 1;
           hdfcKg = Math.round((hdfcKg + w) * 1000) / 1000;
         }
@@ -2545,12 +2600,13 @@ export default function VendingCenterLoggerPage() {
       }
     });
 
-    // Finalize rounded earned & balance per month
+    // Finalize rounded earned, balance, & advance surplus per month
     const monthWiseIncentives = Object.values(monthMap)
       .map((m) => ({
         ...m,
         earned: Math.round(m.earned),
         balance: Math.max(0, Math.round(m.earned - m.paid)),
+        surplus: Math.max(0, Math.round(m.paid - m.earned)),
       }))
       .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
 
@@ -2584,8 +2640,10 @@ export default function VendingCenterLoggerPage() {
     // 3. Total paid disbursements from ledger
     const totalPaid = payouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    // 4. Remaining amount owed to staff worker
-    const balanceRemaining = Math.max(0, Math.round(allTimeEarned - totalPaid));
+    // 4. Net balance owed vs advance surplus credit (negative net auto-deducts from future gutted entries)
+    const netBalance = Math.round(allTimeEarned - totalPaid);
+    const balanceRemaining = Math.max(0, netBalance);
+    const surplusCredit = Math.max(0, -netBalance);
 
     const todayRate = INCENTIVE_RATE_PER_KG;
     const lastPayout = payouts.length > 0 ? payouts[0] : null;
@@ -2598,7 +2656,9 @@ export default function VendingCenterLoggerPage() {
       allTimeEarned,
       periodEarned,
       totalPaid,
+      netBalance,
       balanceRemaining,
+      surplusCredit,
       todayStr: todayDate,
       todayGuttedKg,
       todayEarned,
@@ -2951,67 +3011,22 @@ export default function VendingCenterLoggerPage() {
 
       // Payment filter (supports Cash drawer + Split cash, HDFC, JK Bank, Cashfree, Split, Online, Credit)
       if (filterPayment !== "all") {
-        const modeStr = (e.payment_mode || "").toLowerCase().trim();
-        const cf = e.custom_fields || {};
-        const rev = Number(e.amount_paid) || 0;
-        const isCredit =
-          (cf.balance_status === "pending" && Number(cf.balance_amount) > 0) ||
-          modeStr.includes("credit") ||
-          modeStr.includes("khata") ||
-          (rev === 0 && cf.balance_status !== "waived_final");
-
-        const isSplit = modeStr.includes("split") || Boolean(cf.is_split);
-
-        let cashPart = 0;
-        let onlinePart = 0;
-        if (isSplit) {
-          cashPart = Number(cf.cash_portion);
-          if (isNaN(cashPart) || cashPart <= 0) {
-            const cashMatch = (e.notes || "").match(/cash[:\s]+[₹Rs.]*(\d+)/i);
-            cashPart = cashMatch ? Number(cashMatch[1]) : Math.round(rev / 2);
-          }
-          cashPart = Math.min(rev, Math.max(0, cashPart));
-          onlinePart = Number(cf.online_portion) || Math.max(0, rev - cashPart);
-        } else if (modeStr === "cash") {
-          cashPart = rev;
-        } else {
-          onlinePart = rev;
-        }
-
-        const onlineChan = (cf.online_channel || "").toLowerCase();
-        const isHdfc =
-          onlineChan.includes("hdfc") ||
-          modeStr.includes("hdfc") ||
-          (!isSplit && !isCredit && modeStr === "online payment");
-        const isJkBank =
-          onlineChan.includes("jk") ||
-          onlineChan.includes("mpay") ||
-          modeStr.includes("jk") ||
-          modeStr.includes("mpay");
-        const isCashfree =
-          onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") ||
-          modeStr.includes("razorpay");
-
+        const pb = getEntryPaymentBreakdown(e);
         if (filterPayment === "Credit") {
-          if (!isCredit) return false;
+          if (!pb.isCredit) return false;
         } else if (filterPayment === "Cash") {
-          // Cash filter includes pure cash sales AND split transactions where cash portion was collected!
-          if (isCredit && rev === 0) return false;
-          if (cashPart <= 0) return false;
+          // Cash filter includes pure cash sales AND split transactions where cash portion was collected
+          if (pb.cashPart <= 0) return false;
         } else if (filterPayment === "HDFC Bank") {
-          if (isCredit && rev === 0) return false;
-          if (!isHdfc || onlinePart <= 0) return false;
+          if (pb.channel !== "hdfc" || pb.onlinePart <= 0) return false;
         } else if (filterPayment === "JK Bank") {
-          if (isCredit && rev === 0) return false;
-          if (!isJkBank || onlinePart <= 0) return false;
+          if (pb.channel !== "jk" || pb.onlinePart <= 0) return false;
         } else if (filterPayment === "Cashfree") {
-          if (isCredit && rev === 0) return false;
-          if (!isCashfree || onlinePart <= 0) return false;
+          if (pb.channel !== "cashfree" || pb.onlinePart <= 0) return false;
         } else if (filterPayment === "Split") {
-          if (!isSplit) return false;
+          if (!pb.isSplit) return false;
         } else if (filterPayment === "Online Payment") {
-          if (isCredit && rev === 0) return false;
-          if (onlinePart <= 0) return false;
+          if (pb.onlinePart <= 0) return false;
         }
       }
 
@@ -3300,8 +3315,14 @@ export default function VendingCenterLoggerPage() {
       resolvedPaymentMode = "Cash";
     }
 
-    const updatedCustomFields = {
-      ...(formCustomFields || {}),
+    const cleanedBaseCustomFields: Record<string, any> = { ...(formCustomFields || {}) };
+    delete cleanedBaseCustomFields.is_split;
+    delete cleanedBaseCustomFields.cash_portion;
+    delete cleanedBaseCustomFields.online_portion;
+    delete cleanedBaseCustomFields.online_channel;
+
+    const updatedCustomFields: Record<string, any> = {
+      ...cleanedBaseCustomFields,
       self_cleaned: formType === "Gutted" ? formSelfCleaned : false,
       is_delivery: formOrderChannel === "delivery",
       order_channel: formOrderChannel,
@@ -3864,52 +3885,45 @@ export default function VendingCenterLoggerPage() {
         negotiationLoss += loss;
       }
 
-      const isSplit = modeStr.includes("split") || Boolean(e.custom_fields?.is_split);
-      if (isSplit && rev > 0) {
-        let cashPart = Number(e.custom_fields?.cash_portion);
-        if (isNaN(cashPart) || cashPart <= 0) {
-          const cashMatch = (e.notes || "").match(/cash[:\s]+[₹Rs.]*(\d+)/i);
-          cashPart = cashMatch ? Number(cashMatch[1]) : Math.round(rev / 2);
-        }
-        cashPart = Math.min(rev, Math.max(0, cashPart));
-        const onlinePart = Number(e.custom_fields?.online_portion) || Math.max(0, rev - cashPart);
-        cashRevenue += cashPart;
-        onlineRevenue += onlinePart;
-        if (cashPart > 0) cashCount += 1;
-        if (onlinePart > 0) onlineCount += 1;
+      const pb = getEntryPaymentBreakdown(e);
+      if (pb.isSplit && pb.rev > 0) {
+        cashRevenue += pb.cashPart;
+        onlineRevenue += pb.onlinePart;
+        if (pb.cashPart > 0) cashCount += 1;
+        if (pb.onlinePart > 0) onlineCount += 1;
 
-        splitTotalRevenue += rev;
-        splitCashRevenue += cashPart;
-        splitOnlineRevenue += onlinePart;
+        splitTotalRevenue += pb.rev;
+        splitCashRevenue += pb.cashPart;
+        splitOnlineRevenue += pb.onlinePart;
         splitCount += 1;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += onlinePart;
-          if (onlinePart > 0) jkBankCount += 1;
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += onlinePart;
-          if (onlinePart > 0) cashfreeCount += 1;
-        } else {
-          hdfcRevenue += onlinePart;
-          if (onlinePart > 0) hdfcCount += 1;
+        if (pb.onlinePart > 0) {
+          if (pb.channel === "jk") {
+            jkBankRevenue += pb.onlinePart;
+            jkBankCount += 1;
+          } else if (pb.channel === "cashfree") {
+            cashfreeRevenue += pb.onlinePart;
+            cashfreeCount += 1;
+          } else {
+            hdfcRevenue += pb.onlinePart;
+            hdfcCount += 1;
+          }
         }
-      } else if (modeStr === "cash" && rev > 0) {
-        cashRevenue += rev;
+      } else if (pb.cashPart > 0) {
+        cashRevenue += pb.cashPart;
         cashCount += 1;
-      } else if (rev > 0 && !isCredit) {
-        onlineRevenue += rev;
+      } else if (pb.onlinePart > 0) {
+        onlineRevenue += pb.onlinePart;
         onlineCount += 1;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += rev;
+        if (pb.channel === "jk") {
+          jkBankRevenue += pb.onlinePart;
           jkBankCount += 1;
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += rev;
+        } else if (pb.channel === "cashfree") {
+          cashfreeRevenue += pb.onlinePart;
           cashfreeCount += 1;
         } else {
-          hdfcRevenue += rev;
+          hdfcRevenue += pb.onlinePart;
           hdfcCount += 1;
         }
       }
@@ -4084,52 +4098,45 @@ export default function VendingCenterLoggerPage() {
         negotiationLoss += loss;
       }
 
-      const isSplit = modeStr.includes("split") || Boolean(e.custom_fields?.is_split);
-      if (isSplit && rev > 0) {
-        let cashPart = Number(e.custom_fields?.cash_portion);
-        if (isNaN(cashPart) || cashPart <= 0) {
-          const cashMatch = (e.notes || "").match(/cash[:\s]+[₹Rs.]*(\d+)/i);
-          cashPart = cashMatch ? Number(cashMatch[1]) : Math.round(rev / 2);
-        }
-        cashPart = Math.min(rev, Math.max(0, cashPart));
-        const onlinePart = Number(e.custom_fields?.online_portion) || Math.max(0, rev - cashPart);
-        cashRevenue += cashPart;
-        onlineRevenue += onlinePart;
-        if (cashPart > 0) cashCount += 1;
-        if (onlinePart > 0) onlineCount += 1;
+      const pb = getEntryPaymentBreakdown(e);
+      if (pb.isSplit && pb.rev > 0) {
+        cashRevenue += pb.cashPart;
+        onlineRevenue += pb.onlinePart;
+        if (pb.cashPart > 0) cashCount += 1;
+        if (pb.onlinePart > 0) onlineCount += 1;
 
-        splitTotalRevenue += rev;
-        splitCashRevenue += cashPart;
-        splitOnlineRevenue += onlinePart;
+        splitTotalRevenue += pb.rev;
+        splitCashRevenue += pb.cashPart;
+        splitOnlineRevenue += pb.onlinePart;
         splitCount += 1;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += onlinePart;
-          if (onlinePart > 0) jkBankCount += 1;
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += onlinePart;
-          if (onlinePart > 0) cashfreeCount += 1;
-        } else {
-          hdfcRevenue += onlinePart;
-          if (onlinePart > 0) hdfcCount += 1;
+        if (pb.onlinePart > 0) {
+          if (pb.channel === "jk") {
+            jkBankRevenue += pb.onlinePart;
+            jkBankCount += 1;
+          } else if (pb.channel === "cashfree") {
+            cashfreeRevenue += pb.onlinePart;
+            cashfreeCount += 1;
+          } else {
+            hdfcRevenue += pb.onlinePart;
+            hdfcCount += 1;
+          }
         }
-      } else if (modeStr === "cash" && rev > 0) {
-        cashRevenue += rev;
+      } else if (pb.cashPart > 0) {
+        cashRevenue += pb.cashPart;
         cashCount += 1;
-      } else if (rev > 0 && !isCredit) {
-        onlineRevenue += rev;
+      } else if (pb.onlinePart > 0) {
+        onlineRevenue += pb.onlinePart;
         onlineCount += 1;
 
-        const onlineChan = (e.custom_fields?.online_channel || "").toLowerCase();
-        if (onlineChan.includes("jk") || modeStr.includes("jk") || modeStr.includes("mpay")) {
-          jkBankRevenue += rev;
+        if (pb.channel === "jk") {
+          jkBankRevenue += pb.onlinePart;
           jkBankCount += 1;
-        } else if (onlineChan.includes("cashfree") || modeStr.includes("cashfree") || onlineChan.includes("razorpay") || modeStr.includes("razorpay")) {
-          cashfreeRevenue += rev;
+        } else if (pb.channel === "cashfree") {
+          cashfreeRevenue += pb.onlinePart;
           cashfreeCount += 1;
         } else {
-          hdfcRevenue += rev;
+          hdfcRevenue += pb.onlinePart;
           hdfcCount += 1;
         }
       }
@@ -5745,11 +5752,15 @@ export default function VendingCenterLoggerPage() {
               >
                 <span className="material-symbols-outlined text-sm text-purple-400">badge</span>
                 <span>Staff Wages</span>
-                {incentiveStats.balanceRemaining > 0 && (
+                {incentiveStats.balanceRemaining > 0 ? (
                   <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-[10px] text-amber-300 font-mono border border-amber-500/30">
                     ₹{incentiveStats.balanceRemaining} Due
                   </span>
-                )}
+                ) : incentiveStats.surplusCredit > 0 ? (
+                  <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-[10px] text-cyan-300 font-mono border border-cyan-500/30">
+                    -₹{incentiveStats.surplusCredit} Adv
+                  </span>
+                ) : null}
               </button>
 
               <button
@@ -6440,23 +6451,46 @@ export default function VendingCenterLoggerPage() {
                         className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
                           incentiveStats.balanceRemaining > 0
                             ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                            : incentiveStats.surplusCredit > 0
+                            ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
                             : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                         }`}
                       >
-                        {incentiveStats.balanceRemaining > 0 ? "Pending Due" : "Settled ✓"}
+                        {incentiveStats.balanceRemaining > 0
+                          ? "Pending Due"
+                          : incentiveStats.surplusCredit > 0
+                          ? "Surplus Adv"
+                          : "Settled ✓"}
                       </span>
                     </span>
                     <span className="material-symbols-outlined text-purple-400 text-lg">badge</span>
                   </div>
                   <div className="mt-2 flex items-baseline gap-1 min-h-[32px]">
-                    <span className={incentiveStats.balanceRemaining > 0 ? "text-amber-400 font-bold text-lg" : "text-emerald-400 font-bold text-lg"}>₹</span>
+                    <span
+                      className={
+                        incentiveStats.balanceRemaining > 0
+                          ? "text-amber-400 font-bold text-lg"
+                          : incentiveStats.surplusCredit > 0
+                          ? "text-cyan-400 font-bold text-lg"
+                          : "text-emerald-400 font-bold text-lg"
+                      }
+                    >
+                      {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0 ? "-₹" : "₹"}
+                    </span>
                     <span
                       className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
                       style={{ fontFamily: '"Space Grotesk", sans-serif' }}
                     >
-                      {incentiveStats.balanceRemaining.toLocaleString("en-IN")}
+                      {(incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
+                        ? incentiveStats.surplusCredit
+                        : incentiveStats.balanceRemaining
+                      ).toLocaleString("en-IN")}
                     </span>
-                    <span className="text-[11px] font-mono text-slate-400 ml-1">Mohd Amin</span>
+                    <span className="text-[11px] font-mono text-slate-400 ml-1">
+                      {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
+                        ? "Mohd Amin (Auto-deducts)"
+                        : "Mohd Amin"}
+                    </span>
                   </div>
                 </div>
                 <div className="mt-3 text-[11px] text-slate-400 font-mono border-t border-[#222222]/80 pt-2.5 space-y-1">
@@ -6800,6 +6834,7 @@ export default function VendingCenterLoggerPage() {
               allTimeSelfCleanedKg={incentiveStats.allTimeSelfCleanedKg}
               totalPaid={incentiveStats.totalPaid}
               balanceRemaining={incentiveStats.balanceRemaining}
+              surplusCredit={incentiveStats.surplusCredit}
               lastPayout={incentiveStats.lastPayout}
               thisMonthKey={incentiveStats.thisMonthKey}
               thisMonthLabel={incentiveStats.thisMonthLabel}
@@ -8531,6 +8566,10 @@ export default function VendingCenterLoggerPage() {
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/20 border border-purple-500/40 text-purple-200 text-[9.5px] font-bold">
                                 📒 Credit (Khata)
                               </span>
+                            ) : isCash ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-500/20 border border-teal-500/40 text-teal-200 text-[9.5px] font-bold">
+                                💵 Cash
+                              </span>
                             ) : (e.payment_mode || "").toLowerCase().includes("split") || Boolean(e.custom_fields?.is_split) ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 text-[9px] font-bold font-mono">
                                 💵 ₹{e.custom_fields?.cash_portion ?? Math.round(taken / 2)} + {(e.payment_mode?.includes("Cashfree") || e.custom_fields?.online_channel === "Cashfree" || e.payment_mode?.includes("Razorpay") || e.custom_fields?.online_channel === "Razorpay") ? "⚡ CF" : (e.payment_mode?.includes("JK") || e.custom_fields?.online_channel === "JK Bank") ? "🏛️ JK" : "🏦 HDFC"} ₹{e.custom_fields?.online_portion ?? (taken - Math.round(taken / 2))}
@@ -8546,10 +8585,6 @@ export default function VendingCenterLoggerPage() {
                             ) : (e.payment_mode || "").includes("Cashfree") || e.payment_mode === "Cashfree" || (e.payment_mode || "").includes("Razorpay Online") || e.payment_mode === "Razorpay" ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 text-[9.5px] font-bold">
                                 ⚡ Cashfree
-                              </span>
-                            ) : isCash ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-500/20 border border-teal-500/40 text-teal-200 text-[9.5px] font-bold">
-                                💵 Cash
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-bold">
@@ -9107,6 +9142,10 @@ export default function VendingCenterLoggerPage() {
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-purple-500/20 border border-purple-500/40 text-purple-200 text-[10px] font-bold font-sans">
                         💵 ₹{taken} + 📒 Credit
                       </span>
+                    ) : isCash ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 text-[10px] font-bold font-sans">
+                        💵 Cash
+                      </span>
                     ) : (e.payment_mode || "").toLowerCase().includes("split") || Boolean(e.custom_fields?.is_split) ? (
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-[9.5px] font-bold font-mono">
                         💵 ₹{e.custom_fields?.cash_portion ?? Math.round(taken / 2)} + {(e.payment_mode?.includes("Cashfree") || e.custom_fields?.online_channel === "Cashfree" || e.payment_mode?.includes("Razorpay") || e.custom_fields?.online_channel === "Razorpay") ? "⚡ CF" : (e.payment_mode?.includes("JK") || e.custom_fields?.online_channel === "JK Bank") ? "🏛️ JK" : "🏦 HDFC"} ₹{e.custom_fields?.online_portion ?? (taken - Math.round(taken / 2))}
@@ -9126,10 +9165,6 @@ export default function VendingCenterLoggerPage() {
                     ) : e.payment_mode === "Cash + Online QR" || (e.custom_fields?.settled_at && (e.payment_mode || "").toLowerCase().includes("qr")) ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold font-sans">
                         💵 Cash + ⚡ QR
-                      </span>
-                    ) : isCash ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 text-[10px] font-bold font-sans">
-                        💵 Cash
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold font-sans">
@@ -9188,13 +9223,31 @@ export default function VendingCenterLoggerPage() {
 
       {/* Summary Footer */}
       {displayEntries.length > 0 && (() => {
+        const isOnlineChannelFilter =
+          filterPayment === "HDFC Bank" ||
+          filterPayment === "JK Bank" ||
+          filterPayment === "Cashfree" ||
+          filterPayment === "Online Payment";
+        const isPortionFilter = filterPayment === "Cash" || isOnlineChannelFilter;
+
         const totalVisKg = displayEntries.reduce((s, e) => s + (Number(e.weight_kg) || 0), 0);
         const totalVisExp = displayEntries.reduce((s, e) => {
           const w = Number(e.weight_kg) || 0;
           const r = Number(e.rate_per_kg) || 0;
           return s + (e.expected_amount !== undefined && e.expected_amount !== null ? Number(e.expected_amount) : Math.round(w * r));
         }, 0);
-        const totalVisTaken = displayEntries.reduce((s, e) => s + (Number(e.amount_paid) || 0), 0);
+        const totalVisBillTaken = displayEntries.reduce((s, e) => s + (Number(e.amount_paid) || 0), 0);
+        const totalVisTaken = displayEntries.reduce((s, e) => {
+          if (filterPayment === "Cash") return s + getEntryPaymentBreakdown(e).cashPart;
+          if (isOnlineChannelFilter) return s + getEntryPaymentBreakdown(e).onlinePart;
+          return s + (Number(e.amount_paid) || 0);
+        }, 0);
+        const collectedLabel =
+          filterPayment === "Cash"
+            ? "Cash Collected"
+            : isOnlineChannelFilter
+            ? `${filterPayment} Collected`
+            : "Collected";
         const totalVisCredit = displayEntries.reduce((s, e) => {
           const isPendingBal =
             (e.custom_fields?.balance_status === "pending" && Number(e.custom_fields?.balance_amount) > 0) ||
@@ -9257,7 +9310,12 @@ export default function VendingCenterLoggerPage() {
                 Expected: <span className="text-white">₹{totalVisExp.toLocaleString("en-IN")}</span>
               </span>
               <span className="text-slate-400">
-                Collected: <span className="text-cyan-300 font-black">₹{totalVisTaken.toLocaleString("en-IN")}</span>
+                {collectedLabel}: <span className="text-cyan-300 font-black">₹{totalVisTaken.toLocaleString("en-IN")}</span>
+                {isPortionFilter && totalVisBillTaken !== totalVisTaken && (
+                  <span className="text-slate-500 font-normal ml-1.5">
+                    (Bill Total: ₹{totalVisBillTaken.toLocaleString("en-IN")})
+                  </span>
+                )}
               </span>
               {totalVisCredit > 0 && (
                 <span className="text-slate-400">
@@ -11116,25 +11174,43 @@ export default function VendingCenterLoggerPage() {
                 className={`p-3 rounded-2xl border ${
                   incentiveStats.balanceRemaining > 0
                     ? "bg-amber-950/20 border-amber-500/40"
+                    : incentiveStats.surplusCredit > 0
+                    ? "bg-cyan-950/20 border-cyan-500/40"
                     : "bg-emerald-950/20 border-emerald-500/40"
                 }`}
               >
                 <span
                   className={`text-[10px] uppercase tracking-wider block ${
-                    incentiveStats.balanceRemaining > 0 ? "text-amber-300 font-bold" : "text-emerald-300"
+                    incentiveStats.balanceRemaining > 0
+                      ? "text-amber-300 font-bold"
+                      : incentiveStats.surplusCredit > 0
+                      ? "text-cyan-300 font-bold"
+                      : "text-emerald-300"
                   }`}
                 >
-                  Balance to Pay
+                  {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
+                    ? "Advance Surplus Credit"
+                    : "Balance to Pay"}
                 </span>
                 <div
                   className={`mt-1 text-base sm:text-lg font-black ${
-                    incentiveStats.balanceRemaining > 0 ? "text-amber-300" : "text-emerald-400"
+                    incentiveStats.balanceRemaining > 0
+                      ? "text-amber-300"
+                      : incentiveStats.surplusCredit > 0
+                      ? "text-cyan-300"
+                      : "text-emerald-400"
                   }`}
                 >
-                  ₹{incentiveStats.balanceRemaining.toLocaleString("en-IN")}
+                  {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
+                    ? `-₹${incentiveStats.surplusCredit.toLocaleString("en-IN")}`
+                    : `₹${incentiveStats.balanceRemaining.toLocaleString("en-IN")}`}
                 </div>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {incentiveStats.balanceRemaining > 0 ? "Pending staff due" : "All cleared ✓"}
+                  {incentiveStats.balanceRemaining > 0
+                    ? "Pending staff due"
+                    : incentiveStats.surplusCredit > 0
+                    ? `Overpaid by ₹${incentiveStats.surplusCredit} — auto-deducts from future gutted entries`
+                    : "All cleared ✓"}
                 </span>
               </div>
             </div>

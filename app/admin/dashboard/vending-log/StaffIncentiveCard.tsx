@@ -11,6 +11,7 @@ export interface MonthIncentiveSummary {
   earned: number;
   paid: number;
   balance: number;
+  surplus?: number;
   payoutCount: number;
   payouts: StaffIncentivePayout[];
   isCurrent: boolean;
@@ -29,6 +30,7 @@ interface StaffIncentiveCardProps {
   allTimeSelfCleanedKg?: number;
   totalPaid: number;
   balanceRemaining: number;
+  surplusCredit?: number;
   lastPayout?: StaffIncentivePayout | null;
   thisMonthKey?: string;
   thisMonthLabel?: string;
@@ -61,6 +63,7 @@ export default function StaffIncentiveCard({
   allTimeSelfCleanedKg = 0,
   totalPaid,
   balanceRemaining,
+  surplusCredit = 0,
   lastPayout,
   thisMonthKey,
   thisMonthLabel = "November 2026",
@@ -85,7 +88,9 @@ export default function StaffIncentiveCard({
   const [passbookTab, setPassbookTab] = useState<"months" | "payouts" | "salary">("months");
 
   const thisMonthBalanceDue = Math.max(0, thisMonthEarned - thisMonthPaid);
+  const thisMonthSurplus = Math.max(0, thisMonthPaid - thisMonthEarned);
   const prevMonthBalanceDue = Math.max(0, prevMonthEarned - prevMonthPaid);
+  const hasSurplus = balanceRemaining <= 0 && surplusCredit > 0;
 
   return (
     <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-purple-950/40 via-slate-900/90 to-slate-950 border border-purple-500/40 shadow-2xl relative overflow-hidden animate-fadeIn">
@@ -122,15 +127,25 @@ export default function StaffIncentiveCard({
             className={`px-3 py-1 rounded-xl text-xs font-mono font-bold border flex items-center gap-1.5 shadow-sm ${
               balanceRemaining > 0
                 ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                : hasSurplus
+                ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/40"
                 : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
             }`}
           >
             <span
-              className={`w-2 h-2 rounded-full ${balanceRemaining > 0 ? "bg-amber-400 animate-pulse" : "bg-emerald-400"}`}
+              className={`w-2 h-2 rounded-full ${
+                balanceRemaining > 0
+                  ? "bg-amber-400 animate-pulse"
+                  : hasSurplus
+                  ? "bg-cyan-400"
+                  : "bg-emerald-400"
+              }`}
             />
             <span>
               {balanceRemaining > 0
                 ? `₹${balanceRemaining.toLocaleString("en-IN")} Pending Due`
+                : hasSurplus
+                ? `₹${surplusCredit.toLocaleString("en-IN")} Advance Surplus`
                 : "All Settled ✓ (Hisaab Clear)"}
             </span>
           </span>
@@ -144,6 +159,8 @@ export default function StaffIncentiveCard({
           className={`p-4 rounded-2xl bg-gradient-to-br ${
             balanceRemaining > 0
               ? "from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/50 shadow-lg shadow-amber-950/20"
+              : hasSurplus
+              ? "from-cyan-950/40 via-slate-900 to-slate-950 border-cyan-500/50 shadow-lg shadow-cyan-950/20"
               : "from-emerald-950/40 via-slate-900 to-slate-950 border-emerald-500/40 shadow-lg shadow-emerald-950/20"
           } border relative overflow-hidden flex flex-col justify-between group`}
         >
@@ -151,44 +168,56 @@ export default function StaffIncentiveCard({
             <div className="flex items-center justify-between text-slate-400 text-xs font-mono">
               <span
                 className={`text-[10px] uppercase font-bold tracking-wider flex items-center gap-1 ${
-                  balanceRemaining > 0 ? "text-amber-300" : "text-emerald-300"
+                  balanceRemaining > 0
+                    ? "text-amber-300"
+                    : hasSurplus
+                    ? "text-cyan-300"
+                    : "text-emerald-300"
                 }`}
               >
                 <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
-                <span>Due Balance</span>
+                <span>{hasSurplus ? "Advance Credit" : "Due Balance"}</span>
               </span>
               <span
                 className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold border ${
                   balanceRemaining > 0
                     ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                    : hasSurplus
+                    ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
                     : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                 }`}
               >
-                {balanceRemaining > 0 ? "Pending Due" : "Settled ✓"}
+                {balanceRemaining > 0 ? "Pending Due" : hasSurplus ? "Surplus" : "Settled ✓"}
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
               <span
                 className={`text-xl font-bold font-mono ${
-                  balanceRemaining > 0 ? "text-amber-400" : "text-emerald-400"
+                  balanceRemaining > 0
+                    ? "text-amber-400"
+                    : hasSurplus
+                    ? "text-cyan-400"
+                    : "text-emerald-400"
                 }`}
               >
-                ₹
+                {hasSurplus ? "-₹" : "₹"}
               </span>
               <span
                 className="text-3xl font-black text-white font-mono tracking-tight"
                 style={{ fontFamily: '"Space Grotesk", sans-serif' }}
               >
-                {balanceRemaining.toLocaleString("en-IN")}
+                {(hasSurplus ? surplusCredit : balanceRemaining).toLocaleString("en-IN")}
               </span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 font-mono flex items-center justify-between">
-            <span className="truncate">
-              {thisMonthBalanceDue > 0
+          <div className="mt-3 pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 font-mono flex items-center justify-between gap-2">
+            <span className="truncate" title={hasSurplus ? "Advance surplus auto-deducts from new gutted entries" : undefined}>
+              {hasSurplus
+                ? "Auto-deducts on next entries"
+                : thisMonthBalanceDue > 0
                 ? `${thisMonthLabel.split(" ")[0]}: ₹${thisMonthBalanceDue}`
                 : "Month Clear"}
-              {balanceRemaining - thisMonthBalanceDue > 0
+              {!hasSurplus && balanceRemaining - thisMonthBalanceDue > 0
                 ? ` · Past: ₹${balanceRemaining - thisMonthBalanceDue}`
                 : ""}
             </span>
@@ -202,6 +231,8 @@ export default function StaffIncentiveCard({
                 <span>Pay</span>
                 <span className="material-symbols-outlined text-[11px]">arrow_forward</span>
               </button>
+            ) : hasSurplus ? (
+              <span className="text-cyan-300 font-bold whitespace-nowrap">₹{surplusCredit} Adv</span>
             ) : (
               <span className="text-emerald-400 font-bold">Clear ✓</span>
             )}
@@ -260,8 +291,20 @@ export default function StaffIncentiveCard({
           </div>
           <div className="mt-3 pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 font-mono flex items-center justify-between">
             <span>Gutted: <strong className="text-cyan-300">{formatKg(thisMonthGuttedKg)} Kg</strong></span>
-            <span className={thisMonthBalanceDue > 0 ? "text-amber-400 font-bold" : "text-emerald-400 font-bold"}>
-              {thisMonthBalanceDue > 0 ? `₹${thisMonthBalanceDue} Due` : "Hisaab Clear ✓"}
+            <span
+              className={
+                thisMonthBalanceDue > 0
+                  ? "text-amber-400 font-bold"
+                  : thisMonthSurplus > 0
+                  ? "text-cyan-300 font-bold"
+                  : "text-emerald-400 font-bold"
+              }
+            >
+              {thisMonthBalanceDue > 0
+                ? `₹${thisMonthBalanceDue} Due`
+                : thisMonthSurplus > 0
+                ? `₹${thisMonthSurplus} Surplus`
+                : "Hisaab Clear ✓"}
             </span>
           </div>
         </div>
@@ -431,7 +474,8 @@ export default function StaffIncentiveCard({
                         </tr>
                       ) : (
                         monthWiseIncentives.map((m) => {
-                          const isCleared = m.balance === 0 || m.paid >= m.earned;
+                          const rowSurplus = m.surplus ?? Math.max(0, Math.round(m.paid - m.earned));
+                          const isCleared = m.balance === 0 && rowSurplus === 0;
                           return (
                             <tr
                               key={m.monthKey}
@@ -467,18 +511,32 @@ export default function StaffIncentiveCard({
                               <td className="py-2.5 px-3 text-right text-slate-400">
                                 {m.payoutCount} {m.payoutCount === 1 ? "payment" : "payments"}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-bold text-amber-400">
-                                {m.balance > 0 ? `₹${m.balance.toLocaleString("en-IN")}` : "₹0"}
+                              <td
+                                className={`py-2.5 px-3 text-right font-bold ${
+                                  m.balance > 0 ? "text-amber-400" : rowSurplus > 0 ? "text-cyan-300" : "text-emerald-400"
+                                }`}
+                              >
+                                {m.balance > 0
+                                  ? `₹${m.balance.toLocaleString("en-IN")}`
+                                  : rowSurplus > 0
+                                  ? `-₹${rowSurplus.toLocaleString("en-IN")}`
+                                  : "₹0"}
                               </td>
                               <td className="py-2.5 px-3 text-center">
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    isCleared
-                                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                      : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                    m.balance > 0
+                                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                      : rowSurplus > 0
+                                      ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                                      : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                                   }`}
                                 >
-                                  {isCleared ? "Hisaab Clear ✓" : `Pending ₹${m.balance}`}
+                                  {m.balance > 0
+                                    ? `Pending ₹${m.balance}`
+                                    : rowSurplus > 0
+                                    ? `Surplus ₹${rowSurplus}`
+                                    : "Hisaab Clear ✓"}
                                 </span>
                               </td>
                             </tr>

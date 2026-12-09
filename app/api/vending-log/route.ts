@@ -828,11 +828,35 @@ export async function PUT(request: Request) {
       ? existingRow.custom_fields.edit_history
       : [];
 
-    updates.custom_fields = {
+    const mergedCustomFields: Record<string, any> = {
       ...(existingRow?.custom_fields || {}),
       ...(updates.custom_fields || {}),
       edit_history: [editHistoryItem, ...existingHistory].slice(0, 50),
     };
+
+    // Strip null markers and stale payment-channel/split metadata when payment_mode changes
+    for (const key of Object.keys(mergedCustomFields)) {
+      if (mergedCustomFields[key] === null) {
+        delete mergedCustomFields[key];
+      }
+    }
+    const mergedPaymentMode = String(updates.payment_mode ?? existingRow?.payment_mode ?? "")
+      .toLowerCase()
+      .trim();
+    if (!mergedPaymentMode.includes("split")) {
+      delete mergedCustomFields.is_split;
+      delete mergedCustomFields.cash_portion;
+      delete mergedCustomFields.online_portion;
+    }
+    if (
+      mergedPaymentMode === "cash" ||
+      mergedPaymentMode.includes("credit") ||
+      mergedPaymentMode.includes("khata")
+    ) {
+      delete mergedCustomFields.online_channel;
+    }
+
+    updates.custom_fields = mergedCustomFields;
 
     // Try Supabase table update
     try {
