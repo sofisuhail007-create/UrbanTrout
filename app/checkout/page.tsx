@@ -4,6 +4,7 @@ import Link from "next/link";
 import Script from "next/script";
 import dynamic from "next/dynamic";
 import { fbPurchase, fbInitiateCheckout } from "@/lib/fbpixel";
+import { phCapture } from "@/lib/posthog";
 import { useRouter } from "next/navigation";
 
 const CustomerLiveMap = dynamic(() => import("@/components/CustomerLiveMap"), {
@@ -1050,6 +1051,10 @@ export default function CheckoutPage() {
 
     // Capture lead immediately upon proceeding
     captureLead(formData, grandTotal, items);
+    phCapture("checkout_step_1_completed", {
+      cart_total: grandTotal,
+      total_kg: totalWeightKg,
+    });
 
     // If customer already locked true GPS coordinates, re-verify with latest cart weight
     if (detectedCoords) {
@@ -1158,14 +1163,21 @@ export default function CheckoutPage() {
   // ─── STEP 2 -> STEP 3 Transition (Location Check -> Payment) ──
   const handleConfirmLocationProceed = () => {
     if (!deliveryMode || !detectedCoords) {
+      phCapture("checkout_location_blocked", { reason: "missing_location", cart_total: grandTotal });
       alert("Please auto-detect your delivery location using device GPS or select your Srinagar delivery area first.");
       return;
     }
     if (deliveryMode === "unavailable" && !allowOutsideRadius) {
+      phCapture("checkout_location_blocked", {
+        reason: "out_of_radius",
+        distance_km: calculatedDistance ? Number(calculatedDistance.toFixed(1)) : null,
+        cart_total: grandTotal,
+      });
       alert(`We currently deliver fresh catch only within ${deliveryRadiusKm}km of Urban Trout Farm, Srinagar.`);
       return;
     }
     if (needsExactPinConfirmation) {
+      phCapture("checkout_location_blocked", { reason: "needs_pin_confirmation", cart_total: grandTotal });
       setPinConfirmWarning(true);
       mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -1174,6 +1186,13 @@ export default function CheckoutPage() {
     captureLead(formData, grandTotal, items);
     // ─── FB Pixel: User reached payment step ─────────────────────
     fbInitiateCheckout({ value: grandTotal, numItems: items.reduce((s, i) => s + i.quantity, 0) });
+    phCapture("checkout_location_confirmed", {
+      delivery_mode: deliveryMode,
+      distance_km: calculatedDistance ? Number(calculatedDistance.toFixed(1)) : null,
+      delivery_fee: deliveryFee,
+      grand_total: grandTotal,
+      pin_source: pinSource || null,
+    });
     setCurrentStep(3);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1402,6 +1421,12 @@ export default function CheckoutPage() {
       contentIds: snap.items.map((i) => String(i.id)),
       numItems: snap.items.reduce((s, i) => s + i.quantity, 0),
     });
+    phCapture("order_completed", {
+      order_id: cfOrderId,
+      grand_total: snap.grandTotal,
+      delivery_fee: snap.deliveryFee,
+      total_kg: snap.items.reduce((s, i) => s + i.quantity, 0),
+    });
 
     if (clearCart) clearCart();
   };
@@ -1446,10 +1471,17 @@ export default function CheckoutPage() {
     }
 
     if (!window.Cashfree) {
+      phCapture("checkout_payment_error", { stage: "sdk_not_ready", grand_total: grandTotal });
       setGatewayError("Cashfree checkout SDK is still loading. Please wait a moment and try again.");
       return;
     }
 
+    phCapture("checkout_payment_clicked", {
+      grand_total: grandTotal,
+      delivery_fee: deliveryFee,
+      total_kg: totalWeightKg,
+      is_scheduled: isScheduledOrder,
+    });
     setIsSubmitting(true);
     try {
       // 1. Create Cashfree order server-side
@@ -1524,6 +1556,7 @@ export default function CheckoutPage() {
       });
 
       if (result?.error) {
+        phCapture("checkout_payment_error", { stage: "cashfree_modal", message: result.error.message || "cancelled" });
         setGatewayError(result.error.message || "Payment cancelled or failed. Please try again.");
         return;
       }
@@ -1536,6 +1569,7 @@ export default function CheckoutPage() {
     } catch (err: unknown) {
       console.error("Cashfree payment error:", err);
       const msg = err instanceof Error ? err.message : "Something went wrong. Please try again or contact us on WhatsApp.";
+      phCapture("checkout_payment_error", { stage: "order_init", message: msg });
       setGatewayError(msg);
     } finally {
       setIsSubmitting(false);

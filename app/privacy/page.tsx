@@ -29,8 +29,8 @@ const sections = [
     body: "When you interact with Urban Trout (operated by Skindar Mohd Sideeq) or place an order for fresh trout, we collect necessary personal details including:\n• Customer Contact Details: Full Name, WhatsApp mobile number, email address.\n• Delivery Information: House/apartment details, locality/landmark in Srinagar, GPS coordinates, and 6-digit pin code.\n• Order Details: Product selections, quantities (in Kg), custom cleaning preferences, and order notes.",
   },
   {
-    title: "2. How We Use Your Information",
-    body: "Your information is used strictly to provide you with the best farm-to-table service:\n• Processing, harvesting, and scheduling pin-point express deliveries in Srinagar.\n• Dispatching real-time harvest and order tracking alerts via WhatsApp / SMS.\n• Responding to customer inquiries and processing customer service or refund requests.\n• Improving our farm logistics and product availability in your area.\n• We do NOT sell, rent, or trade your personal information to third parties for marketing purposes.",
+    title: "2. How We Use Your Information & Site Analytics",
+    body: "Your information is used strictly to provide you with the best farm-to-table service:\n• Processing, harvesting, and scheduling pin-point express deliveries in Srinagar.\n• Dispatching real-time harvest and order tracking alerts via WhatsApp / SMS.\n• Improving checkout reliability and store performance using privacy-masked analytics (PostHog), with all form inputs masked by default.\n• Improving our farm logistics and product availability in your area.\n• We do NOT sell, rent, or trade your personal information to third parties for marketing purposes.",
   },
   {
     title: "3. Payment Gateway & Card Data Security",

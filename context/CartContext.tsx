@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { fbAddToCart } from "@/lib/fbpixel";
+import { phCapture } from "@/lib/posthog";
 
 export type CartItem = {
   id: string;
@@ -173,6 +174,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
         value: item.price * (item.quantity || 1),
         contentName: item.name,
         contentId: item.id,
+      });
+      phCapture("product_added_to_cart", {
+        product_id: item.id,
+        product_name: item.name,
+        quantity_kg: item.quantity || 1,
+        value: item.price * (item.quantity || 1),
       });
     } catch (_) {}
 
