@@ -116,7 +116,7 @@ function findMatchingLandmark(localityInput: string): SrinagarLandmark | null {
       lng: res.lng || 74.8210,
       pincode: "190006",
       distKm: res.dist,
-      tier: res.tier === "0-4km" ? "zone1" : res.tier === "4-7km" ? "zone2" : res.tier === "7-11.5km" ? "zone3" : res.tier === "11.5-16km" ? "zone4" : "out_of_zone",
+      tier: res.tier === "0-4km" ? "zone1" : res.tier === "4-6km" ? "zone2" : res.tier === "6-11.5km" ? "zone3" : res.tier === "11.5-13.5km" ? "zone4" : res.tier === "13.5-16km" ? "zone4b" : "out_of_zone",
       minKgFree: res.minKg
     };
   }
@@ -3021,79 +3021,114 @@ export default function CheckoutPage() {
                     {/* CASE 1: IN-ZONE -> DELIVERY SUMMARY & PROCEED TO STEP 3 */}
                     {deliveryMode === "under5" && (
                       <div className="space-y-3.5 pt-1">
-                        {deliveryFee === 0 ? (
-                          <div className="px-4 py-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs">
-                            <span className="text-emerald-300 font-medium">
-                              ✓ Express Farm Delivery included for {totalWeightKg} kg
-                            </span>
-                            <span className="font-mono font-bold text-emerald-400 flex-shrink-0">
-                              FREE
-                            </span>
+                        {totalWeightKg < 1.95 ? (
+                          <div className="p-4 rounded-xl bg-amber-950/60 border border-amber-500/40 space-y-2.5 text-xs">
+                            <div className="text-amber-300 font-bold text-sm flex items-center gap-1.5">
+                              <span>⚠️</span>
+                              <span>Minimum 2 kg Required for Express Delivery</span>
+                            </div>
+                            <p className="text-slate-200 m-0 leading-relaxed">
+                              Express delivery across Srinagar starts from <strong>2 kg minimum</strong> (you currently have <strong>{totalWeightKg} kg</strong> in your cart). Please add more trout for express delivery, or switch to zero-fee Malabagh Farm Pickup.
+                            </p>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <Link
+                                href="/shop"
+                                className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] uppercase tracking-wider transition-all"
+                              >
+                                + Add More Trout (Min 2 kg)
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeliveryMode("farm_pickup");
+                                  setCurrentStep(3);
+                                  window.scrollTo({ top: 0, behavior: "smooth" });
+                                }}
+                                className="px-3.5 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer"
+                              >
+                                🏪 Switch to Malabagh Pickup (₹0 Fee)
+                              </button>
+                            </div>
                           </div>
                         ) : (
-                          <div className="p-3.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                            <div className="space-y-0.5">
-                              <div className="text-cyan-300 font-bold">
-                                ⚡ Express Delivery: ₹{deliveryFee}
+                          <>
+                            {deliveryFee === 0 ? (
+                              <div className="px-4 py-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs">
+                                <span className="text-emerald-300 font-medium">
+                                  ✓ Express Farm Delivery included for {totalWeightKg} kg
+                                </span>
+                                <span className="font-mono font-bold text-emerald-400 flex-shrink-0">
+                                  FREE
+                                </span>
                               </div>
-                              <p className="text-slate-300 text-[11px] m-0">
-                                {currentZoneEvaluation.tier === "zone3"
-                                  ? `Order 4+ kg to unlock free express delivery (or continue with ₹${deliveryFee}).`
-                                  : `Add +${Math.max(1, currentZoneEvaluation.minKgFree - totalWeightKg)} kg more trout for free express delivery.`}
-                              </p>
+                            ) : (
+                              <div className="p-3.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                                <div className="space-y-0.5">
+                                  <div className="text-cyan-300 font-bold">
+                                    ⚡ Express Delivery: ₹{deliveryFee}
+                                  </div>
+                                  <p className="text-slate-300 text-[11px] m-0">
+                                    {currentZoneEvaluation.tier === "zone4b" && totalWeightKg < 5
+                                      ? `Order 5 kg (flat ₹69 courier) or 6+ kg for free express delivery.`
+                                      : currentZoneEvaluation.tier === "zone3"
+                                      ? `Order 4+ kg to unlock free express delivery (or continue with ₹${deliveryFee}).`
+                                      : `Add +${Math.max(1, currentZoneEvaluation.minKgFree - totalWeightKg)} kg more trout for free express delivery.`}
+                                  </p>
+                                </div>
+                                <Link
+                                  href="/shop"
+                                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] uppercase tracking-wider transition-all flex-shrink-0 self-start sm:self-auto"
+                                >
+                                  + Add Trout
+                                </Link>
+                              </div>
+                            )}
+
+                            <p className="text-[11px] text-slate-400 text-center m-0">
+                              Rider delivers directly to your map pin — please keep your phone reachable at handover.
+                            </p>
+
+                            <div className="flex flex-col sm:flex-row gap-3">
+                              <button
+                                type="button"
+                                onClick={handleBackToAddressEdit}
+                                className="px-6 py-3.5 rounded-xl font-bold uppercase text-xs tracking-wider transition-all order-2 sm:order-1 text-center cursor-pointer"
+                                style={{
+                                  background: "rgba(3,16,24,0.8)",
+                                  border: "1px solid rgba(61,74,83,0.6)",
+                                  color: C.onSurfVar,
+                                  fontFamily: '"Space Grotesk", sans-serif',
+                                }}
+                              >
+                                ← Back
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleConfirmLocationProceed}
+                                className="flex-1 flex items-center justify-center gap-2 font-bold uppercase tracking-wider rounded-xl py-3.5 px-6 transition-all cursor-pointer shadow-lg active:scale-98 order-1 sm:order-2"
+                                style={{
+                                  fontFamily: '"Space Grotesk", sans-serif',
+                                  fontSize: "0.95rem",
+                                  background: needsExactPinConfirmation
+                                    ? "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
+                                    : "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
+                                  color: needsExactPinConfirmation ? "#0f172a" : "#ffffff",
+                                  boxShadow: needsExactPinConfirmation
+                                    ? "0 0 22px rgba(245,158,11,0.3)"
+                                    : "0 0 26px rgba(34,197,94,0.35)",
+                                }}
+                              >
+                                {needsExactPinConfirmation
+                                  ? "📌 Tap House Pin on Map First"
+                                  : "Continue to Payment"}
+                                <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                                  <line x1="5" y1="12" x2="19" y2="12" />
+                                  <polyline points="12 5 19 12 12 19" />
+                                </svg>
+                              </button>
                             </div>
-                            <Link
-                              href="/shop"
-                              className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] uppercase tracking-wider transition-all flex-shrink-0 self-start sm:self-auto"
-                            >
-                              + Add Trout
-                            </Link>
-                          </div>
+                          </>
                         )}
-
-                        <p className="text-[11px] text-slate-400 text-center m-0">
-                          Rider delivers directly to your map pin — please keep your phone reachable at handover.
-                        </p>
-
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <button
-                            type="button"
-                            onClick={handleBackToAddressEdit}
-                            className="px-6 py-3.5 rounded-xl font-bold uppercase text-xs tracking-wider transition-all order-2 sm:order-1 text-center cursor-pointer"
-                            style={{
-                              background: "rgba(3,16,24,0.8)",
-                              border: "1px solid rgba(61,74,83,0.6)",
-                              color: C.onSurfVar,
-                              fontFamily: '"Space Grotesk", sans-serif',
-                            }}
-                          >
-                            ← Back
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleConfirmLocationProceed}
-                            className="flex-1 flex items-center justify-center gap-2 font-bold uppercase tracking-wider rounded-xl py-3.5 px-6 transition-all cursor-pointer shadow-lg active:scale-98 order-1 sm:order-2"
-                            style={{
-                              fontFamily: '"Space Grotesk", sans-serif',
-                              fontSize: "0.95rem",
-                              background: needsExactPinConfirmation
-                                ? "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
-                                : "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
-                              color: needsExactPinConfirmation ? "#0f172a" : "#ffffff",
-                              boxShadow: needsExactPinConfirmation
-                                ? "0 0 22px rgba(245,158,11,0.3)"
-                                : "0 0 26px rgba(34,197,94,0.35)",
-                            }}
-                          >
-                            {needsExactPinConfirmation
-                              ? "📌 Tap House Pin on Map First"
-                              : "Continue to Payment"}
-                            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                              <line x1="5" y1="12" x2="19" y2="12" />
-                              <polyline points="12 5 19 12 12 19" />
-                            </svg>
-                          </button>
-                        </div>
                       </div>
                     )}
 

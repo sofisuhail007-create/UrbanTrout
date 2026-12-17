@@ -193,6 +193,12 @@ export async function POST(request: Request) {
       Number(coords.lng) !== 0;
 
     if (deliveryMode !== "pickup") {
+      if (totalWeightKg < 1.95) {
+        return NextResponse.json(
+          { error: "Express delivery requires a minimum order of 2 kg across all Srinagar zones. Please add at least 2 kg or select Malabagh Farm Pickup." },
+          { status: 400 }
+        );
+      }
       if (!hasCoordsInput && !String(localityInput || "").trim()) {
         return NextResponse.json(
           { error: "Please verify your Srinagar delivery location or GPS pin before checkout." },

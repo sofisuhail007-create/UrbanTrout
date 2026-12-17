@@ -493,15 +493,16 @@ export default function DeliveryProfitCalculatorPage() {
             <div className="flex items-center gap-1 flex-wrap pt-0.5">
               {[
                 { label: "Included (₹0)", v: "0" },
-                { label: "+₹45 (1kg Z1)", v: "45" },
-                { label: "+₹55 (2kg Z2)", v: "55" },
-                { label: "+₹69 (3kg Z3)", v: "69" },
-                { label: "+₹75 (1kg Z2)", v: "75" },
-                { label: "+₹89 (2kg Z3)", v: "89" },
-                { label: "+₹109 (4kg Z4)", v: "109" },
-                { label: "+₹130 (1kg Z3)", v: "130" },
-                { label: "+₹139 (2kg Z4)", v: "139" },
-                { label: "+₹190 (1kg Z4)", v: "190" },
+                { label: "+₹69 (5kg Z4B)", v: "69" },
+                { label: "+₹79 (2kg Z2)", v: "79" },
+                { label: "+₹89 (3kg Z3)", v: "89" },
+                { label: "+₹119 (2kg Z3 / 4kg Z4A)", v: "119" },
+                { label: "+₹139 (3kg Z4A / 4kg Z4B)", v: "139" },
+                { label: "+₹159 (2kg Z4A / Surge)", v: "159" },
+                { label: "+₹169 (3kg Z4B)", v: "169" },
+                { label: "+₹189 (2kg Z4B)", v: "189" },
+                { label: "+₹209 (3kg Z4B Surge)", v: "209" },
+                { label: "+₹229 (2kg Z4B Surge)", v: "229" },
               ].map((chip) => (
                 <button
                   key={chip.v}

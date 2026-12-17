@@ -24,10 +24,11 @@ const COGS_PER_KG = 440;   // ₹435 supplier + ₹5 staff incentive
 // Real courier cost benchmarks (Rapido / courier bike)
 const REAL_COURIER_ESTIMATE: Record<string, number> = {
   zone1: 45,
-  zone2: 75,
+  zone2: 85,
   zone3: 130,
-  zone4: 190,
-  out_of_zone: 240,
+  zone4: 180,
+  zone4b: 220,
+  out_of_zone: 260,
 };
 
 interface SearchPlace {
@@ -35,7 +36,7 @@ interface SearchPlace {
   lat: number;
   lng: number;
   distKm: number;
-  tier: "zone1" | "zone2" | "zone3" | "zone4" | "out_of_zone";
+  tier: "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone";
   source: "curated" | "database" | "custom" | "gps";
 }
 
@@ -116,35 +117,47 @@ export function parseCoordinates(input: string): { lat: number; lng: number } | 
   return null;
 }
 
-function getTierFromDistance(dist: number): "zone1" | "zone2" | "zone3" | "zone4" | "out_of_zone" {
+function getTierFromDistance(dist: number): "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone" {
   if (dist <= 4.0) return "zone1";
-  if (dist <= 7.0) return "zone2";
+  if (dist <= 6.0) return "zone2";
   if (dist <= 11.5) return "zone3";
-  if (dist <= 16.0) return "zone4";
+  if (dist <= 13.5) return "zone4";
+  if (dist <= 16.0) return "zone4b";
   return "out_of_zone";
 }
 
+function isCalcEveningSurge(): boolean {
+  const istDate = new Date(Date.now() + (5 * 60 + 30) * 60 * 1000);
+  const hour = istDate.getUTCHours();
+  return hour >= 15 && hour < 20;
+}
+
 function computeDeliveryFee(tier: string, weightKg: number): number {
+  const w = Math.max(2, Number(weightKg) || 2);
+  const surgeAdd = isCalcEveningSurge() ? 40 : 0;
   if (tier === "zone1") {
-    return weightKg >= 2 ? 0 : 45;
+    return 0;
   }
   if (tier === "zone2") {
-    if (weightKg >= 3) return 0;
-    if (weightKg >= 2) return 55;
-    return 75;
+    return w >= 3 ? 0 : (79 + surgeAdd);
   }
   if (tier === "zone3") {
-    if (weightKg >= 4) return 0;
-    if (weightKg >= 3) return 69;
-    if (weightKg >= 2) return 89;
-    return 130;
+    if (w >= 4) return 0;
+    if (w >= 3) return 89 + surgeAdd;
+    return 119 + surgeAdd;
   }
   if (tier === "zone4") {
-    if (weightKg >= 5) return 0;
-    if (weightKg >= 4) return 109;
-    if (weightKg >= 3) return 129;
-    if (weightKg >= 2) return 139;
-    return 190;
+    if (w >= 5) return 0;
+    if (w >= 4) return 119 + surgeAdd;
+    if (w >= 3) return 139 + surgeAdd;
+    return 159 + surgeAdd;
+  }
+  if (tier === "zone4b") {
+    if (w >= 6) return 0;
+    if (w >= 5) return 69;
+    if (w >= 4) return 139 + surgeAdd;
+    if (w >= 3) return 169 + surgeAdd;
+    return 189 + surgeAdd;
   }
   return 0; // out of zone has no location delivery fee (counter pickup)
 }
@@ -450,22 +463,28 @@ function CalculatorInner() {
       border: "rgba(52, 211, 153, 0.3)",
     },
     zone2: {
-      label: "Zone 2 • Mid-City Srinagar (4–7 km)",
+      label: "Zone 2 • Mid-Near Srinagar (4–6 km)",
       color: "#38bdf8",
       bg: "rgba(56, 189, 248, 0.12)",
       border: "rgba(56, 189, 248, 0.3)",
     },
     zone3: {
-      label: "Zone 3 • Greater Srinagar (7–11.5 km)",
+      label: "Zone 3 • City & Old City Srinagar (6–11.5 km)",
       color: "#818cf8",
       bg: "rgba(129, 140, 248, 0.12)",
       border: "rgba(129, 140, 248, 0.3)",
     },
     zone4: {
-      label: "Zone 4 • South Corridor (11.5–16 km)",
+      label: "Zone 4A • City Core (11.5–13.5 km)",
       color: "#fbbf24",
       bg: "rgba(251, 191, 36, 0.12)",
       border: "rgba(251, 191, 36, 0.3)",
+    },
+    zone4b: {
+      label: "Zone 4B • Outer Corridor (13.5–16 km)",
+      color: "#fb923c",
+      bg: "rgba(251, 146, 60, 0.12)",
+      border: "rgba(251, 146, 60, 0.3)",
     },
     out_of_zone: {
       label: "Outside Express Zone (> 16 km)",
@@ -484,12 +503,6 @@ function CalculatorInner() {
         text: "🎉 You have unlocked Express Farm Delivery on this order!",
       };
     }
-    if (tier === "zone1" && weightKg < 2) {
-      return {
-        isFree: false,
-        text: `Add +${2 - weightKg} kg to unlock Express Farm Delivery (Save ₹45)!`,
-      };
-    }
     if (tier === "zone2" && weightKg < 3) {
       return {
         isFree: false,
@@ -506,6 +519,14 @@ function CalculatorInner() {
       return {
         isFree: false,
         text: `Upgrade to our 5 kg Family Pack for Express Farm Delivery (Save ₹${deliveryFee})!`,
+      };
+    }
+    if (tier === "zone4b" && weightKg < 6) {
+      return {
+        isFree: false,
+        text: weightKg < 5
+          ? `Upgrade to 5 kg (only ₹69 flat courier) or 6 kg+ for 100% FREE express delivery!`
+          : `Add +1 kg (6 kg total) to unlock 100% FREE express delivery!`,
       };
     }
     return null;
@@ -759,7 +780,7 @@ function CalculatorInner() {
 
               {/* Weight Pills */}
               <div className="grid grid-cols-5 gap-1.5 mb-2.5">
-                {[1, 2, 3, 4, 5].map((kg) => (
+                {[2, 3, 4, 5, 6].map((kg) => (
                   <button
                     key={kg}
                     type="button"
@@ -777,12 +798,12 @@ function CalculatorInner() {
 
               {/* Custom Increment Stepper */}
               <div className="flex items-center justify-between bg-[#10212c] border border-white/5 rounded-xl px-3 py-2 text-xs text-[#9fadb8]">
-                <span>Custom Quantity:</span>
+                <span>Custom Quantity (Min 2 kg):</span>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setWeightKg((prev) => Math.max(1, prev - 1))}
-                    disabled={weightKg <= 1}
+                    onClick={() => setWeightKg((prev) => Math.max(2, prev - 1))}
+                    disabled={weightKg <= 2}
                     className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-white font-bold text-base flex items-center justify-center disabled:opacity-30 cursor-pointer"
                   >
                     −
@@ -1047,8 +1068,8 @@ function CalculatorInner() {
             <strong className="text-white">Urban Trout is 100% farm-live harvested</strong>. Every order is swimming in fresh flowing spring water at Malabagh until you confirm your order. It is immediately prepped, packed fresh in 100% food-grade biodegradable polythene (two polythenes, 0% ice), and dispatched via our Express Dispatch Partner strictly to your shared GPS location pin within 90–120 minutes (in-person handover; please keep your phone reachable — no second attempt is made, and if a delivery attempt fails, customer must collect the package manually from our Live Vending Center in Malabagh).
           </p>
 
-          {/* 4-Tier Breakdown Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+          {/* 5-Tier Breakdown Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
             <div className="p-4 rounded-xl bg-[#10212c] border border-emerald-500/20">
               <div className="flex items-center justify-between mb-2">
                 <span className="font-bold text-emerald-400 text-sm">Zone 1: Core Farm Hub</span>
@@ -1057,59 +1078,75 @@ function CalculatorInner() {
                 </span>
               </div>
               <p className="text-xs text-[#9fadb8] mb-2">
-                Malabagh, Naseem Bagh, Lal Bazar, Hazratbal, Soura, Bachpora, Zakura, Ahmad Nagar, Illahibagh.
+                Malabagh, Naseem Bagh, Lal Bazar, Hazratbal, Soura, Bachpora, Zakura, Ahmad Nagar, Zadibal.
               </p>
               <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
-                • <strong className="text-emerald-300">Express Delivery Included</strong> on 2+ kg<br />
-                • ₹45 express delivery fee on 1 kg
+                • <strong className="text-emerald-300">100% FREE Express Delivery</strong> on 2+ kg<br />
+                • Min Express Order: 2 kg (1 kg at Malabagh counter)
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-[#10212c] border border-sky-500/20">
               <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-sky-400 text-sm">Zone 2: Mid-City Srinagar</span>
+                <span className="font-bold text-sky-400 text-sm">Zone 2: Mid-Near Srinagar</span>
                 <span className="text-xs bg-sky-500/10 text-sky-300 px-2 py-0.5 rounded-full font-mono">
-                  4.0 to 7.0 km
+                  4.0 to 6.0 km
                 </span>
               </div>
               <p className="text-xs text-[#9fadb8] mb-2">
-                Hawal, Khanyar, Rainawari, Nowhatta, Badamwari, Eidgah, Safakadal, Shalimar, Saida Kadal.
+                Hawal, Khanyar, Rainawari, Nowhatta, Badamwari, Eidgah, Safakadal, Shalimar, Ali Kadal.
               </p>
               <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
-                • <strong className="text-sky-300">Express Delivery Included</strong> on 3+ kg<br />
-                • ₹55 on 2 kg | ₹75 on 1 kg
+                • <strong className="text-sky-300">FREE Express Delivery</strong> on 3+ kg<br />
+                • ₹79 on 2 kg (₹119 during 3–8 PM surge)
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-[#10212c] border border-indigo-500/20">
               <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-indigo-400 text-sm">Zone 3: Greater Srinagar</span>
+                <span className="font-bold text-indigo-400 text-sm">Zone 3: City &amp; Old City</span>
                 <span className="text-xs bg-indigo-500/10 text-indigo-300 px-2 py-0.5 rounded-full font-mono">
-                  7.0 to 11.5 km
+                  6.0 to 11.5 km
                 </span>
               </div>
               <p className="text-xs text-[#9fadb8] mb-2">
-                Lal Chowk, Dalgate, Boulevard, Karan Nagar, Khayyam, Qamarwari, Nishat.
+                Rajouri Kadal, Bohri Kadal, Dalgate, Karan Nagar, Khayyam, Qamarwari, Nishat, Parimpora.
               </p>
               <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
-                • <strong className="text-indigo-300">Express Delivery Included</strong> on 4+ kg<br />
-                • ₹69 on 3 kg | ₹89 on 2 kg | ₹130 on 1 kg
+                • <strong className="text-indigo-300">FREE Express Delivery</strong> on 4+ kg<br />
+                • ₹89 on 3 kg | ₹119 on 2 kg (+₹40 3–8 PM surge)
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-[#10212c] border border-amber-500/20">
               <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-amber-400 text-sm">Zone 4: South &amp; Cross-City Corridor</span>
+                <span className="font-bold text-amber-400 text-sm">Zone 4A: City Core</span>
                 <span className="text-xs bg-amber-500/10 text-amber-300 px-2 py-0.5 rounded-full font-mono">
-                  11.5 to 16.0 km
+                  11.5 to 13.5 km
                 </span>
               </div>
               <p className="text-xs text-[#9fadb8] mb-2">
-                Sanat Nagar, Peerbagh, Airport Road, Nowgam, Rajbagh, Jawahar Nagar, Batamaloo, Bemina, Sonwar, Hyderpora, Rawalpora, Lasjan, Pantha Chowk, Rangreth.
+                Lal Chowk, Rajbagh, Jawahar Nagar, Batamaloo, Bemina, Natipora, Sonwar, Chanapora, Sanat Nagar.
               </p>
               <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
-                • <strong className="text-amber-300">Express Delivery Included</strong> on 5 kg Family Pack<br />
-                • ₹109 on 4 kg | ₹129 on 3 kg | ₹139 on 2 kg | ₹190 on 1 kg
+                • <strong className="text-amber-300">FREE Express Delivery</strong> on 5+ kg<br />
+                • ₹119 on 4 kg | ₹139 on 3 kg | ₹159 on 2 kg (+₹40 surge)
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#10212c] border border-orange-500/20 md:col-span-2 lg:col-span-2">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-bold text-orange-400 text-sm">Zone 4B: Outer Corridor</span>
+                <span className="text-xs bg-orange-500/10 text-orange-300 px-2 py-0.5 rounded-full font-mono">
+                  13.5 to 16.0 km
+                </span>
+              </div>
+              <p className="text-xs text-[#9fadb8] mb-2">
+                Rawalpora, Hyderpora, Peerbagh, Airport Road / Humhama, Nowgam, Baghat Barzulla, Lasjan, Pantha Chowk, Rangreth.
+              </p>
+              <div className="text-xs text-white font-medium bg-black/30 p-2 rounded-lg">
+                • <strong className="text-orange-300">FREE Express Delivery</strong> on 6+ kg · <strong className="text-orange-200">₹69 flat</strong> on 5 kg<br />
+                • ₹139 on 4 kg | ₹169 on 3 kg | ₹189 on 2 kg (+₹40 3–8 PM surge)
               </div>
             </div>
           </div>

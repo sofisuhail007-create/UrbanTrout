@@ -18,7 +18,7 @@ export default function DeliveryZoneChecker() {
   const [isSearching, setIsSearching] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isNavigatingToShop, setIsNavigatingToShop] = useState(false);
-  const [activeZoneTab, setActiveZoneTab] = useState<"all" | "zone1" | "zone2" | "zone3" | "zone4" | "out_of_zone">("all");
+  const [activeZoneTab, setActiveZoneTab] = useState<"all" | "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone">("all");
   const [checkResult, setCheckResult] = useState<DeliveryCheckResult | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -375,7 +375,7 @@ export default function DeliveryZoneChecker() {
             <span className="text-[11px] text-cyan-400">Click a tier to see sample localities</span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             {/* Zone 1 Pill */}
             <button
               type="button"
@@ -390,8 +390,8 @@ export default function DeliveryZoneChecker() {
                 <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase">Zone 1 (0–4 km)</span>
                 <span className="text-xs">🟢</span>
               </div>
-              <div className="font-extrabold text-white text-xs mt-1">Express from 2 kg</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">₹35 fee for 1 kg</div>
+              <div className="font-extrabold text-white text-xs mt-1">FREE from 2 kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">2 kg min express</div>
             </button>
 
             {/* Zone 2 Pill */}
@@ -405,11 +405,11 @@ export default function DeliveryZoneChecker() {
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-sky-400 uppercase">Zone 2 (4–7 km)</span>
+                <span className="text-[10px] font-mono font-bold text-sky-400 uppercase">Zone 2 (4–6 km)</span>
                 <span className="text-xs">🔵</span>
               </div>
-              <div className="font-extrabold text-white text-xs mt-1">Express from 3 kg</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">₹55 on 2kg / ₹65 on 1kg</div>
+              <div className="font-extrabold text-white text-xs mt-1">FREE from 3 kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">₹79 fee on 2 kg</div>
             </button>
 
             {/* Zone 3 Pill */}
@@ -423,14 +423,14 @@ export default function DeliveryZoneChecker() {
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-indigo-400 uppercase">Zone 3 (7–11.5 km)</span>
+                <span className="text-[10px] font-mono font-bold text-indigo-400 uppercase">Zone 3 (6–11.5)</span>
                 <span className="text-xs">🟣</span>
               </div>
-              <div className="font-extrabold text-white text-xs mt-1">Express from 4 kg</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">₹69 on 3kg · ₹89 on 2kg · ₹130 on 1kg</div>
+              <div className="font-extrabold text-white text-xs mt-1">FREE from 4 kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">₹89 (3kg) · ₹119 (2kg)</div>
             </button>
 
-            {/* Zone 4 Pill */}
+            {/* Zone 4A Pill */}
             <button
               type="button"
               onClick={() => setActiveZoneTab(activeZoneTab === "zone4" ? "all" : "zone4")}
@@ -441,11 +441,29 @@ export default function DeliveryZoneChecker() {
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-amber-400 uppercase">Zone 4 (11.5–16 km)</span>
+                <span className="text-[10px] font-mono font-bold text-amber-400 uppercase">Zone 4A (11.5–13.5)</span>
                 <span className="text-xs">🟡</span>
               </div>
-              <div className="font-extrabold text-white text-xs mt-1">Express from 5 kg</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">₹109 on 4kg / ₹139 on 2kg</div>
+              <div className="font-extrabold text-white text-xs mt-1">FREE from 5 kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">₹119–₹159 (2–4 kg)</div>
+            </button>
+
+            {/* Zone 4B Pill */}
+            <button
+              type="button"
+              onClick={() => setActiveZoneTab(activeZoneTab === "zone4b" ? "all" : "zone4b")}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                activeZoneTab === "zone4b"
+                  ? "bg-orange-950/80 border-orange-400 ring-2 ring-orange-500/30"
+                  : "bg-slate-950/60 border-slate-800 hover:border-orange-500/40"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold text-orange-400 uppercase">Zone 4B (13.5–16)</span>
+                <span className="text-xs">🟠</span>
+              </div>
+              <div className="font-extrabold text-white text-xs mt-1">FREE 6kg · ₹69 5kg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">₹139–₹189 (2–4 kg)</div>
             </button>
 
             {/* Counter Pickup Pill */}
@@ -474,13 +492,15 @@ export default function DeliveryZoneChecker() {
                 {activeZoneTab === "all"
                   ? "Key Localities Across All Srinagar Zones (Click any to test)"
                   : activeZoneTab === "zone1"
-                  ? "Zone 1 Localities (0–4 km — Express Delivery from 2 kg+)"
+                  ? "Zone 1 Localities (0–4 km — Express Delivery FREE from 2 kg+)"
                   : activeZoneTab === "zone2"
-                  ? "Zone 2 Localities (4–7 km — Express Delivery from 3 kg+)"
+                  ? "Zone 2 Localities (4–6 km — Express Delivery FREE from 3 kg+)"
                   : activeZoneTab === "zone3"
-                  ? "Zone 3 Localities (7–11.5 km — Express Delivery from 4 kg+)"
+                  ? "Zone 3 Localities (6–11.5 km — Express Delivery FREE from 4 kg+)"
                   : activeZoneTab === "zone4"
-                  ? "Zone 4 South & Cross-City Corridor (11.5–16 km — Express Delivery on 5 kg+)"
+                  ? "Zone 4A City Core (11.5–13.5 km — Express Delivery FREE on 5 kg+)"
+                  : activeZoneTab === "zone4b"
+                  ? "Zone 4B Outer Corridor (13.5–16 km — Flat ₹69 on 5 kg, FREE 6 kg+)"
                   : "Beyond 16 km Localities (Counter Pickup at Malabagh Farm Hub)"}
               </span>
               {activeZoneTab !== "all" && (

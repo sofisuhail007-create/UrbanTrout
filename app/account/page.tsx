@@ -593,7 +593,7 @@ export default function CustomerAccountPage() {
                     ))}
                   </select>
                   <p className="text-[10px] text-cyan-400/90 mt-1.5 font-medium">
-                    📍 Express Delivery is available within 16km of our Malabagh farm across 4 zones (packed in food-grade biodegradable polythene, 0% ice; delivered strictly to shared GPS pin with in-person receipt). Vending center pickup is available for all areas.
+                    📍 Express Delivery is available within 16km of our Malabagh farm across 5 tiers from 2 kg minimum (packed in food-grade biodegradable polythene, 0% ice; delivered strictly to shared GPS pin with in-person receipt). Vending center pickup is available for all areas.
                   </p>
                 </div>
 

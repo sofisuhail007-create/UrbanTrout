@@ -8,7 +8,7 @@ export interface GeocodeResult {
   name: string;
   dist: number;
   minKg: number;
-  tier: "0-4km" | "4-7km" | "7-11.5km" | "11.5-16km" | "Out-of-Zone";
+  tier: "0-4km" | "4-6km" | "6-11.5km" | "11.5-13.5km" | "13.5-16km" | "Out-of-Zone";
   lat?: number;
   lng?: number;
   source: "known_core" | "zone_db" | "nominatim" | "device_gps" | "google_maps" | "unknown";
@@ -131,18 +131,18 @@ export const CORE_IN_ZONE_AREAS: Array<{ pattern: RegExp; name: string; dist: nu
   { pattern: /\b(?:maharaj\s*gunj|maharajgunj|maharaj\s*ganj|maharajganj)\b/i, name: "Maharaj Gunj", dist: 7.8, minKg: 4 },
   { pattern: /\b(?:fateh\s*kadal|fatehkadal|fateh\s*kadel|fatehkadel|astaan\s*syed\s*ali\s*akbar)\b/i, name: "Fateh Kadal", dist: 8.8, minKg: 4 },
   { pattern: /\b(?:habba\s*kadal|habbakadal|habba\s*kadel)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
-  { pattern: /\b(?:lal\s*chowk|lalchowk)\b/i, name: "Lal Chowk", dist: 8.0, minKg: 4 },
-  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 7.5, minKg: 4 },
-  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 7.2, minKg: 4 },
-  { pattern: /\b(?:khyber\s*hospital|khyber)\b/i, name: "Khayam", dist: 7.2, minKg: 4 },
-  { pattern: /\b(?:sonwar|sonawar|sona\s*war)\b/i, name: "Sonwar", dist: 8.0, minKg: 4 },
+  { pattern: /\b(?:dalgate|dal\s*gate)\b/i, name: "Dalgate", dist: 9.5, minKg: 4 },
+  { pattern: /\b(?:khay+am|khyam|khaiam)(?:\s*(?:chowk|road|cinema))?\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
+  { pattern: /\b(?:khyber\s*hospital|khyber)\b/i, name: "Khayam", dist: 8.5, minKg: 4 },
+  { pattern: /\b(?:parimpora(?:\s*fruit\s*mandi)?|parim\s*pora(?:\s*fruit\s*mandi)?|fruit\s*mandi(?:\s*parimpora)?)\b/i, name: "Parimpora", dist: 11.4, minKg: 4 },
   { pattern: /\b(?:qamarwari|qamar\s*wari|kamarwari)\b/i, name: "Qamarwari", dist: 9.5, minKg: 4 },
   { pattern: /\b(?:habba\s*kadal|habbakadal)\b/i, name: "Habba Kadal", dist: 9.0, minKg: 4 },
-  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.0, minKg: 4 },
-  { pattern: /\b(?:brein|brain)\b/i, name: "Brein/Nishat", dist: 11.0, minKg: 4 },
+  { pattern: /\b(?:nishat)\b/i, name: "Nishat", dist: 8.4, minKg: 4 },
+  { pattern: /\b(?:brein|brain)\b/i, name: "Brein/Nishat", dist: 11.2, minKg: 4 },
   { pattern: /\b(?:harwan|harwan\s*garden)\b/i, name: "Harwan", dist: 9.5, minKg: 4 },
 
-  // ── Zone 4: South Corridor, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam (11.5–16 km, Included on 5 kg) ──
+  // ── Zone 4A (11.5–13.5 km, City Core — Free Delivery on 5 kg+) & Zone 4B (13.5–16 km, Outer Corridor — Flat ₹69 on 5 kg, Free on 6 kg+) ──
+  { pattern: /\b(?:lal\s*chowk|lalchowk|residency\s*road|regent\s*cinema|poloview|polo\s*view)\b/i, name: "Lal Chowk", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:batamaloo|batmaloo)\b/i, name: "Batamaloo", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:jawahar\s*nagar|jawaharnagar)\b/i, name: "Jawahar Nagar", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:raj\s*bagh|rajbagh|zero\s*bridge)\b/i, name: "Rajbagh", dist: 12.0, minKg: 5 },
@@ -323,9 +323,10 @@ export async function resolveLocationFromCoordsAsync(lat: number, lng: number, w
 }
 
 export function buildResult(name: string, dist: number, source: GeocodeResult["source"], weightKg: number, lat?: number, lng?: number): GeocodeResult {
+  const effectiveKg = Math.max(2, Number(weightKg) || 2);
   if (dist <= 4.0) {
     const minKg = 2;
-    const fee = weightKg >= minKg ? 0 : 45;
+    const fee = 0;
     return {
       status: "IN_ZONE",
       name,
@@ -337,17 +338,17 @@ export function buildResult(name: string, dist: number, source: GeocodeResult["s
       source,
       isDeliverable: true,
       deliveryFee: fee,
-      message: `Zone 1 (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included ✓" : `₹${fee} Express Delivery Fee (Included from ${minKg} kg)`}`
+      message: `Zone 1 (~${dist} km from Malabagh Farm) • Express Delivery Included ✓`
     };
-  } else if (dist <= 7.0) {
+  } else if (dist <= 6.0) {
     const minKg = 3;
-    const fee = weightKg >= 3 ? 0 : (weightKg >= 2 ? 55 : 75);
+    const fee = effectiveKg >= 3 ? 0 : 79;
     return {
       status: "IN_ZONE",
       name,
       dist,
       minKg,
-      tier: "4-7km",
+      tier: "4-6km",
       lat,
       lng,
       source,
@@ -357,13 +358,13 @@ export function buildResult(name: string, dist: number, source: GeocodeResult["s
     };
   } else if (dist <= 11.5) {
     const minKg = 4;
-    const fee = weightKg >= 4 ? 0 : (weightKg >= 3 ? 69 : (weightKg >= 2 ? 89 : 130));
+    const fee = effectiveKg >= 4 ? 0 : (effectiveKg >= 3 ? 89 : 119);
     return {
       status: "IN_ZONE",
       name,
       dist,
       minKg,
-      tier: "7-11.5km",
+      tier: "6-11.5km",
       lat,
       lng,
       source,
@@ -371,21 +372,37 @@ export function buildResult(name: string, dist: number, source: GeocodeResult["s
       deliveryFee: fee,
       message: `Zone 3 (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included ✓" : `₹${fee} Express Delivery Fee (Included from ${minKg} kg)`}`
     };
-  } else if (dist <= 16.0) {
+  } else if (dist <= 13.5) {
     const minKg = 5;
-    const fee = weightKg >= 5 ? 0 : (weightKg >= 4 ? 109 : (weightKg >= 3 ? 129 : (weightKg >= 2 ? 139 : 190)));
+    const fee = effectiveKg >= 5 ? 0 : (effectiveKg >= 4 ? 119 : (effectiveKg >= 3 ? 139 : 159));
     return {
       status: "IN_ZONE",
       name,
       dist,
       minKg,
-      tier: "11.5-16km",
+      tier: "11.5-13.5km",
       lat,
       lng,
       source,
       isDeliverable: true,
       deliveryFee: fee,
-      message: `Zone 4 (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included (5 kg Family Pack) ✓" : `₹${fee} Express Delivery Fee (Included on 5 kg)`}`
+      message: `Zone 4A City Core (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included (5 kg Family Pack) ✓" : `₹${fee} Express Delivery Fee (Included on 5 kg)`}`
+    };
+  } else if (dist <= 16.0) {
+    const minKg = 6;
+    const fee = effectiveKg >= 6 ? 0 : (effectiveKg >= 5 ? 69 : (effectiveKg >= 4 ? 139 : (effectiveKg >= 3 ? 169 : 189)));
+    return {
+      status: "IN_ZONE",
+      name,
+      dist,
+      minKg,
+      tier: "13.5-16km",
+      lat,
+      lng,
+      source,
+      isDeliverable: true,
+      deliveryFee: fee,
+      message: `Zone 4B Outer Corridor (~${dist} km from Malabagh Farm) • ${fee === 0 ? "Express Delivery Included (6 kg+ Pack) ✓" : `₹${fee} Express Delivery Fee (₹69 flat on 5 kg, FREE 6 kg+)`}`
     };
   } else {
     return {

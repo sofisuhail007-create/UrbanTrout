@@ -9672,12 +9672,16 @@ export default function VendingCenterLoggerPage() {
                         <div className="flex items-center gap-1 pt-0.5 flex-wrap">
                           {[
                             { label: "Free ₹0", v: "0" },
-                            { label: "+₹35", v: "35" },
-                            { label: "+₹55", v: "55" },
+                            { label: "+₹69", v: "69" },
+                            { label: "+₹79", v: "79" },
                             { label: "+₹89", v: "89" },
-                            { label: "+₹109", v: "109" },
+                            { label: "+₹119", v: "119" },
                             { label: "+₹139", v: "139" },
-                            { label: "+₹149", v: "149" },
+                            { label: "+₹159", v: "159" },
+                            { label: "+₹169", v: "169" },
+                            { label: "+₹189", v: "189" },
+                            { label: "+₹209", v: "209" },
+                            { label: "+₹229", v: "229" },
                           ].map((chip) => (
                             <button
                               key={chip.v}

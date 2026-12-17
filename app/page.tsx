@@ -73,7 +73,7 @@ const faqs = [
   },
   {
     q: "Which areas in Srinagar do you deliver to?",
-    a: "To ensure peak live-harvest freshness with 0% ice packaging, we deliver across Srinagar up to 16 km from our Malabagh farm across 4 transparent tiers: Zone 1 (0–4 km: Malabagh, Soura, Hazratbal, Zakura, Lal Bazar — Available from 2 kg), Zone 2 (4–7 km: Hawal, Eidgah, Khanyar, Rainawari, Shalimar — Available from 3 kg), Zone 3 (7–11.5 km: Lal Chowk, Dalgate, Boulevard, Qamarwari, Nishat — Available from 4 kg), and Zone 4 (11.5–16 km: Sanat Nagar, Peerbagh, Airport Road, Nowgam, Rajbagh, Jawahar Nagar, Batamaloo, Bemina, Sonwar, Hyderpora, Rawalpora, Lasjan, Pantha Chowk — Available on 5 kg Family Pack). Standard express delivery charges apply for smaller orders. For locations beyond 16 km, fresh live-harvest counter pickup is available at our Live Vending Center in Malabagh.",
+    a: "To ensure peak live-harvest freshness with 0% ice packaging, we deliver across Srinagar up to 16 km from our Malabagh farm across 5 transparent tiers (2 kg minimum express order everywhere): Zone 1 (0–4 km: Malabagh, Soura, Hazratbal, Zakura, Lal Bazar — FREE on 2+ kg), Zone 2 (4–6 km: Hawal, Eidgah, Khanyar, Rainawari, Nowhatta — FREE on 3+ kg), Zone 3 (6–11.5 km: Rajouri Kadal, Bohri Kadal, Dalgate, Qamarwari, Khayam, Nishat — FREE on 4+ kg), Zone 4A (11.5–13.5 km: Lal Chowk, Rajbagh, Jawahar Nagar, Batamaloo, Bemina, Sonwar, Chanapora — FREE on 5+ kg), and Zone 4B (13.5–16 km: Rawalpora, Hyderpora, Peerbagh, Humhama / Airport Road, Nowgam, Pantha Chowk, Rangreth — ₹69 flat on 5 kg, FREE on 6+ kg). For 1 kg purchases or locations beyond 16 km, fresh live-harvest counter pickup is available at our Live Vending Center in Malabagh.",
   },
   {
     q: "How fresh is Urban Trout compared to market fish?",
@@ -81,7 +81,7 @@ const faqs = [
   },
   {
     q: "What is the minimum order quantity and how does pin-point delivery work?",
-    a: "Express direct farm delivery is available based on distance from our Malabagh farm: minimum 2 kg for Zone 1 (0–4 km), 3 kg for Zone 2 (4–7 km), 4 kg for Zone 3 (7–11.5 km), and 5 kg for Zone 4 (11.5–16 km). Smaller orders carry standard express delivery fees (from ₹45 in Zone 1), or can be picked up directly from our farm counter with zero charges. Simply share a Google Maps link or WhatsApp Location Pin — our Express Dispatch Partner delivers strictly to that shared GPS pin (not house numbers), handed over in person; please keep your phone reachable as no second attempt can be made, and if a delivery attempt fails, customer must collect the package manually from our Live Vending Center in Malabagh.",
+    a: "Express direct farm delivery across all Srinagar zones requires a minimum order of 2 kg. Free delivery applies from 2 kg in Zone 1 (0–4 km), 3 kg in Zone 2 (4–6 km), 4 kg in Zone 3 (6–11.5 km), 5 kg in Zone 4A (11.5–13.5 km), and 6 kg in Zone 4B (13.5–16 km; flat ₹69 on 5 kg). Smaller orders (2 kg+) carry standard distance-based express delivery fees (from ₹79 in Zone 2), while 1 kg purchases can be picked up directly from our Malabagh farm counter with zero delivery charges. Simply share a Google Maps link or WhatsApp Location Pin — our Express Dispatch Partner delivers strictly to that shared GPS pin (not house numbers), handed over in person; please keep your phone reachable as no second attempt can be made, and if a delivery attempt fails, customer must collect the package manually from our Live Vending Center in Malabagh.",
   },
   {
     q: "What payment methods do you accept?",

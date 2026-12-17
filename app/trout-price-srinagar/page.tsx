@@ -50,7 +50,7 @@ const C = {
 const priceFaqs = [
   {
     q: "What is the current rate of Rainbow Trout per kg in Srinagar for 2026?",
-    a: "At Urban Trout farm in Malabagh, Srinagar, our Premium Cleaned & Gutted Rainbow Trout is ₹580 per live kg (₹540/kg live whole fish + ₹40/kg cleaning). Packed fresh in 100% food-grade biodegradable polythene (0% ice) with fast express delivery to your shared GPS location across our 16km farm perimeter (express delivery included from 2 kg in Zone 1, 3 kg in Zone 2, 4 kg in Zone 3, and 5 kg Family Pack in Zone 4) within 90–120 minutes of harvest.",
+    a: "At Urban Trout farm in Malabagh, Srinagar, our Premium Cleaned & Gutted Rainbow Trout is ₹580 per live kg (₹540/kg live whole fish + ₹40/kg cleaning). Packed fresh in 100% food-grade biodegradable polythene (0% ice) with fast express delivery to your shared GPS location across our 16km farm perimeter (2 kg minimum express order; free delivery from 2 kg in Zone 1, 3 kg in Zone 2, 4 kg in Zone 3, 5 kg in Zone 4A, and 6 kg in Zone 4B) within 90–120 minutes of harvest.",
   },
   {
     q: "Why are market fish and IndiaMART rates higher than Urban Trout?",
@@ -58,7 +58,7 @@ const priceFaqs = [
   },
   {
     q: "What is the minimum order quantity for express delivery?",
-    a: "Express direct farm delivery is available starting from 2 kg in Zone 1 (0–4 km), 3 kg in Zone 2 (4–7 km), 4 kg in Zone 3 (7–11.5 km), and 5 kg Family Pack in Zone 4 (11.5–16 km). For smaller quantities, standard location-based express delivery fees apply.",
+    a: "Express delivery across Srinagar requires a 2 kg minimum order across all zones (1 kg walk-in pickup is available at our Malabagh counter). Free express delivery starts at 2 kg in Zone 1 (0–4 km), 3 kg in Zone 2 (4–6 km), 4 kg in Zone 3 (6–11.5 km), 5 kg in Zone 4A (11.5–13.5 km), and 6 kg in Zone 4B (13.5–16 km, with flat ₹69 on 5 kg). Standard location-based express delivery fees apply for 2+ kg orders below the free threshold.",
   },
   {
     q: "Is there any extra charge for descaling, gutting, or express delivery?",
