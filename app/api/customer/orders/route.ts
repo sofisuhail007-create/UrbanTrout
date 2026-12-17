@@ -31,9 +31,11 @@ export async function GET(req: NextRequest) {
         const { data: { user }, error: authErr } = await supabaseServer.auth.getUser(token);
         if (!authErr && user) {
           authUserId = user.id;
-          authUserEmail = user.email ? user.email.toLowerCase().trim() : null;
-          const rawPhone = user.phone || user.user_metadata?.phone || "";
-          const digits = String(rawPhone).replace(/\D/g, "").slice(-10);
+          const isEmailVerified = Boolean(user.email_confirmed_at || user.app_metadata?.provider === "google");
+          authUserEmail = (isEmailVerified && user.email) ? user.email.toLowerCase().trim() : null;
+          // NEVER trust mutable user_metadata.phone — only OTP-verified user.phone is authoritative
+          const rawVerifiedPhone = user.phone && user.phone_confirmed_at ? user.phone : "";
+          const digits = String(rawVerifiedPhone).replace(/\D/g, "").slice(-10);
           authUserPhone = digits.length === 10 ? digits : null;
         }
       } catch (_) {}
@@ -53,14 +55,15 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(50);
 
-    const safeEmail = authUserEmail ? authUserEmail.replace(/[,()%_*]/g, "") : null;
+    const safeEmail = authUserEmail ? authUserEmail.replace(/[,()%_*\\]/g, "") : null;
+    const emailPattern = safeEmail ? `%(Email: ${safeEmail})%` : null;
 
-    if (safeEmail && authUserPhone) {
+    if (emailPattern && authUserPhone) {
       query = query.or(
-        `customer_phone.eq.${authUserPhone},customer_address.ilike.%${safeEmail}%`
+        `customer_phone.eq.${authUserPhone},customer_address.ilike.${emailPattern}`
       );
-    } else if (safeEmail) {
-      query = query.ilike("customer_address", `%${safeEmail}%`);
+    } else if (emailPattern) {
+      query = query.ilike("customer_address", emailPattern);
     } else if (authUserPhone) {
       query = query.eq("customer_phone", authUserPhone);
     } else {

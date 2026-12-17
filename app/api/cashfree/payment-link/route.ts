@@ -8,6 +8,7 @@ import {
   resolveCashfreeLinkPayment,
 } from "@/lib/cashfree";
 import { createShortCashfreeUrl } from "@/lib/payRedirect";
+import { signInvoiceToken } from "@/lib/invoiceAuth";
 
 export async function POST(request: Request) {
   const authError = await requireAdminAuth(request);
@@ -64,7 +65,13 @@ export async function POST(request: Request) {
         upi_intent: true,
         payment_methods: "upi",
         notify_url: `${origin}/api/cashfree/webhook`,
-        ...(invoiceId ? { return_url: `${origin}/invoice/${encodeURIComponent(invoiceId)}` } : {}),
+        ...(invoiceId
+          ? (() => {
+              const t = signInvoiceToken(String(invoiceId));
+              const qs = t ? `?t=${encodeURIComponent(t)}` : "";
+              return { return_url: `${origin}/invoice/${encodeURIComponent(invoiceId)}${qs}` };
+            })()
+          : {}),
       },
       link_notes: {
         order_ref: rawRef,

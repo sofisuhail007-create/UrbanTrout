@@ -28,40 +28,42 @@ export async function POST(request: Request) {
     }
 
     const cleanPhone = String(lead.customer_phone).replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      return NextResponse.json({ success: false, error: "Valid 10-digit Indian phone required" }, { status: 400 });
+    }
 
+    const nowIso = new Date().toISOString();
     const payload = {
-      customer_name: lead.customer_name?.trim() || "Interested Customer",
+      customer_name: String(lead.customer_name || "Interested Customer").trim().slice(0, 80) || "Interested Customer",
       customer_phone: cleanPhone,
-      customer_email: lead.customer_email?.trim() || null,
-      customer_locality: lead.customer_locality?.trim() || null,
-      customer_address: lead.customer_address?.trim() || null,
-      customer_pincode: lead.customer_pincode?.trim() || null,
-      cart_items: lead.cart_items || [],
-      estimated_total: Number(lead.estimated_total) || 0,
-      status: lead.status || "abandoned",
-      notes: lead.notes || `Abandoned checkout (₹${lead.estimated_total || 0})`,
-      updated_at: new Date().toISOString(),
+      customer_email: lead.customer_email ? String(lead.customer_email).trim().slice(0, 100) : null,
+      customer_locality: lead.customer_locality ? String(lead.customer_locality).trim().slice(0, 100) : null,
+      customer_address: lead.customer_address ? String(lead.customer_address).trim().slice(0, 300) : null,
+      customer_pincode: lead.customer_pincode ? String(lead.customer_pincode).trim().slice(0, 12) : null,
+      cart_items: Array.isArray(lead.cart_items) ? lead.cart_items.slice(0, 25) : [],
+      estimated_total: Math.max(0, Number(lead.estimated_total) || 0),
+      status: "abandoned",
+      notes: String(lead.notes || `Abandoned checkout (₹${Number(lead.estimated_total) || 0})`).slice(0, 500),
+      updated_at: nowIso,
     };
 
-    // Check if lead(s) with this phone already exist
-    const { data: existingList } = await supabase
+    // Only update recent abandoned leads (< 2 hours) for the same phone; never delete or overwrite confirmed/paid leads
+    const twoHoursAgoIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    const { data: recentAbandoned } = await supabase
       .from("leads")
-      .select("id, created_at")
+      .select("id")
       .eq("customer_phone", cleanPhone)
-      .order("created_at", { ascending: false });
+      .eq("status", "abandoned")
+      .gte("created_at", twoHoursAgoIso)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     let primaryLeadId: string | undefined;
 
-    if (existingList && existingList.length > 0) {
-      primaryLeadId = existingList[0].id;
-      // Update the primary lead
+    if (recentAbandoned?.id) {
+      primaryLeadId = recentAbandoned.id;
       await supabase.from("leads").update(payload).eq("id", primaryLeadId);
-
-      // Clean up any extra duplicate rows for this same phone
-      if (existingList.length > 1) {
-        const duplicateIds = existingList.slice(1).map((e) => e.id);
-        await supabase.from("leads").delete().in("id", duplicateIds);
-      }
     } else {
       const { data, error } = await supabase.from("leads").insert([payload]).select("id").single();
       if (error) {
@@ -70,19 +72,23 @@ export async function POST(request: Request) {
       primaryLeadId = data?.id;
     }
 
-    // Also update customers table
+    // Insert into customers ONLY if phone does not already exist (never overwrite existing CRM records)
     try {
-      await supabase.from("customers").upsert(
-        {
+      const { data: existingCust } = await supabase
+        .from("customers")
+        .select("phone")
+        .eq("phone", cleanPhone)
+        .maybeSingle();
+      if (!existingCust) {
+        await supabase.from("customers").insert({
           phone: cleanPhone,
           name: payload.customer_name,
           locality: payload.customer_locality || "Srinagar",
           pincode: payload.customer_pincode || "190006",
           notes: payload.notes,
-          last_order_at: new Date().toISOString(),
-        },
-        { onConflict: "phone" }
-      );
+          last_order_at: nowIso,
+        });
+      }
     } catch (_) {}
 
     return NextResponse.json({ success: true, leadId: primaryLeadId });

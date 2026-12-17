@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
+import { recordAuditLog, resolveActorFromRequest } from "@/lib/auditLog";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -224,7 +225,7 @@ export async function POST(req: NextRequest) {
 
 // ─── DELETE: Delete a mortality log by ID ───
 export async function DELETE(req: NextRequest) {
-  const authError = await requireAdminAuth(req);
+  const authError = await requireSuperAdminAuth(req);
   if (authError) return authError;
 
   try {
@@ -245,8 +246,23 @@ export async function DELETE(req: NextRequest) {
 
     // 2. Delete from app_settings
     const current = await getStoredMortalityLedger();
+    const removed = current.find((e) => e.id === id);
     const filtered = current.filter((e) => e.id !== id);
     await saveStoredMortalityLedger(filtered);
+
+    try {
+      const actor = await resolveActorFromRequest(req);
+      await recordAuditLog({
+        action: "DELETE_ENTRY",
+        entity_type: "aquarium_stock",
+        entity_id: id,
+        actor_name: actor.actor_name,
+        actor_email: actor.actor_email,
+        actor_role: actor.actor_role,
+        summary: `Deleted aquarium mortality log ${id}`,
+        previous_snapshot: removed || { id },
+      });
+    } catch (_) {}
 
     return NextResponse.json({ success: true });
   } catch (err: any) {

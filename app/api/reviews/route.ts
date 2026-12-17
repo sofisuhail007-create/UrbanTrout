@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import fs from "fs";
 import path from "path";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
 import {
   getGoogleReviewsData,
   DEFAULT_REVIEWS,
@@ -259,6 +259,12 @@ export async function POST(request: Request) {
         value: String(apiKey).trim(),
         description: "Google Cloud Places API key for auto-synchronization",
       });
+    }
+
+    // Modifying Google Places API key, URLs, Place ID, or global rating overrides requires Super Admin
+    if (apiKey || placeId || reviewUrl || mapsUrl || reviewCount !== undefined || rating !== undefined) {
+      const superErr = await requireSuperAdminAuth(request);
+      if (superErr) return superErr;
     }
 
     // Upsert into Supabase app_settings

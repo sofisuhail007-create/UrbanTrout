@@ -6,7 +6,6 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCustomerAuth, SavedCustomerProfile } from "@/context/CustomerAuthContext";
 import { useCart } from "@/context/CartContext";
-import { VAPID_PUBLIC_KEY, urlBase64ToUint8Array, serializePushSubscription } from "@/lib/vapidKeys";
 import toast from "react-hot-toast";
 
 const SRINAGAR_LOCALITIES = [
@@ -49,12 +48,7 @@ export default function CustomerAccountPage() {
   const { addItem, openCart } = useCart();
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<"orders" | "address" | "notifications">("orders");
-
-  // Push Notifications state
-  const [pushPermission, setPushPermission] = useState<NotificationPermission | "unsupported">("default");
-  const [pushSubscribed, setPushSubscribed] = useState(false);
-  const [isPushLoading, setIsPushLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"orders" | "address">("orders");
 
   // Orders state
   const [orders, setOrders] = useState<any[]>([]);
@@ -189,149 +183,6 @@ export default function CustomerAccountPage() {
       openCart();
     } else {
       toast.error("Could not add items to cart.");
-    }
-  };
-
-  // Check Web Push status on mount
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setPushPermission(Notification.permission);
-      if ("serviceWorker" in navigator && "PushManager" in window) {
-        // Ensure SW is registered
-        navigator.serviceWorker.getRegistration().then((reg) => {
-          if (!reg) {
-            navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-          }
-        });
-
-        const readyTimeout = new Promise<ServiceWorkerRegistration>((_, reject) =>
-          setTimeout(() => reject(new Error("Timeout")), 4000)
-        );
-        Promise.race([navigator.serviceWorker.ready, readyTimeout])
-          .then(async (reg: any) => {
-            if (reg?.pushManager) {
-              const sub = await reg.pushManager.getSubscription();
-              setPushSubscribed(Boolean(sub));
-              // If permission is already granted on iOS but sub was not recorded, auto-subscribe
-              if (!sub && Notification.permission === "granted" && VAPID_PUBLIC_KEY) {
-                try {
-                  const newSub = await reg.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-                  });
-                  if (newSub) {
-                    setPushSubscribed(true);
-                    await fetch("/api/push/subscribe", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        subscription: serializePushSubscription(newSub),
-                        phone: savedProfile?.phone || addressForm.phone,
-                        email: user?.email || savedProfile?.email,
-                        userId: user?.id,
-                      }),
-                    });
-                  }
-                } catch (_) {}
-              }
-            }
-          })
-          .catch(() => {});
-      }
-    } else {
-      setPushPermission("unsupported");
-    }
-  }, [user, savedProfile, addressForm.phone]);
-
-  const handleEnablePush = async () => {
-    const vapidKey = VAPID_PUBLIC_KEY;
-    if (!vapidKey) {
-      toast.error("VAPID public key not configured.");
-      return;
-    }
-    setIsPushLoading(true);
-    try {
-      const permission = await Notification.requestPermission();
-      setPushPermission(permission);
-      if (permission !== "granted") {
-        toast.error("Notification permission was not granted.");
-        setIsPushLoading(false);
-        return;
-      }
-
-      // Ensure SW registration exists
-      let reg: ServiceWorkerRegistration | undefined = await navigator.serviceWorker.getRegistration();
-      if (!reg) {
-        reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      }
-
-      const readyTimeout = new Promise<ServiceWorkerRegistration>((_, reject) =>
-        setTimeout(() => reject(new Error("Service Worker activation timeout. Please refresh and try again.")), 7000)
-      );
-      const activeReg = (await Promise.race([navigator.serviceWorker.ready, readyTimeout]).catch(() => reg)) || reg;
-
-      if (!activeReg || !activeReg.pushManager) {
-        throw new Error("Push notifications are not supported or ready on this browser.");
-      }
-
-      let sub = await activeReg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await activeReg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        });
-      }
-
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: serializePushSubscription(sub),
-          phone: savedProfile?.phone || addressForm.phone,
-          email: user?.email || savedProfile?.email,
-          userId: user?.id,
-        }),
-      });
-
-      if (res.ok) {
-        setPushSubscribed(true);
-        toast.success("Push notifications enabled on this device! 🐟");
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast.error(data.error || "Failed to register notifications.");
-      }
-    } catch (err: any) {
-      console.error("Account push subscription error:", err);
-      toast.error(err.message || "Failed to subscribe to notifications.");
-    } finally {
-      setIsPushLoading(false);
-    }
-  };
-
-  const handleSendTestPush = async () => {
-    try {
-      if (!("serviceWorker" in navigator)) return;
-      let reg = await navigator.serviceWorker.getRegistration();
-      if (!reg) {
-        reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      }
-      const readyTimeout = new Promise<ServiceWorkerRegistration>((_, reject) =>
-        setTimeout(() => reject(new Error("Service Worker timeout")), 4000)
-      );
-      const activeReg = (await Promise.race([navigator.serviceWorker.ready, readyTimeout]).catch(() => reg)) || reg;
-
-      if (activeReg && activeReg.showNotification) {
-        await activeReg.showNotification("Urban Trout Test Alert 🐟", {
-          body: "Web Push is working! You will receive live harvest and delivery updates.",
-          icon: "/icon-192.png",
-          badge: "/icon-192.png",
-          data: { url: "/account" },
-          vibrate: [100, 50, 100],
-        } as any);
-        toast.success("Test notification displayed on your device!");
-      }
-    } catch (err: any) {
-      toast.error(err.message || "Test notification error.");
     }
   };
 
@@ -482,7 +333,7 @@ export default function CustomerAccountPage() {
               </div>
 
               {/* Benefits Pills */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-left">
                   <div className="text-lg mb-1">⚡</div>
                   <div className="text-xs font-bold text-white font-['Space_Grotesk']">1-Tap Reorder</div>
@@ -492,11 +343,6 @@ export default function CustomerAccountPage() {
                   <div className="text-lg mb-1">📍</div>
                   <div className="text-xs font-bold text-white font-['Space_Grotesk']">Saved Address</div>
                   <div className="text-[11px] text-slate-400 mt-0.5">Fast checkout for saved addresses</div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-left">
-                  <div className="text-lg mb-1">🔔</div>
-                  <div className="text-xs font-bold text-white font-['Space_Grotesk']">Live Harvest Alerts</div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Push notifications when catch is ready</div>
                 </div>
               </div>
 
@@ -548,18 +394,6 @@ export default function CustomerAccountPage() {
           >
             Saved Srinagar Address
             {activeTab === "address" && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab("notifications")}
-            className={`pb-3 px-4 font-['Space_Grotesk'] text-sm font-bold transition-all relative cursor-pointer ${
-              activeTab === "notifications" ? "text-cyan-400" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Push Alerts {pushSubscribed ? "🔔" : ""}
-            {activeTab === "notifications" && (
               <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
             )}
           </button>
@@ -803,90 +637,6 @@ export default function CustomerAccountPage() {
                 </button>
               </div>
             </form>
-          </div>
-        )}
-
-        {/* ── TAB 3: PUSH ALERTS ── */}
-        {activeTab === "notifications" && (
-          <div className="p-6 rounded-2xl bg-slate-950/70 border border-slate-800 shadow-xl space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
-              <div>
-                <h2 className="text-base font-bold text-white font-['Space_Grotesk']">
-                  Morning Harvest &amp; Order Push Alerts
-                </h2>
-                <p className="text-xs text-slate-400 font-['Manrope'] mt-0.5">
-                  Receive instant notifications when fresh trout is harvested at Malabagh or dispatched for delivery.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    pushSubscribed ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                  }`}
-                />
-                <span className="text-xs font-mono font-medium text-slate-300">
-                  {pushSubscribed ? "Active on this Device ✓" : "Not Active"}
-                </span>
-              </div>
-            </div>
-
-            {/* Status & Actions */}
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
-                <h3 className="text-xs font-bold text-cyan-300 uppercase tracking-wider font-['Space_Grotesk']">
-                  Device Status
-                </h3>
-                <p className="text-xs text-slate-300 leading-relaxed font-['Manrope']">
-                  {pushPermission === "unsupported"
-                    ? "Push notifications are not supported on this browser."
-                    : pushSubscribed
-                    ? "This device is registered to receive instant harvest alerts and live dispatch updates."
-                    : "Notifications are not active yet on this device. Click below to enable."}
-                </p>
-
-                <div className="pt-1 flex flex-wrap gap-2">
-                  {!pushSubscribed ? (
-                    <button
-                      type="button"
-                      onClick={handleEnablePush}
-                      disabled={isPushLoading}
-                      className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-cyan-500/20"
-                    >
-                      {isPushLoading ? "Enabling…" : "Enable Push Alerts 🔔"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleSendTestPush}
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
-                    >
-                      Test Alert on My Device 📲
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
-                <h3 className="text-xs font-bold text-cyan-300 uppercase tracking-wider font-['Space_Grotesk']">
-                  What You&apos;ll Receive
-                </h3>
-                <ul className="text-xs text-slate-300 space-y-2 font-['Manrope']">
-                  <li className="flex items-center gap-2">
-                    <span>🐟</span>
-                    <span><strong>Daily Fresh Harvest:</strong> First alerts when morning trout is pulled.</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span>🛵</span>
-                    <span><strong>Live Dispatch:</strong> Alerts when your fresh harvest leaves Malabagh.</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span>⚡</span>
-                    <span><strong>Weekend Catch Deals:</strong> Exclusive flash discounts for regulars.</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
           </div>
         )}
       </div>

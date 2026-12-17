@@ -186,6 +186,7 @@ export const SRINAGAR_LOCALITY_CATALOG: LocalityData[] = [
   { name: "Qamarwari", aliases: ["qamarwari", "qamar wari", "kamarwari", "qamarwari chowk"], lat: 34.0880, lng: 74.7780, pincode: "190010", distKm: 9.5, tier: "zone3", minKgFree: 4 },
   { name: "Nishat", aliases: ["nishat", "nishat bagh", "brein", "brain"], lat: 34.1230, lng: 74.8780, pincode: "190019", distKm: 8.0, tier: "zone3", minKgFree: 4 },
   { name: "Harwan", aliases: ["harwan", "harwan garden", "dara"], lat: 34.1650, lng: 74.8980, pincode: "190023", distKm: 9.5, tier: "zone3", minKgFree: 4 },
+  { name: "Tulip Garden / Cheshmashahi", aliases: ["tulip garden", "indira gandhi tulip", "cheshmashahi", "chashma shahi", "chashmashahi", "botanical garden", "kralsangri", "pari mahal", "parimahal", "gupt ganga", "lalit grand palace", "centaur", "skicc"], lat: 34.0955, lng: 74.8805, pincode: "190001", distKm: 13.5, tier: "zone4", minKgFree: 5 },
 
   // ─── ZONE 4 (11.5 to 16.0 km — South Corridor, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam — Express on 5 kg) ───
   { name: "Batamaloo", aliases: ["batamaloo", "batamalo", "batmaloo"], lat: 34.0740, lng: 74.7920, pincode: "190009", distKm: 11.8, tier: "zone4", minKgFree: 5 },
@@ -245,7 +246,10 @@ export function calculateDistance(lat1: number, lon1: number, lat2: number, lon2
   const destLon = isLat1Farm ? lon2 : lon1;
 
   // 1. Dal Lake / Boulevard / Cheshmashahi / Tulip Garden corridor (South-East of Dal Lake):
-  // Water barrier forces all vehicles to drive all the way around Dal Lake / Foreshore / Boulevard (~1.62x road detour factor).
+  // Water barrier forces all vehicles to drive around Dal Lake; South-East foothill bypasses (Tulip Garden, Cheshmashahi, Pari Mahal) add extra road distance (~1.90x).
+  if (destLat <= 34.115 && destLon >= 74.855) {
+    return aerial * 1.90;
+  }
   const isEastOfDalLake = (destLon >= 74.845 && destLat <= 34.135) || (destLat <= 34.100 && destLon >= 74.838);
   if (isEastOfDalLake) {
     return aerial * 1.62;
@@ -307,8 +311,14 @@ export function evaluateDeliveryZone(params: {
   let isDeliverable = false;
   let displayName = "";
 
-  // 1. If GPS coordinates provided, use exact distance
-  if (coords && coords.lat && coords.lng) {
+  // 1. If valid non-zero GPS coordinates provided, use exact distance
+  const hasFiniteCoords =
+    coords &&
+    Number.isFinite(coords.lat) &&
+    Number.isFinite(coords.lng) &&
+    coords.lat !== 0 &&
+    coords.lng !== 0;
+  if (hasFiniteCoords) {
     const geo = resolveLocationFromCoords(coords.lat, coords.lng, weightKg);
     dist = geo.dist;
     displayName = geo.name;
@@ -320,16 +330,18 @@ export function evaluateDeliveryZone(params: {
     displayName = geo.name;
     isDeliverable = geo.isDeliverable;
   } else {
-    // Default fallback
-    dist = 2.0;
-    matchedLoc = SRINAGAR_LOCALITY_CATALOG[0];
-    displayName = "Malabagh & Nearby";
-    isDeliverable = true;
+    // Missing location/coords: mark undeliverable rather than silently defaulting to Zone 1
+    dist = 0;
+    matchedLoc = undefined;
+    displayName = "Location Not Verified";
+    isDeliverable = false;
   }
 
-  // Determine tier based on exact distance
+  // Determine tier based on exact distance AND resolved deliverability
   let tierId: "zone1" | "zone2" | "zone3" | "zone4" | "out_of_zone";
-  if (dist <= 4.0) {
+  if (!isDeliverable) {
+    tierId = "out_of_zone";
+  } else if (dist <= 4.0) {
     tierId = "zone1";
   } else if (dist <= 7.0) {
     tierId = "zone2";

@@ -54,13 +54,16 @@ export async function POST(request: Request) {
       }
     }
 
-    // 2. Validate Google reCAPTCHA if token provided
-    if (token) {
+    // 2. Validate Google reCAPTCHA if token provided (fail closed on verification error)
+    if (token && RECAPTCHA_SECRET) {
       try {
         const verifyRes = await fetch("https://www.google.com/recaptcha/api/siteverify", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `secret=${RECAPTCHA_SECRET}&response=${token}`,
+          body: new URLSearchParams({
+            secret: RECAPTCHA_SECRET,
+            response: String(token),
+          }).toString(),
         });
         const verifyData = await verifyRes.json();
         if (!verifyData.success || (verifyData.score !== undefined && verifyData.score < 0.3)) {
@@ -70,11 +73,27 @@ export async function POST(request: Request) {
           );
         }
       } catch (recaptchaErr) {
-        console.warn("reCAPTCHA check warning:", recaptchaErr);
+        console.error("reCAPTCHA check error:", recaptchaErr);
+        return NextResponse.json(
+          { success: false, error: "Security verification failed. Please retry." },
+          { status: 502 }
+        );
       }
     }
 
     const cleanPhone = String(phone).replace(/\D/g, "").slice(-10);
+    const fakeSeqs = ["1234567890", "0123456789", "9876543210", "0987654321", "9898989898", "9191919191", "9090909090", "9999900000"];
+    if (
+      !/^[6-9]\d{9}$/.test(cleanPhone) ||
+      /^(\d)\1{9}$/.test(cleanPhone) ||
+      fakeSeqs.includes(cleanPhone) ||
+      new Set(cleanPhone.split("")).size < 4
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Please provide a valid 10-digit Indian mobile number." },
+        { status: 400 }
+      );
+    }
     const guests = Math.max(1, parseInt(String(guest_count || 1), 10));
     const purpose = visit_purpose || "Live Trout Purchase / Viewing";
     const nowIso = new Date().toISOString();
@@ -156,18 +175,26 @@ export async function POST(request: Request) {
       }
     }
 
-    // 5. Upsert to customers table for CRM tracking
+    // 5. Insert customer record ONLY if not already present (never overwrite existing customer profile/timestamps unauthenticated)
     try {
-      await supabase.from("customers").upsert({
-        phone: cleanPhone,
-        name: newVisit.visitor_name,
-        locality: "Srinagar (Farm Visitor)",
-        pincode: "190006",
-        notes: `[Farm Visit Pre-Notified] Date: ${newVisit.visit_date} (${newVisit.time_slot}) | ${newVisit.guest_count} Guests | Purpose: ${newVisit.visit_purpose}`,
-        last_order_at: nowIso,
-      }, { onConflict: "phone" });
+      const { data: existingCustomer } = await supabase
+        .from("customers")
+        .select("phone")
+        .eq("phone", cleanPhone)
+        .maybeSingle();
+
+      if (!existingCustomer) {
+        await supabase.from("customers").insert({
+          phone: cleanPhone,
+          name: newVisit.visitor_name,
+          locality: "Srinagar (Farm Visitor)",
+          pincode: "190006",
+          notes: `[Farm Visit Pre-Notified] Date: ${newVisit.visit_date} (${newVisit.time_slot}) | ${newVisit.guest_count} Guests | Purpose: ${newVisit.visit_purpose}`,
+          last_order_at: nowIso,
+        });
+      }
     } catch (custErr) {
-      console.warn("Customers upsert notice:", custErr);
+      console.warn("Customers insert notice:", custErr);
     }
 
     // 6. Instant Telegram Alert

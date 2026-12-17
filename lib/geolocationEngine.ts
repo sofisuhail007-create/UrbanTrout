@@ -42,6 +42,9 @@ export function calculateHaversineDistance(lat1: number, lon1: number, lat2: num
   const destLon = isLat1Farm ? lon2 : lon1;
 
   // 1. Dal Lake / Boulevard / Cheshmashahi / Tulip Garden corridor (South-East of Dal Lake):
+  if (destLat <= 34.115 && destLon >= 74.855) {
+    return aerial * 1.90;
+  }
   const isEastOfDalLake = (destLon >= 74.845 && destLat <= 34.135) || (destLat <= 34.100 && destLon >= 74.838);
   if (isEastOfDalLake) {
     return aerial * 1.62;
@@ -142,7 +145,8 @@ export const CORE_IN_ZONE_AREAS: Array<{ pattern: RegExp; name: string; dist: nu
   // ── Zone 4: South Corridor, Rajbagh, Jawahar Nagar, Batamaloo, Sanat Nagar, Peerbagh, Airport Rd, Nowgam (11.5–16 km, Included on 5 kg) ──
   { pattern: /\b(?:batamaloo|batmaloo)\b/i, name: "Batamaloo", dist: 11.8, minKg: 5 },
   { pattern: /\b(?:jawahar\s*nagar|jawaharnagar)\b/i, name: "Jawahar Nagar", dist: 11.8, minKg: 5 },
-  { pattern: /\b(?:raj\s*bagh|rajbagh)\b/i, name: "Rajbagh", dist: 12.0, minKg: 5 },
+  { pattern: /\b(?:raj\s*bagh|rajbagh|zero\s*bridge)\b/i, name: "Rajbagh", dist: 12.0, minKg: 5 },
+  { pattern: /\b(?:tulip\s*garden|indira\s*gandhi\s*tulip|cheshma\s*shahi|cheshmashahi|chashma\s*shahi|botanical\s*garden|kralsangri|pari\s*mahal|parimahal|gupt\s*ganga|lalit\s*grand|centaur|skicc)\b/i, name: "Tulip Garden / Cheshmashahi", dist: 13.5, minKg: 5 },
   { pattern: /\b(?:wazir\s*bagh|wazirbagh)\b/i, name: "Wazir Bagh", dist: 12.7, minKg: 5 },
   { pattern: /\b(?:sonwar|sonawar|sona\s*war)\b/i, name: "Sonwar", dist: 12.9, minKg: 5 },
   { pattern: /\b(?:bemina)\b/i, name: "Bemina", dist: 12.5, minKg: 5 },

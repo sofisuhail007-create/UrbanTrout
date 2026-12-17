@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
 import { recordAuditLog, resolveActorFromRequest } from "@/lib/auditLog";
 
 export const dynamic = "force-dynamic";
@@ -544,13 +544,26 @@ export async function POST(request: Request) {
       );
     }
 
+    const isSuperAdmin = (await requireSuperAdminAuth(request)) === null;
+    const todayIst = getIstTodayDate();
+    if (!isSuperAdmin && entry_date && String(entry_date).trim() !== todayIst) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Access denied: Sales staff can only add entries for today. Contact Super Admin for past dates.",
+        },
+        { status: 403 }
+      );
+    }
+
     const parsedWeight = parseFloat(weight_kg);
     const parsedRate = parseFloat(rate_per_kg) || 580;
     const parsedPaid = parseFloat(amount_paid);
     const calculatedExpected = Math.round(parsedWeight * parsedRate);
-    const expected = body.expected_amount !== undefined && body.expected_amount !== null
-      ? parseFloat(body.expected_amount)
-      : calculatedExpected;
+    const expected =
+      isSuperAdmin && body.expected_amount !== undefined && body.expected_amount !== null
+        ? parseFloat(body.expected_amount)
+        : calculatedExpected;
     const isCreditSale =
       (payment_mode || "").toLowerCase().includes("credit") ||
       (payment_mode || "").toLowerCase().includes("khata") ||
@@ -558,7 +571,7 @@ export async function POST(request: Request) {
       (Number(custom_fields?.balance_amount) > 0);
     const discount = isCreditSale
       ? 0
-      : body.discount_amount !== undefined && body.discount_amount !== null
+      : isSuperAdmin && body.discount_amount !== undefined && body.discount_amount !== null
       ? parseFloat(body.discount_amount)
       : Math.max(0, expected - parsedPaid);
     const isDeliv = Boolean(custom_fields?.is_delivery || custom_fields?.order_channel === "delivery" || body.order_channel === "delivery");
@@ -566,10 +579,16 @@ export async function POST(request: Request) {
     const netFishForRate = isDeliv ? Math.max(0, parsedPaid - riderCost) : parsedPaid;
     const effectiveRate = parsedWeight > 0 ? (netFishForRate > 0 ? Math.round((netFishForRate / parsedWeight) * 10) / 10 : parsedRate) : parsedRate;
 
+    const actor = await resolveActorFromRequest(request, logged_by);
+    const resolvedLoggedBy =
+      actor.actor_email !== "unknown"
+        ? normalizeStaffName(actor.actor_name)
+        : normalizeStaffName(logged_by);
+
     const now = new Date();
     const entry: VendingSalesEntry = {
       id: crypto.randomUUID(),
-      entry_date: entry_date || getIstTodayDate(),
+      entry_date: isSuperAdmin && entry_date ? String(entry_date).trim() : todayIst,
       entry_time: entry_time || getIstTimeString(),
       weight_kg: parsedWeight,
       product_type: product_type || "Gutted",
@@ -585,7 +604,7 @@ export async function POST(request: Request) {
         effective_rate: effectiveRate,
         self_cleaned: Boolean(body.self_cleaned ?? custom_fields?.self_cleaned),
       },
-      logged_by: normalizeStaffName(logged_by),
+      logged_by: resolvedLoggedBy,
       notes: notes || "",
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
@@ -662,10 +681,32 @@ export async function PUT(request: Request) {
 
   try {
     const body = await request.json();
-    const { id, updates } = body;
+    const id = body.id;
+    const rawUpdates = body.updates;
 
-    if (!id || !updates) {
+    if (!id || !rawUpdates || typeof rawUpdates !== "object") {
       return NextResponse.json({ success: false, error: "Missing id or updates" }, { status: 400 });
+    }
+
+    const ALLOWED_SALE_FIELDS = new Set([
+      "entry_date",
+      "entry_time",
+      "weight_kg",
+      "product_type",
+      "rate_per_kg",
+      "amount_paid",
+      "payment_mode",
+      "notes",
+      "self_cleaned",
+      "custom_fields",
+      "expected_amount",
+      "discount_amount",
+    ]);
+    const updates: Record<string, any> = {};
+    for (const k of Object.keys(rawUpdates)) {
+      if (ALLOWED_SALE_FIELDS.has(k) && rawUpdates[k] !== undefined) {
+        updates[k] = rawUpdates[k];
+      }
     }
 
     // ── Staff past-entry edit restriction ──────────────────────────────────
@@ -717,11 +758,12 @@ export async function PUT(request: Request) {
       existingRow = fallbackList.find((e) => e.id === id) || null;
     }
 
-    if (!isRootOwner && !isStaffAdmin) {
+    const canBypassDateLock = isRootOwner || isStaffAdmin || (await requireSuperAdminAuth(request)) === null;
+    if (!canBypassDateLock) {
       const istToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
       const existingDate = existingRow?.entry_date || null;
 
-      if (existingDate && existingDate !== istToday) {
+      if (!existingDate || existingDate !== istToday) {
         return NextResponse.json(
           {
             success: false,
@@ -731,33 +773,85 @@ export async function PUT(request: Request) {
         );
       }
 
-      if (updates.entry_date && updates.entry_date !== istToday) {
+      if (updates.entry_date !== undefined && updates.entry_date !== istToday) {
         return NextResponse.json(
           {
             success: false,
-            error: "Access denied: Staff cannot change entry date to a past date.",
+            error: "Access denied: Staff cannot change or clear entry date.",
           },
           { status: 403 }
         );
       }
-    }
 
-    if (updates.weight_kg !== undefined && updates.rate_per_kg !== undefined) {
-      const w = parseFloat(updates.weight_kg);
-      const r = parseFloat(updates.rate_per_kg);
-      const paid = updates.amount_paid !== undefined ? parseFloat(updates.amount_paid) : 0;
-      updates.expected_amount = updates.expected_amount !== undefined ? parseFloat(updates.expected_amount) : Math.round(w * r);
-      updates.discount_amount = Math.max(0, updates.expected_amount - paid);
-      if (w > 0 && paid > 0) {
-        updates.custom_fields = {
-          ...(updates.custom_fields || {}),
-          effective_rate: Math.round((paid / w) * 10) / 10,
-        };
+      // Prevent non-super-admin callers from overriding expected/discount or protected custom_fields
+      delete updates.expected_amount;
+      delete updates.discount_amount;
+      if (updates.custom_fields && typeof updates.custom_fields === "object") {
+        const PROTECTED_CF_KEYS = [
+          "expected_amount",
+          "discount_amount",
+          "effective_rate",
+          "is_surplus",
+          "balance_status",
+          "balance_amount",
+          "balance_ref_id",
+          "cashfree_payment_id",
+          "order_id",
+          "order_number",
+          "source",
+          "edit_history",
+        ];
+        const safeCf = { ...updates.custom_fields };
+        for (const pk of PROTECTED_CF_KEYS) {
+          delete safeCf[pk];
+        }
+        updates.custom_fields = safeCf;
       }
     }
 
+    if (updates.weight_kg !== undefined) {
+      const parsedW = parseFloat(updates.weight_kg);
+      if (!Number.isFinite(parsedW) || parsedW <= 0) {
+        return NextResponse.json({ success: false, error: "Weight must be greater than 0." }, { status: 400 });
+      }
+      updates.weight_kg = parsedW;
+    }
+    if (updates.rate_per_kg !== undefined) {
+      const parsedR = parseFloat(updates.rate_per_kg);
+      if (!Number.isFinite(parsedR) || parsedR <= 0) {
+        return NextResponse.json({ success: false, error: "Rate per kg must be greater than 0." }, { status: 400 });
+      }
+      updates.rate_per_kg = parsedR;
+    }
+    if (updates.amount_paid !== undefined) {
+      const parsedP = parseFloat(updates.amount_paid);
+      if (!Number.isFinite(parsedP) || parsedP < 0) {
+        return NextResponse.json({ success: false, error: "Amount paid must be non-negative." }, { status: 400 });
+      }
+      updates.amount_paid = parsedP;
+    }
+
+    if (updates.weight_kg !== undefined || updates.rate_per_kg !== undefined || updates.amount_paid !== undefined) {
+      const w = updates.weight_kg !== undefined ? Number(updates.weight_kg) : Number(existingRow?.weight_kg || 0);
+      const r = updates.rate_per_kg !== undefined ? Number(updates.rate_per_kg) : Number(existingRow?.rate_per_kg || 580);
+      const paid = updates.amount_paid !== undefined ? Number(updates.amount_paid) : Number(existingRow?.amount_paid || 0);
+      updates.expected_amount =
+        canBypassDateLock && updates.expected_amount !== undefined
+          ? parseFloat(updates.expected_amount)
+          : Math.round(w * r);
+      updates.discount_amount =
+        canBypassDateLock && updates.discount_amount !== undefined
+          ? parseFloat(updates.discount_amount)
+          : Math.max(0, updates.expected_amount - paid);
+      updates.custom_fields = {
+        ...(updates.custom_fields || {}),
+        expected_amount: updates.expected_amount,
+        discount_amount: updates.discount_amount,
+        ...(w > 0 && paid > 0 ? { effective_rate: Math.round((paid / w) * 10) / 10 } : {}),
+      };
+    }
+
     updates.updated_at = new Date().toISOString();
-    if (updates.logged_by) updates.logged_by = normalizeStaffName(updates.logged_by);
 
     // Compute detailed audit diff
     const changes: Record<string, { from: any; to: any }> = {};
@@ -925,39 +1019,49 @@ export async function DELETE(request: Request) {
   // ── can_delete Permission Check ──────────────────────────────────────────
   // After confirming the user is on the whitelist, verify they have can_delete=true.
   // Root owners always bypass. All other staff must have can_delete explicitly set.
+  let isRootOrSuperAdmin = false;
   try {
+    const isSuper = (await requireSuperAdminAuth(request)) === null;
+    if (isSuper) isRootOrSuperAdmin = true;
     const authHeader = request.headers.get("authorization") || request.headers.get("Authorization");
     if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
       const bearerToken = authHeader.substring(7).trim();
-      const { data: { user } } = await supabase.auth.getUser(bearerToken);
-      if (user?.email) {
-        const userEmail = user.email.toLowerCase().trim();
-        // Root owners can always delete
-        if (!ROOT_OWNER_EMAILS.includes(userEmail)) {
-          // Fetch staff_permissions and check can_delete
-          const { data: staffRow } = await supabase
-            .from("app_settings")
-            .select("value")
-            .eq("key", "staff_permissions")
-            .maybeSingle();
+      const { data: { user }, error: userErr } = await supabase.auth.getUser(bearerToken);
+      if (userErr || !user?.email) {
+        return NextResponse.json(
+          { success: false, error: "Unauthorized: Invalid session for delete operation." },
+          { status: 403 }
+        );
+      }
+      const userEmail = user.email.toLowerCase().trim();
+      if (ROOT_OWNER_EMAILS.includes(userEmail)) {
+        isRootOrSuperAdmin = true;
+      } else {
+        // Fetch staff_permissions and check can_delete
+        const { data: staffRow } = await supabase
+          .from("app_settings")
+          .select("value")
+          .eq("key", "staff_permissions")
+          .maybeSingle();
 
-          if (staffRow?.value) {
-            const staffList = JSON.parse(staffRow.value);
-            const member = Array.isArray(staffList)
-              ? staffList.find((s: any) => s.email?.toLowerCase().trim() === userEmail)
-              : null;
-            if (!member || member.permissions?.can_delete !== true) {
-              return NextResponse.json(
-                { success: false, error: "Access denied: You do not have delete permission. Please ask the admin to enable it." },
-                { status: 403 }
-              );
-            }
-          } else {
+        if (staffRow?.value) {
+          const staffList = JSON.parse(staffRow.value);
+          const member = Array.isArray(staffList)
+            ? staffList.find((s: any) => s.email?.toLowerCase().trim() === userEmail)
+            : null;
+          if (!member || member.permissions?.can_delete !== true) {
             return NextResponse.json(
-              { success: false, error: "Access denied: Staff delete permissions not configured." },
+              { success: false, error: "Access denied: You do not have delete permission. Please ask the admin to enable it." },
               { status: 403 }
             );
           }
+          const r = String(member.role || "").toLowerCase().trim();
+          if (r === "super_admin" || r === "admin") isRootOrSuperAdmin = true;
+        } else {
+          return NextResponse.json(
+            { success: false, error: "Access denied: Staff delete permissions not configured." },
+            { status: 403 }
+          );
         }
       }
     }
@@ -978,7 +1082,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: "Missing id" }, { status: 400 });
     }
 
-    // Fetch existing entry for audit preservation
+    // Fetch existing entry for audit preservation & date lock
     let existingRow: any = null;
     try {
       const { data: dbRow } = await supabase
@@ -992,6 +1096,16 @@ export async function DELETE(request: Request) {
     if (!existingRow) {
       const fallbackList = await getFallbackEntries();
       existingRow = fallbackList.find((e) => e.id === id) || null;
+    }
+
+    if (!isRootOrSuperAdmin) {
+      const istToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      if (!existingRow?.entry_date || existingRow.entry_date !== istToday) {
+        return NextResponse.json(
+          { success: false, error: "Access denied: Staff can only delete today's entries." },
+          { status: 403 }
+        );
+      }
     }
 
     try {
@@ -1030,15 +1144,15 @@ export async function DELETE(request: Request) {
 
 // ─── PATCH: Manage Custom Columns ───────────────────────────────────────────
 export async function PATCH(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
     const body = await request.json();
     const { customColumns } = body;
 
-    if (!Array.isArray(customColumns)) {
-      return NextResponse.json({ success: false, error: "customColumns must be an array" }, { status: 400 });
+    if (!Array.isArray(customColumns) || customColumns.length > 50) {
+      return NextResponse.json({ success: false, error: "customColumns must be a valid array (max 50)" }, { status: 400 });
     }
 
     await saveCustomColumns(customColumns);

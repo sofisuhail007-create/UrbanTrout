@@ -5,6 +5,7 @@ import { requireSuperAdminAuth } from "@/lib/adminAuth";
 import {
   answerCallbackQuery,
   escapeHtml,
+  getDynamicChatId,
   sendTelegramMessage,
 } from "@/lib/telegram";
 
@@ -105,7 +106,7 @@ async function generateStatusReport(): Promise<string> {
     }) : "");
     const cust = e.custom_fields?.customer_name ? ` (${escapeHtml(String(e.custom_fields.customer_name))})` : "";
     const prod = e.product_type || "Gutted";
-    return `  ${i + 1}. <i>${t}</i> — <b>${w.toFixed(2)} Kg</b> ${escapeHtml(prod)}${cust} • <b>₹${p.toLocaleString("en-IN")}</b> [${payIcon}]`;
+    return `  ${i + 1}. <i>${escapeHtml(String(t))}</i> — <b>${w.toFixed(2)} Kg</b> ${escapeHtml(prod)}${cust} • <b>₹${p.toLocaleString("en-IN")}</b> [${payIcon}]`;
   });
 
   // 3. Fetch today's website / delivery orders
@@ -208,10 +209,11 @@ export async function POST(request: Request) {
       const msg = update.message;
       const rawText: string = (msg.text || msg.caption || "").trim();
       const chatId = msg.chat.id;
-      const allowedChatId = process.env.TELEGRAM_CHAT_ID ? String(process.env.TELEGRAM_CHAT_ID).trim() : "";
+      const envChatId = process.env.TELEGRAM_CHAT_ID ? String(process.env.TELEGRAM_CHAT_ID).trim() : "";
+      const allowedChatId = envChatId || String((await getDynamicChatId()) || "").trim();
 
-      if (allowedChatId && String(chatId) !== allowedChatId) {
-        console.warn(`[telegram-webhook] Ignored message from unauthorized chatId: ${String(chatId)}`);
+      if (!allowedChatId || String(chatId) !== allowedChatId) {
+        console.warn(`[telegram-webhook] Ignored message from unauthorized or unconfigured chatId: ${String(chatId)}`);
         return NextResponse.json({ ok: true, ignored: "unauthorized_chat" });
       }
 

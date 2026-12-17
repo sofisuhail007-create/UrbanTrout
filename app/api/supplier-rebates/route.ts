@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -205,7 +205,7 @@ function formatMonthLabel(mKey: string): string {
 // ─── GET: Fetch Khyber Slabs, Monthly Progress & Credit Ledger ───
 export async function GET(req: NextRequest) {
   try {
-    const authError = await requireAdminAuth(req);
+    const authError = await requireSuperAdminAuth(req);
     if (authError) return authError;
 
     // Fetch all stock logs
@@ -323,7 +323,7 @@ export async function GET(req: NextRequest) {
 // ─── POST: Manage Credit Deductions & Settlements ───
 export async function POST(req: NextRequest) {
   try {
-    const authError = await requireAdminAuth(req);
+    const authError = await requireSuperAdminAuth(req);
     if (authError) return authError;
 
     const body = await req.json();

@@ -82,14 +82,23 @@ export async function POST(request: Request) {
     };
 
     const hours = getBusinessHoursInfo(new Date(), overrides);
-    if (!hours.isOpen && !isScheduledOrder) {
-      const msg =
-        hours.closedReason === "friday_maintenance"
-          ? "Store & deliveries are closed on Fridays for farm bio-security maintenance. Please select a Saturday pre-order slot."
-          : hours.closedReason === "farm_maintenance" || hours.closedReason === "manual"
-          ? "Our farm is temporarily closed for maintenance. Please choose a scheduled advance slot."
-          : `Deliveries operate 8:00 AM – 8:00 PM IST. Please book a scheduled slot (opens ${hours.nextOpenLabel || "at 8:00 AM"}).`;
-      return NextResponse.json({ error: msg }, { status: 400 });
+    if (!hours.isOpen) {
+      const canScheduleNow =
+        isScheduledOrder &&
+        !overrides.storeManuallyClosed &&
+        !overrides.farmMaintenanceActive &&
+        Boolean(String(scheduledDate || "").trim()) &&
+        Boolean(String(scheduledSlot || "").trim());
+
+      if (!canScheduleNow) {
+        const msg =
+          hours.closedReason === "friday_maintenance"
+            ? "Store & deliveries are closed on Fridays for farm bio-security maintenance. Please select a Saturday pre-order slot."
+            : hours.closedReason === "farm_maintenance" || hours.closedReason === "manual"
+            ? "Our farm is temporarily closed for maintenance. Please check back when we reopen."
+            : `Deliveries operate 8:00 AM – 8:00 PM IST. Please select a valid scheduled date & slot (opens ${hours.nextOpenLabel || "at 8:00 AM"}).`;
+        return NextResponse.json({ error: msg }, { status: 400 });
+      }
     }
 
     if (settingsMap.out_of_stock_manual === "true") {
@@ -100,8 +109,8 @@ export async function POST(request: Request) {
     }
 
     // 2. Validate cart items & compute authoritative server prices
-    if (!Array.isArray(items) || items.length === 0) {
-      return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
+    if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
+      return NextResponse.json({ error: "Invalid cart size." }, { status: 400 });
     }
 
     const { data: invRows } = await supabase
@@ -117,15 +126,13 @@ export async function POST(request: Request) {
       }
     });
 
-    let serverSubtotal = 0;
-    let totalWeightKg = 0;
-    const itemSummaries: string[] = [];
-
+    // Consolidate duplicate product IDs and sum in exact integer paise before rounding once
+    const consolidated = new Map<string, { id: string; name: string; unit: string; quantity: number; unitPrice: number }>();
     for (const item of items) {
-      const id = String(item.id || "");
+      const id = String(item.id || "").trim();
       const qty = Number(item.quantity);
-      if (!Number.isFinite(qty) || qty <= 0 || qty > 100) {
-        return NextResponse.json({ error: `Invalid item quantity for ${id || "item"}` }, { status: 400 });
+      if (!Number.isFinite(qty) || qty < 0.25 || qty > 100) {
+        return NextResponse.json({ error: `Invalid item quantity for ${id || "item"} (minimum 0.25 kg)` }, { status: 400 });
       }
       if (availMap.has(id) && !availMap.get(id)) {
         return NextResponse.json({ error: `${item.name || id} is currently unavailable.` }, { status: 400 });
@@ -135,10 +142,31 @@ export async function POST(request: Request) {
       if (unitPrice === undefined) {
         return NextResponse.json({ error: `Invalid or unknown product ID: ${id}` }, { status: 400 });
       }
-      serverSubtotal += Math.round(unitPrice * qty);
-      totalWeightKg += qty;
-      itemSummaries.push(`${qty} kg ${item.name || id}`);
+      const prev = consolidated.get(id);
+      if (prev) {
+        prev.quantity = Math.round((prev.quantity + qty) * 1000) / 1000;
+      } else {
+        consolidated.set(id, {
+          id,
+          name: String(item.name || id).slice(0, 80),
+          unit: String(item.unit || "Kg").slice(0, 16),
+          quantity: Math.round(qty * 1000) / 1000,
+          unitPrice,
+        });
+      }
     }
+
+    let serverSubtotalPaise = 0;
+    let totalWeightKg = 0;
+    const itemSummaries: string[] = [];
+    const normalizedItems = Array.from(consolidated.values());
+
+    for (const item of normalizedItems) {
+      serverSubtotalPaise += Math.round(item.unitPrice * 100 * item.quantity);
+      totalWeightKg += item.quantity;
+      itemSummaries.push(`${item.quantity} kg ${item.name}`);
+    }
+    const serverSubtotal = Math.round(serverSubtotalPaise / 100);
 
     // 3. Verify live aquarium stock sufficiency
     const liveStock = await getLiveAquariumStock(supabase);
@@ -151,12 +179,43 @@ export async function POST(request: Request) {
       );
     }
 
-    // 4. Compute server-verified delivery fee
+    // 4. Compute server-verified delivery fee and lock coordinates/locality to evaluated values
     let deliveryFee = 0;
+    let resolvedLocality = String(localityInput || notes.locality || "").slice(0, 100);
+    let resolvedDistanceKm: number | null = null;
+    let verifiedLat: number | null = null;
+    let verifiedLng: number | null = null;
+    const hasCoordsInput =
+      coords &&
+      Number.isFinite(Number(coords.lat)) &&
+      Number.isFinite(Number(coords.lng)) &&
+      Number(coords.lat) !== 0 &&
+      Number(coords.lng) !== 0;
+
     if (deliveryMode !== "pickup") {
+      if (!hasCoordsInput && !String(localityInput || "").trim()) {
+        return NextResponse.json(
+          { error: "Please verify your Srinagar delivery location or GPS pin before checkout." },
+          { status: 400 }
+        );
+      }
+
+      if (hasCoordsInput) {
+        const latNum = Number(coords.lat);
+        const lngNum = Number(coords.lng);
+        if (latNum < 32 || latNum > 36 || lngNum < 73 || lngNum > 77) {
+          return NextResponse.json(
+            { error: "Selected GPS coordinates are outside Kashmir. Please select Malabagh Farm Pickup." },
+            { status: 400 }
+          );
+        }
+        verifiedLat = latNum;
+        verifiedLng = lngNum;
+      }
+
       const zone = evaluateDeliveryZone({
         localityInput: String(localityInput || ""),
-        coords: coords && typeof coords.lat === "number" && typeof coords.lng === "number" ? coords : null,
+        coords: verifiedLat !== null && verifiedLng !== null ? { lat: verifiedLat, lng: verifiedLng } : null,
         weightKg: totalWeightKg,
       });
 
@@ -167,6 +226,8 @@ export async function POST(request: Request) {
         );
       }
       deliveryFee = zone.deliveryFee;
+      if (zone.localityDisplayName) resolvedLocality = zone.localityDisplayName;
+      if (zone.distanceKm != null) resolvedDistanceKm = zone.distanceKm;
     }
 
     const finalAmountRupees = Math.round((serverSubtotal + deliveryFee) * 100) / 100;
@@ -174,54 +235,65 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Order total must be at least ₹1" }, { status: 400 });
     }
 
-    const origin = new URL(request.url).origin || "https://urbantrout.in";
+    const reqOrigin = new URL(request.url).origin;
+    const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
+    const canonicalSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
+    const origin = canonicalSiteUrl || (isLocalOrigin ? reqOrigin : "https://urbantrout.in");
+
     const orderId = `UT_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
     const cleanPhone = normalizeIndianPhone(customerPhone || notes.customer_phone);
     const cleanName = String(customerName || notes.customer_name || "Valued Customer").trim().slice(0, 40) || "Valued Customer";
     const cleanEmail = String(customerEmail || notes.customer_email || "").trim().slice(0, 60);
 
-    // 5. Persist rich order metadata in app_settings so webhook has complete address/GPS/items even on browser close
-    try {
-      await supabase.from("app_settings").upsert(
-        {
-          key: `cf_order_ctx_${orderId}`,
-          value: JSON.stringify({
-            order_id: orderId,
-            customer_name: cleanName,
-            customer_phone: cleanPhone,
-            customer_email: cleanEmail || null,
-            locality: String(localityInput || notes.locality || "").slice(0, 100),
-            address: String(notes.address || "").slice(0, 400),
-            pincode: String(notes.pincode || "").slice(0, 12),
-            latitude: notes.latitude ?? coords?.lat ?? null,
-            longitude: notes.longitude ?? coords?.lng ?? null,
-            distance_km: notes.distance_km ?? null,
-            google_maps_url: notes.google_maps_url || null,
-            pin_source: notes.pin_source || null,
-            gps_accuracy_m: notes.gps_accuracy_m ?? null,
-            delivery_zone: deliveryMode === "pickup" ? "farm_pickup" : "express_delivery",
-            delivery_fee: deliveryFee,
-            subtotal: serverSubtotal,
-            total: finalAmountRupees,
-            items: items.map((i: any) => ({
-              id: i.id,
-              name: i.name,
-              quantity: Number(i.quantity),
-              unit: i.unit || "Kg",
-              price: priceMap.get(String(i.id || "")) ?? DEFAULT_PRICES[String(i.id || "")] ?? 580,
-            })),
-            is_scheduled: Boolean(isScheduledOrder),
-            scheduled_date: isScheduledOrder ? String(scheduledDate || "").slice(0, 30) : "",
-            scheduled_slot: isScheduledOrder ? String(scheduledSlot || "").slice(0, 30) : "",
-            created_at: new Date().toISOString(),
-          }),
-          description: "Pending Cashfree Checkout Context",
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "key" }
-      );
-    } catch (_) {
-      // Non-fatal
+    const validatedMapsUrl =
+      deliveryMode === "pickup"
+        ? null
+        : verifiedLat !== null && verifiedLng !== null
+        ? `https://www.google.com/maps/dir/?api=1&destination=${verifiedLat},${verifiedLng}`
+        : null;
+
+    // 5. Persist authoritative checkout context (fail closed so orders/place never accepts unverified payloads)
+    const { error: ctxErr } = await supabase.from("app_settings").upsert(
+      {
+        key: `cf_order_ctx_${orderId}`,
+        value: JSON.stringify({
+          order_id: orderId,
+          customer_name: cleanName,
+          customer_phone: cleanPhone,
+          customer_email: cleanEmail || null,
+          locality: deliveryMode === "pickup" ? "Malabagh Farm Pickup" : resolvedLocality,
+          address: String(notes.address || "").slice(0, 400),
+          pincode: String(notes.pincode || "").slice(0, 12),
+          latitude: deliveryMode === "pickup" ? null : verifiedLat,
+          longitude: deliveryMode === "pickup" ? null : verifiedLng,
+          distance_km: deliveryMode === "pickup" ? 0 : resolvedDistanceKm,
+          google_maps_url: validatedMapsUrl,
+          pin_source: deliveryMode === "pickup" ? null : (notes.pin_source || null),
+          gps_accuracy_m: deliveryMode === "pickup" ? null : (notes.gps_accuracy_m ?? null),
+          delivery_zone: deliveryMode === "pickup" ? "farm_pickup" : "express_delivery",
+          delivery_fee: deliveryFee,
+          subtotal: serverSubtotal,
+          total: finalAmountRupees,
+          items: normalizedItems.map((i) => ({
+            id: i.id,
+            name: i.name,
+            quantity: i.quantity,
+            unit: i.unit,
+            price: i.unitPrice,
+          })),
+          is_scheduled: Boolean(isScheduledOrder),
+          scheduled_date: isScheduledOrder ? String(scheduledDate || "").slice(0, 30) : "",
+          scheduled_slot: isScheduledOrder ? String(scheduledSlot || "").slice(0, 30) : "",
+          created_at: new Date().toISOString(),
+        }),
+        description: "Pending Cashfree Checkout Context",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "key" }
+    );
+    if (ctxErr) {
+      console.error("[create-order] Failed to persist checkout context:", ctxErr.message);
+      return NextResponse.json({ error: "Could not initialize checkout session. Please retry." }, { status: 500 });
     }
 
     // 6. Create Cashfree PG Order

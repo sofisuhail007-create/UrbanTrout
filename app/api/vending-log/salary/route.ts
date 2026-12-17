@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -160,7 +160,7 @@ async function saveSalaryConfig(cfg: WorkerSalarySettings): Promise<boolean> {
 
 // ─── GET: List all salary payments + deductions + config ─────────────────────
 export async function GET(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -208,7 +208,7 @@ export async function GET(request: Request) {
 
 // ─── POST: Record a salary disbursement OR leave deduction ──────────────────
 export async function POST(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -324,7 +324,7 @@ export async function POST(request: Request) {
 
 // ─── PATCH: Update base salary configuration ────────────────────────────────
 export async function PATCH(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -350,7 +350,7 @@ export async function PATCH(request: Request) {
 
 // ─── DELETE: Void a salary payment OR deduction ──────────────────────────────
 export async function DELETE(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {

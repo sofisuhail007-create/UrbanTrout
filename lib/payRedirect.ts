@@ -154,7 +154,7 @@ export async function resolvePaySlugRedirect(
   // 3. Order Reference Slug (e.g. UT-CF-VERIFY-1, UT-WA-12345, UUID, or numeric order_number)
   const isNumericOrd = /^\d{4,8}$/.test(cleanSlug);
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanSlug);
-  const isUtRef = cleanSlug.toUpperCase().startsWith("UT-");
+  const isUtRef = /^UT-[A-Za-z0-9-]{4,}$/i.test(cleanSlug);
 
   if (isUtRef || isNumericOrd || isUuid) {
     try {
@@ -169,7 +169,7 @@ export async function resolvePaySlugRedirect(
         } else if (isUuid) {
           query = query.eq("id", cleanSlug);
         } else {
-          const safeUt = cleanSlug.replace(/[^a-zA-Z0-9_-]/g, "");
+          const safeUt = cleanSlug.replace(/[^a-zA-Z0-9-]/g, "");
           query = query.or(`notes.ilike.%${safeUt}%,delivery_notes.ilike.%${safeUt}%`);
         }
 

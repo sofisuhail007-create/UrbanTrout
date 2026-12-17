@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
       successPayment?.payment_amount || orderRes.data?.order_amount || 0
     );
 
-    // Load authoritative server-side checkout context persisted by /api/cashfree/create-order
+    // Require authoritative server-side checkout context persisted by /api/cashfree/create-order
     let savedCtx: any = null;
     try {
       const { data: ctxRow } = await supabaseServer
@@ -93,19 +93,38 @@ export async function POST(req: NextRequest) {
       if (ctxRow?.value) savedCtx = JSON.parse(ctxRow.value);
     } catch (_) {}
 
-    const authoritativeTotal = Number(savedCtx?.total ?? orderRes.data?.order_amount ?? 0);
-    const clientTotal = Number(orderData.total || 0);
-    if (!Number.isFinite(paidAmountRupees) || paidAmountRupees <= 0 || paidAmountRupees + 1 < Math.max(authoritativeTotal, clientTotal)) {
-      console.error("[orders/place] Paid amount mismatch!", { cfOrderId, paidAmountRupees, authoritativeTotal, clientTotal });
+    if (!savedCtx || !Array.isArray(savedCtx.items) || savedCtx.items.length === 0) {
+      console.error("[orders/place] Missing authoritative checkout context for order:", cfOrderId);
+      return NextResponse.json(
+        { success: false, error: "Invalid or expired checkout session context." },
+        { status: 400 }
+      );
+    }
+
+    const authoritativeTotal = Number(savedCtx.total || 0);
+    if (!Number.isFinite(authoritativeTotal) || authoritativeTotal <= 0 || !Number.isFinite(paidAmountRupees) || paidAmountRupees <= 0 || paidAmountRupees + 1 < authoritativeTotal) {
+      console.error("[orders/place] Paid amount mismatch!", { cfOrderId, paidAmountRupees, authoritativeTotal });
       return NextResponse.json(
         { success: false, error: "Payment amount verification mismatch." },
         { status: 400 }
       );
     }
 
-    const cleanPhone = String(orderData.customer_phone).replace(/\D/g, "").slice(-10);
-    const customerEmail = orderData.customer_email ? String(orderData.customer_email).trim() : "";
-    let finalAddress = String(orderData.customer_address || "").trim();
+    const cleanPhone = String(savedCtx.customer_phone || orderData.customer_phone || "").replace(/\D/g, "").slice(-10);
+    const customerEmail = String(savedCtx.customer_email || orderData.customer_email || "").trim();
+    const authoritativeDeliveryZone = savedCtx.delivery_zone === "farm_pickup" ? "farm_pickup" : "express_delivery";
+    const authoritativeLocality = authoritativeDeliveryZone === "farm_pickup"
+      ? "Malabagh Farm Pickup"
+      : String(savedCtx.locality || orderData.customer_locality || "").trim();
+    const authoritativePincode = String(savedCtx.pincode || orderData.customer_pincode || "").trim();
+    const authoritativeLat = authoritativeDeliveryZone === "farm_pickup" ? null : (savedCtx.latitude ?? null);
+    const authoritativeLng = authoritativeDeliveryZone === "farm_pickup" ? null : (savedCtx.longitude ?? null);
+    const authoritativeDistKm = authoritativeDeliveryZone === "farm_pickup" ? 0 : (savedCtx.distance_km ?? null);
+    const authoritativeMapsUrl = authoritativeDeliveryZone === "farm_pickup" ? null : (savedCtx.google_maps_url || null);
+
+    let finalAddress = authoritativeDeliveryZone === "farm_pickup"
+      ? "Malabagh Live Vending Center Self-Pickup"
+      : String(savedCtx.address || orderData.customer_address || authoritativeLocality || "").trim();
     if (verifiedPaymentId && !finalAddress.includes(verifiedPaymentId)) {
       finalAddress += ` | (Ref: #${cfOrderId}, Cashfree: ${verifiedPaymentId})`;
     }
@@ -113,16 +132,16 @@ export async function POST(req: NextRequest) {
       finalAddress += ` (Email: ${customerEmail})`;
     }
 
-    const isScheduled = Boolean(savedCtx?.is_scheduled ?? orderData.is_scheduled);
-    const scheduledDate = String(savedCtx?.scheduled_date || orderData.scheduled_date || "").trim();
-    const scheduledSlot = String(savedCtx?.scheduled_slot || orderData.scheduled_slot || "").trim();
+    const isScheduled = Boolean(savedCtx.is_scheduled);
+    const scheduledDate = String(savedCtx.scheduled_date || "").trim();
+    const scheduledSlot = String(savedCtx.scheduled_slot || "").trim();
     if (isScheduled && scheduledSlot && !finalAddress.includes("[SCHEDULED DELIVERY:")) {
       finalAddress += `\n📅 [SCHEDULED DELIVERY: ${scheduledDate || "Next Day"} | Slot: ${scheduledSlot}]`;
     }
 
-    const authoritativeItems = Array.isArray(savedCtx?.items) && savedCtx.items.length > 0 ? savedCtx.items : orderData.items;
-    const authoritativeSubtotal = Number(savedCtx?.subtotal ?? orderData.subtotal ?? 0);
-    const authoritativeDeliveryFee = Number(savedCtx?.delivery_fee ?? orderData.delivery_fee ?? 0);
+    const authoritativeItems = savedCtx.items;
+    const authoritativeSubtotal = Number(savedCtx.subtotal || 0);
+    const authoritativeDeliveryFee = Number(savedCtx.delivery_fee || 0);
 
     const itemsSummaryStr = Array.isArray(authoritativeItems)
       ? authoritativeItems.map((i: any) => `${i.quantity} ${i.unit || "Kg"} ${i.name}`).join(", ")
@@ -133,27 +152,27 @@ export async function POST(req: NextRequest) {
         paymentId: verifiedPaymentId,
         orderId: String(orderNumberVal || cfOrderId),
         orderRef: cfOrderId,
-        amount: authoritativeTotal || paidAmountRupees,
+        amount: authoritativeTotal,
         subtotal: authoritativeSubtotal,
         deliveryFee: authoritativeDeliveryFee,
         status: "captured",
         method: successPayment?.payment_group || "upi",
         vpa: successPayment?.payment_method?.upi?.upi_id || null,
-        customerName: String(orderData.customer_name || "Valued Customer").trim(),
+        customerName: String(savedCtx.customer_name || orderData.customer_name || "Valued Customer").trim(),
         customerPhone: cleanPhone,
         customerEmail: customerEmail || null,
-        locality: String(orderData.customer_locality || "").trim(),
+        locality: authoritativeLocality,
         address: finalAddress,
-        pincode: String(orderData.customer_pincode || "").trim(),
-        deliveryZone: orderData.delivery_zone || "express_delivery",
+        pincode: authoritativePincode,
+        deliveryZone: authoritativeDeliveryZone,
         description: itemsSummaryStr,
         channel: "WEBSITE_CHECKOUT",
-        googleMapsUrl: orderData.google_maps_url || null,
-        latitude: orderData.latitude ?? null,
-        longitude: orderData.longitude ?? null,
-        distanceKm: orderData.distance_km ?? null,
-        pinSource: orderData.pin_source || null,
-        accuracyMeters: orderData.gps_accuracy_m ? Number(orderData.gps_accuracy_m) : null,
+        googleMapsUrl: authoritativeMapsUrl,
+        latitude: authoritativeLat,
+        longitude: authoritativeLng,
+        distanceKm: authoritativeDistKm,
+        pinSource: savedCtx.pin_source || null,
+        accuracyMeters: savedCtx.gps_accuracy_m ? Number(savedCtx.gps_accuracy_m) : null,
         isScheduled,
         scheduledDate,
         scheduledSlot,
@@ -181,43 +200,55 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Acquire atomic lock shared with webhook to stop concurrent double inserts
-    try {
-      const { error: lockErr } = await supabaseServer.from("app_settings").insert({
-        key: `order_pool_lock_${safePayId}`,
-        value: JSON.stringify({ ts: Date.now(), source: "orders_place", cfOrderId }),
-        description: "Atomic Order Pool Lock",
-        updated_at: new Date().toISOString(),
-      });
-      if (lockErr && (lockErr.code === "23505" || lockErr.message?.toLowerCase().includes("duplicate"))) {
-        const { data: raceOrder } = await supabaseServer
-          .from("orders")
-          .select("id, order_number")
-          .or(`customer_address.ilike.%${safePayId}%,customer_address.ilike.%${safeCfOrderId}%`)
-          .limit(1)
-          .maybeSingle();
-        if (raceOrder) {
-          return NextResponse.json({
-            success: true,
-            order: raceOrder,
-            payment_id: verifiedPaymentId,
-            message: "Order was already confirmed.",
-          });
+    // Acquire atomic lock shared with webhook to stop concurrent double inserts (fail closed on contention)
+    const { error: lockErr } = await supabaseServer.from("app_settings").insert({
+      key: `order_pool_lock_${safePayId}`,
+      value: JSON.stringify({ ts: Date.now(), source: "orders_place", cfOrderId }),
+      description: "Atomic Order Pool Lock",
+      updated_at: new Date().toISOString(),
+    });
+    if (lockErr) {
+      if (lockErr.code === "23505" || lockErr.message?.toLowerCase().includes("duplicate")) {
+        for (const waitMs of [250, 500, 750]) {
+          await new Promise((r) => setTimeout(r, waitMs));
+          const { data: raceOrder } = await supabaseServer
+            .from("orders")
+            .select("id, order_number")
+            .or(`customer_address.ilike.%${safePayId}%,customer_address.ilike.%${safeCfOrderId}%`)
+            .limit(1)
+            .maybeSingle();
+          if (raceOrder) {
+            return NextResponse.json({
+              success: true,
+              order: raceOrder,
+              payment_id: verifiedPaymentId,
+              message: "Order was already confirmed.",
+            });
+          }
         }
+        return NextResponse.json(
+          { success: false, error: "Order confirmation is already being finalized. Please refresh in a moment." },
+          { status: 409 }
+        );
       }
-    } catch (_) {}
+      console.error("[orders/place] Failed to acquire atomic order pool lock:", lockErr.message);
+      return NextResponse.json(
+        { success: false, error: "Could not lock order confirmation slot. Please retry." },
+        { status: 500 }
+      );
+    }
 
     const orderPayload = {
-      customer_name: String(orderData.customer_name || "Valued Customer").trim(),
+      customer_name: String(savedCtx.customer_name || orderData.customer_name || "Valued Customer").trim(),
       customer_phone: cleanPhone,
       customer_address: finalAddress,
-      customer_locality: String(orderData.customer_locality || "").trim(),
-      customer_pincode: String(orderData.customer_pincode || "").trim(),
+      customer_locality: authoritativeLocality,
+      customer_pincode: authoritativePincode,
       items: authoritativeItems,
       subtotal: authoritativeSubtotal,
       delivery_fee: authoritativeDeliveryFee,
-      total: authoritativeTotal || paidAmountRupees,
-      delivery_zone: orderData.delivery_zone || "express_delivery",
+      total: authoritativeTotal,
+      delivery_zone: authoritativeDeliveryZone,
       status: "confirmed",
     };
 

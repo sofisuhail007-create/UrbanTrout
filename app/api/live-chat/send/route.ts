@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { notifyLiveChatMessage } from "@/lib/telegram";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { requireAdminAuth } from "@/lib/adminAuth";
+import { isValidLiveChatThreadId, signLiveChatToken, verifyLiveChatToken } from "@/lib/liveChatAuth";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -19,41 +21,79 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { threadId, senderName, email, phone, locality, text, recaptchaToken } = body;
+    const { threadId: rawThreadId, senderName, email, phone, locality, text, recaptchaToken } = body;
+    const threadToken = body.threadToken || request.headers.get("x-chat-token");
 
-    if (!threadId || !text || !text.trim()) {
+    if (!isValidLiveChatThreadId(rawThreadId) || !text || !String(text).trim()) {
       return NextResponse.json(
-        { success: false, error: "Missing threadId or message text." },
+        { success: false, error: "Missing or invalid threadId or message text." },
         { status: 400 }
       );
     }
+    const threadId = rawThreadId.trim();
 
-    // Optional reCAPTCHA v3 verification (bot filter)
-    if (recaptchaToken && process.env.RECAPTCHA_SECRET_KEY) {
+    // Check existing thread ownership BEFORE modifying thread or notifying Telegram (fail closed on lookup error)
+    const isAdmin = (await requireAdminAuth(request)) === null;
+    const { data: existingThread, error: threadLookupErr } = await supabase
+      .from("live_chat_threads")
+      .select("telegram_message_id")
+      .eq("id", threadId)
+      .maybeSingle();
+
+    if (threadLookupErr) {
+      console.error("[live-chat/send] Thread ownership lookup failed:", threadLookupErr.message);
+      return NextResponse.json(
+        { success: false, error: "Chat session temporarily unavailable. Please retry." },
+        { status: 503 }
+      );
+    }
+
+    if (existingThread && !isAdmin && !verifyLiveChatToken(threadId, threadToken)) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized: Invalid or missing chat session token." },
+        { status: 401 }
+      );
+    }
+
+    // Fail-closed reCAPTCHA v3 verification when secret is configured
+    if (process.env.RECAPTCHA_SECRET_KEY) {
+      if (!recaptchaToken) {
+        return NextResponse.json(
+          { success: false, error: "Security verification required. Please refresh and try again." },
+          { status: 403 }
+        );
+      }
       try {
         const verifyRes = await fetch("https://www.google.com/recaptcha/api/siteverify", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `secret=${process.env.RECAPTCHA_SECRET_KEY}&response=${recaptchaToken}`,
+          body: new URLSearchParams({
+            secret: process.env.RECAPTCHA_SECRET_KEY,
+            response: String(recaptchaToken),
+          }).toString(),
         });
         const verifyData = await verifyRes.json();
-        // Only block if Google explicitly reports low bot score < 0.1
-        if (verifyData.success && typeof verifyData.score === "number" && verifyData.score < 0.1) {
+        if (!verifyData.success || (typeof verifyData.score === "number" && verifyData.score < 0.2)) {
           return NextResponse.json(
             { success: false, error: "Security check failed. Please try again." },
             { status: 403 }
           );
         }
       } catch (rcErr) {
-        console.warn("reCAPTCHA check notice:", rcErr);
+        console.error("reCAPTCHA verification error:", rcErr);
+        return NextResponse.json(
+          { success: false, error: "Security check could not be verified. Please retry." },
+          { status: 502 }
+        );
       }
     }
 
-    const cleanText = text.trim();
+    const cleanText = String(text).trim().slice(0, 2000);
     const rawDigits = phone ? String(phone).replace(/\D/g, "") : "";
     const cleanPhone = rawDigits.length >= 10 ? rawDigits.slice(-10) : undefined;
-    const cleanEmail = email && typeof email === "string" ? email.trim().toLowerCase() : undefined;
-    const name = (senderName || "Website Visitor").trim();
+    const cleanEmail = email && typeof email === "string" ? email.trim().toLowerCase().slice(0, 100) : undefined;
+    const name = String(senderName || "Website Visitor").trim().slice(0, 80) || "Website Visitor";
+    const cleanLocality = String(locality || "Srinagar").trim().slice(0, 80) || "Srinagar";
 
     // Strict Phone Validation if phone is submitted
     if (cleanPhone) {
@@ -85,41 +125,22 @@ export async function POST(request: Request) {
     const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     // 1. Ensure thread exists and check for existing telegram_message_id
-    let existingTelegramMsgId: number | undefined;
+    let existingTelegramMsgId: number | undefined = existingThread?.telegram_message_id
+      ? Number(existingThread.telegram_message_id)
+      : undefined;
     try {
-      const { data: existingThread } = await supabase
-        .from("live_chat_threads")
-        .select("telegram_message_id")
-        .eq("id", threadId)
-        .maybeSingle();
-
-      if (existingThread?.telegram_message_id) {
-        existingTelegramMsgId = Number(existingThread.telegram_message_id);
-      }
-
       await supabase.from("live_chat_threads").upsert({
         id: threadId,
         customer_name: name,
         customer_phone: cleanPhone || null,
-        customer_locality: locality || "Srinagar",
+        customer_locality: cleanLocality,
         status: "active",
         last_message: cleanText,
         last_message_at: nowIso,
         updated_at: nowIso,
       }, { onConflict: "id" });
-
-      // If phone is present, record/update lead in customers table
-      if (cleanPhone) {
-        await supabase.from("customers").upsert({
-          phone: cleanPhone,
-          name: name,
-          email: cleanEmail || null,
-          locality: locality || "Srinagar (Live Chat)",
-          updated_at: nowIso,
-        }, { onConflict: "phone" });
-      }
     } catch (threadErr) {
-      console.warn("Could not upsert live_chat_threads / customers:", threadErr);
+      console.warn("Could not upsert live_chat_threads:", threadErr);
     }
 
     // 2. Insert message into live_chat_messages
@@ -165,10 +186,13 @@ export async function POST(request: Request) {
       console.warn("Failed to notify Telegram:", tgErr);
     }
 
+    const issuedToken = signLiveChatToken(threadId);
+
     return NextResponse.json({
       success: true,
       messageId,
       telegramNotified: !!telegramMsgId,
+      ...(issuedToken ? { threadToken: issuedToken } : {}),
     });
 
   } catch (error: any) {

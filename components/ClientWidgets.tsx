@@ -10,7 +10,6 @@ const CartDrawer = dynamic(() => import("@/components/CartDrawer"), { ssr: false
 const WhatsAppButton = dynamic(() => import("@/components/WhatsAppButton"), { ssr: false });
 const LiveChatWidget = dynamic(() => import("@/components/LiveChatWidget"), { ssr: false });
 const InstallPwaPrompt = dynamic(() => import("@/components/InstallPwaPrompt"), { ssr: false });
-const PushNotificationPrompt = dynamic(() => import("@/components/PushNotificationPrompt"), { ssr: false });
 
 export default function ClientWidgets() {
   const pathname = usePathname();
@@ -29,7 +28,7 @@ export default function ClientWidgets() {
     // Check if user came from a paid ad campaign (Meta, Google, etc.) or is in an in-app browser
     setIsAdTraffic(isDistractionFreeSession());
 
-    // Immediately register Service Worker so PWA & push alerts are always ready
+    // Immediately register Service Worker so PWA is always ready
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
@@ -73,12 +72,7 @@ export default function ClientWidgets() {
           <WhatsAppButton />
           <LiveChatWidget />
           {/* ZERO POPUP DISTRACTIONS for Paid Ad traffic or in-app browsers */}
-          {!isAdTraffic && (
-            <>
-              <InstallPwaPrompt />
-              <PushNotificationPrompt />
-            </>
-          )}
+          {!isAdTraffic && <InstallPwaPrompt />}
         </>
       )}
     </>

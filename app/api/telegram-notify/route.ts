@@ -38,19 +38,37 @@ export async function POST(request: Request) {
       await notifyPosInvoice(data);
     } else if (type === "abandoned_lead") {
       const cleanPhone = String(data?.phone || "").replace(/\D/g, "").slice(-10);
+      const fakeSequences = ["1234567890", "0123456789", "9876543210", "0987654321", "9898989898", "9191919191", "9090909090", "9999900000"];
+      const isValidMobile =
+        /^[6-9]\d{9}$/.test(cleanPhone) &&
+        !/^(\d)\1{9}$/.test(cleanPhone) &&
+        !fakeSequences.includes(cleanPhone) &&
+        new Set(cleanPhone.split("")).size >= 4;
+
+      if (!isValidMobile) {
+        return NextResponse.json(
+          { success: false, error: "Valid 10-digit mobile number required" },
+          { status: 400 }
+        );
+      }
+
       const now = Date.now();
+      if (lastAbandonedLeadSent.size > 500) {
+        for (const [k, ts] of Array.from(lastAbandonedLeadSent.entries())) {
+          if (now - ts >= 15 * 60 * 1000) lastAbandonedLeadSent.delete(k);
+        }
+      }
+
       const lastSent = lastAbandonedLeadSent.get(cleanPhone) || 0;
 
       // Enforce 15-minute cooldown per customer phone number
-      if (cleanPhone && now - lastSent < 15 * 60 * 1000) {
+      if (now - lastSent < 15 * 60 * 1000) {
         return NextResponse.json({ success: true, skipped: "cooldown_active" });
       }
 
-      if (cleanPhone) {
-        lastAbandonedLeadSent.set(cleanPhone, now);
-      }
+      lastAbandonedLeadSent.set(cleanPhone, now);
 
-      await notifyAbandonedLead(data);
+      await notifyAbandonedLead({ ...data, phone: cleanPhone });
     } else if (type === "bio_alarm") {
       await notifyBioAlarm(data);
     } else if (type === "low_stock_alert" || type === "low_stock_test") {

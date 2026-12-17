@@ -360,6 +360,7 @@ export default function CheckoutPage() {
   const [pinSource, setPinSource] = useState<"gps" | "manual_pin" | "landmark" | "geocode" | null>(null);
   const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
   const [pinConfirmWarning, setPinConfirmWarning] = useState(false);
+  const [showManualAreas, setShowManualAreas] = useState(false);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const gpsWatchIdRef = useRef<number | null>(null);
   const gpsSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2782,249 +2783,160 @@ export default function CheckoutPage() {
                   </button>
                 </div>
 
-                {/* ─── TRANSPARENT PRIVACY & PURPOSE GUARANTEE NOTICE ─── */}
-                <div
-                  className="p-4 rounded-2xl flex items-start gap-3.5"
-                  style={{
-                    background: "linear-gradient(135deg, rgba(6,33,48,0.7) 0%, rgba(3,16,24,0.85) 100%)",
-                    border: "1px solid rgba(114,221,253,0.22)",
-                    boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
-                  }}
-                >
-                  <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 text-cyan-300"
-                    style={{ background: "rgba(114,221,253,0.12)", border: "1px solid rgba(114,221,253,0.3)" }}
-                  >
-                    <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-cyan-300 font-mono">
-                        Delivery Radius &amp; GPS Verification
-                      </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/30">
-                        Live Farm-to-Pinpoint
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-300 leading-relaxed" style={{ fontFamily: '"Manrope", sans-serif' }}>
-                      We use your location <strong>solely to calculate delivery distance</strong> from Urban Trout Aquaculture Farm in Malabagh and guide our Express Dispatch Partner strictly to your shared GPS location pin (packed fresh in food-grade biodegradable polythene with 0% ice; in-person receipt; no house-number searching).
-                    </p>
-                  </div>
+                {/* ─── COMPACT PRIVACY NOTE ─── */}
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center gap-2.5 text-xs text-slate-300">
+                  <span className="text-cyan-300 flex-shrink-0">🔒</span>
+                  <span style={{ fontFamily: '"Manrope", sans-serif' }}>
+                    Used only to check express delivery distance from Malabagh &amp; guide your rider to your doorstep pin.
+                  </span>
                 </div>
 
-                {/* ─── RADAR SCANNER & DETECTION STAGE (WHEN NO GPS DETECTED YET) ─── */}
+                {/* ─── LOCATION DETECTION STAGE (WHEN NO PIN DETECTED YET) ─── */}
                 {!detectedCoords && (
-                  <div className="flex flex-col items-center justify-center text-center py-4 sm:py-6">
-                    {/* Radar Graphics Container */}
-                    <div className="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center mb-6">
-                      {/* Outer ambient glow */}
-                      <div
-                        className="absolute inset-0 rounded-full blur-xl transition-all duration-700"
-                        style={{
-                          background:
-                            locatingStep === "denied"
-                              ? "rgba(245, 158, 11, 0.25)"
-                              : locatingStep === "error"
-                              ? "rgba(239, 68, 68, 0.25)"
-                              : "rgba(114, 221, 253, 0.2)",
-                        }}
-                      />
-
-                      {/* Concentric Radar Rings */}
-                      <div
-                        className="absolute inset-0 rounded-full border transition-all duration-500"
-                        style={{
-                          borderColor: locatingStep === "denied" ? "rgba(245,158,11,0.4)" : "rgba(114,221,253,0.2)",
-                          background: "rgba(3,16,24,0.6)",
-                        }}
-                      />
-                      <div
-                        className="absolute w-36 h-36 sm:w-40 sm:h-40 rounded-full border transition-all duration-500"
-                        style={{
-                          borderColor: locatingStep === "denied" ? "rgba(245,158,11,0.3)" : "rgba(114,221,253,0.25)",
-                        }}
-                      />
-                      <div
-                        className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full border transition-all duration-500"
-                        style={{
-                          borderColor: locatingStep === "denied" ? "rgba(245,158,11,0.5)" : "rgba(114,221,253,0.35)",
-                        }}
-                      />
-
-                      {/* Crosshairs */}
-                      <div className="absolute inset-x-0 top-1/2 h-[1px] bg-slate-700/40 pointer-events-none" />
-                      <div className="absolute inset-y-0 left-1/2 w-[1px] bg-slate-700/40 pointer-events-none" />
-
-                      {/* Animated Radar Sweep Beam (active when locating) */}
-                      {isLocating && (
-                        <div
-                          className="absolute inset-0 rounded-full pointer-events-none"
-                          style={{
-                            background: "conic-gradient(from 0deg, rgba(114,221,253,0.45) 0deg, transparent 65deg, transparent 360deg)",
-                            animation: "radarSweep 2s linear infinite",
-                          }}
-                        />
+                  <div className="flex flex-col items-center justify-center text-center py-6 px-4 rounded-2xl bg-slate-950/50 border border-slate-800/80 space-y-5">
+                    {/* Clean Beacon Icon */}
+                    <div
+                      onClick={!isLocating ? detectLocation : undefined}
+                      className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all ${
+                        isLocating
+                          ? "bg-cyan-500/15 border border-cyan-400/50 text-cyan-300"
+                          : locatingStep === "denied"
+                          ? "bg-amber-500/15 border border-amber-500/40 text-amber-400"
+                          : locatingStep === "error"
+                          ? "bg-red-500/15 border border-red-500/40 text-red-400"
+                          : "bg-cyan-500/10 border border-cyan-400/35 text-cyan-300 cursor-pointer hover:scale-105"
+                      }`}
+                    >
+                      {isLocating ? (
+                        <svg className="animate-spin w-7 h-7" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                      ) : locatingStep === "denied" ? (
+                        <span className="text-2xl">🔒</span>
+                      ) : (
+                        <svg className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                          <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z" />
+                          <circle cx="12" cy="11" r="2.2" />
+                        </svg>
                       )}
-
-                      {/* Center Beacon / Pin */}
-                      <div className="relative z-10 flex flex-col items-center justify-center">
-                        {isLocating ? (
-                          <div className="relative flex items-center justify-center">
-                            <div className="w-14 h-14 rounded-full bg-cyan-500/20 border border-cyan-400/60 flex items-center justify-center text-cyan-300">
-                              <svg className="animate-spin w-7 h-7" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                              </svg>
-                            </div>
-                            <div className="absolute inset-0 rounded-full bg-cyan-400/30" style={{ animation: "beaconRing 2s cubic-bezier(0,0,0.2,1) infinite" }} />
-                          </div>
-                        ) : locatingStep === "denied" ? (
-                          <div className="w-16 h-16 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-400 flex items-center justify-center text-2xl">
-                            🔒
-                          </div>
-                        ) : (
-                          <div className="relative group cursor-pointer" onClick={detectLocation}>
-                            <div
-                              className="w-16 h-16 rounded-full flex items-center justify-center transition-all duration-300 shadow-[0_0_30px_rgba(114,221,253,0.35)] hover:scale-105"
-                              style={{ background: "linear-gradient(135deg, #10212c 0%, #152834 100%)", border: "1.5px solid #72ddfd" }}
-                            >
-                              <svg className="w-7 h-7 text-cyan-300" style={{ animation: "pinBounce 2s ease-in-out infinite" }} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="3" />
-                                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                                <circle cx="12" cy="12" r="8" strokeDasharray="2 2" />
-                              </svg>
-                            </div>
-                            <div className="absolute -inset-2 rounded-full border border-cyan-400/30" style={{ animation: "beaconRing 3s ease-out infinite" }} />
-                          </div>
-                        )}
-                      </div>
                     </div>
 
-                    {/* Status Indicator Title & Descriptions */}
-                    <div className="max-w-md mx-auto space-y-2 mb-6">
+                    {/* Title & Short Status */}
+                    <div className="max-w-sm mx-auto space-y-1.5">
                       {isLocating ? (
-                        <div>
-                          <h3 className="text-base font-bold text-cyan-300 font-mono uppercase tracking-wider">
-                            {locatingStep === "scanning" ? "Scanning GPS Satellites…" : "Calculating Distance…"}
+                        <>
+                          <h3 className="text-base font-bold text-cyan-300" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                            {locatingStep === "scanning" ? "Finding Your Location…" : "Checking Delivery Zone…"}
                           </h3>
-                          <p className="text-xs text-slate-400 mt-1">
-                            {locationMsg || "Locking high-accuracy device coordinates for delivery radius validation…"}
+                          <p className="text-xs text-slate-400">
+                            {locationMsg || "Just a moment while we lock your GPS pin…"}
                           </p>
-                        </div>
+                        </>
                       ) : locatingStep === "denied" ? (
                         <div className="space-y-3">
-                          <h3 className="text-base font-bold text-amber-300 font-mono">Location Permission Blocked</h3>
-                          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-xs text-slate-300 space-y-2">
-                            <p className="font-semibold text-amber-300">How to allow location access:</p>
+                          <h3 className="text-base font-bold text-amber-300" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                            Location Access Blocked
+                          </h3>
+                          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-xs text-slate-300 space-y-1.5">
+                            <p className="font-semibold text-amber-300">Allow location to auto-pin:</p>
                             <ul className="list-disc list-inside space-y-1 text-slate-400 text-[11px]">
-                              <li><strong>iOS / Safari:</strong> Tap the <em>aA</em> or page settings icon in the address bar → <em>Website Settings</em> → set <em>Location</em> to <strong>Allow</strong>.</li>
-                              <li><strong>Android / Chrome:</strong> Tap the <em>🔒 (Lock)</em> icon in the URL bar → <em>Permissions</em> → set <em>Location</em> to <strong>Allow</strong>.</li>
+                              <li><strong>iPhone (Safari):</strong> Tap <em>aA</em> in address bar → <em>Website Settings</em> → <em>Location</em> → <strong>Allow</strong>.</li>
+                              <li><strong>Android (Chrome):</strong> Tap the <em>🔒</em> icon → <em>Permissions</em> → <em>Location</em> → <strong>Allow</strong>.</li>
                             </ul>
                           </div>
                         </div>
                       ) : locatingStep === "error" ? (
-                        <div className="space-y-1">
-                          <h3 className="text-base font-bold text-red-300 font-mono">GPS Signal Issue</h3>
-                          <p className="text-xs text-slate-400 leading-relaxed">
-                            {locationMsg || "Unable to acquire accurate GPS coordinates. Please ensure device location / GPS is turned ON and retry."}
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="space-y-1">
-                          <h3 className="text-base font-bold text-white" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                            Auto-Detect Your Delivery Location
+                        <>
+                          <h3 className="text-base font-bold text-red-300" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                            Could Not Read GPS
                           </h3>
-                          <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-                            Tap below to verify delivery eligibility via your device GPS and lock your exact shared location pin for our Express Dispatch Partner.
+                          <p className="text-xs text-slate-400">
+                            {locationMsg || "Please turn ON phone GPS/Location or pick your area below."}
                           </p>
-                        </div>
+                        </>
+                      ) : (
+                        <>
+                          <h3 className="text-base font-bold text-white" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                            Pin Your Delivery Spot
+                          </h3>
+                          <p className="text-xs text-slate-400">
+                            Tap below to automatically detect your address on the map.
+                          </p>
+                        </>
                       )}
                     </div>
 
-                    {/* Detection / Retry Button */}
-                    <div className="w-full max-w-sm space-y-4">
+                    {/* Primary GPS Action + Collapsible Area Picker */}
+                    <div className="w-full max-w-sm space-y-3">
                       <button
                         type="button"
                         onClick={detectLocation}
                         disabled={isLocating}
-                        className="w-full flex items-center justify-center gap-2.5 font-bold uppercase tracking-wider rounded-xl py-3.5 px-6 transition-all cursor-pointer shadow-lg active:scale-98"
+                        className="w-full flex items-center justify-center gap-2 font-bold uppercase tracking-wider rounded-xl py-3.5 px-6 transition-all cursor-pointer shadow-lg active:scale-98"
                         style={{
                           fontFamily: '"Space Grotesk", sans-serif',
-                          fontSize: "0.92rem",
+                          fontSize: "0.9rem",
                           background: "linear-gradient(135deg, #72ddfd 0%, #3aadcc 100%)",
                           color: "#002730",
-                          boxShadow: "0 0 25px rgba(114,221,253,0.35)",
+                          boxShadow: "0 0 22px rgba(114,221,253,0.3)",
                         }}
                       >
                         {isLocating ? (
-                          <>
-                            <svg className="animate-spin" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                            </svg>
-                            Acquiring GPS Signal…
-                          </>
+                          "Detecting GPS…"
                         ) : locatingStep === "denied" || locatingStep === "error" ? (
-                          <>
-                            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                              <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-                            </svg>
-                            Retry GPS Detection
-                          </>
+                          "↻ Retry GPS Detection"
                         ) : (
-                          <>
-                            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                              <circle cx="12" cy="12" r="3" />
-                              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                              <circle cx="12" cy="12" r="8" strokeDasharray="2 2" />
-                            </svg>
-                            Auto-Detect Delivery Pin
-                          </>
+                          "📍 Use My Current Location"
                         )}
                       </button>
 
-                      {/* Quick Srinagar Areas Selector (Zero friction fallback) */}
-                      <div className="pt-2 text-left w-full">
-                        <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400 mb-2 flex items-center justify-between">
-                          <span>Or select your Srinagar delivery area:</span>
-                          <span className="text-[10px] text-cyan-300 font-mono">Popular Srinagar Hubs</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualAreas((prev) => !prev)}
+                        className="w-full py-2 text-xs text-slate-300 hover:text-cyan-300 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <span>Or choose Srinagar area manually</span>
+                        <span className="text-[10px]">{showManualAreas ? "▲" : "▼"}</span>
+                      </button>
+
+                      {showManualAreas && (
+                        <div className="pt-1 text-left w-full">
+                          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-2 bg-slate-950/80 rounded-xl border border-slate-800">
+                            {SRINAGAR_LANDMARKS.map((lm) => {
+                              const d = calculateDistance(farmLat, farmLng, lm.lat, lm.lng);
+                              const inZone = d <= deliveryRadiusKm;
+                              return (
+                                <button
+                                  key={lm.name}
+                                  type="button"
+                                  onClick={() => handleSelectLandmarkBeat(lm)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                                    inZone
+                                      ? "bg-slate-900 hover:bg-cyan-950/70 border border-slate-700 hover:border-cyan-400 text-slate-200"
+                                      : "bg-slate-950/40 border border-slate-800 text-slate-400 hover:text-slate-300"
+                                  }`}
+                                >
+                                  <span>{lm.name}</span>
+                                  <span className={`text-[10px] font-mono ${inZone ? "text-emerald-400" : "text-amber-400"}`}>
+                                    {d.toFixed(1)}km
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-1.5 bg-slate-950/60 rounded-xl border border-slate-800">
-                          {SRINAGAR_LANDMARKS.map((lm) => {
-                            const d = calculateDistance(farmLat, farmLng, lm.lat, lm.lng);
-                            const inZone = d <= deliveryRadiusKm;
-                            return (
-                              <button
-                                key={lm.name}
-                                type="button"
-                                onClick={() => handleSelectLandmarkBeat(lm)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
-                                  inZone
-                                    ? "bg-slate-900 hover:bg-cyan-950/70 border border-slate-700 hover:border-cyan-400 text-slate-200"
-                                    : "bg-slate-950/40 border border-slate-800 text-slate-400 hover:text-slate-300"
-                                }`}
-                              >
-                                <span>{lm.name}</span>
-                                <span className={`text-[10px] font-mono ${inZone ? "text-emerald-400" : "text-amber-400"}`}>
-                                  {d.toFixed(1)}km
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                      )}
                     </div>
                   </div>
                 )}
 
-                {/* ─── UBER / OLA STYLE INTERACTIVE LIVE MAP & VERIFIED LOCATION (ONCE DETECTED) ─── */}
+                {/* ─── CLEAN SWIGGY / ZOMATO STYLE MAP & PIN CONFIRMATION ─── */}
                 {detectedCoords && deliveryMode && (
-                  <div className="space-y-6 pt-2">
-                    {/* Status Header */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
-                      <div className="flex-1 min-w-0 pr-2">
+                  <div className="space-y-4 pt-1">
+                    {/* Compact Status Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
+                      <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
                           <span
                             className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
@@ -3034,94 +2946,62 @@ export default function CheckoutPage() {
                             }`}
                           >
                             <span
-                              className={`w-2 h-2 rounded-full ${
-                                deliveryMode === "under5" ? "bg-emerald-400 animate-pulse" : "bg-red-400"
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                deliveryMode === "under5" ? "bg-emerald-400" : "bg-red-400"
                               }`}
                             />
                             {deliveryMode === "under5" ? currentZoneEvaluation.zoneConfig.title : "Outside Delivery Zone"}
                           </span>
-                          {deliveryMode === "under5" && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-950/70 border border-cyan-800 text-cyan-300">
-                              {currentZoneEvaluation.zoneConfig.rangeKm}
+                          {calculatedDistance !== null && (
+                            <span className="text-[11px] font-mono text-slate-400">
+                              {calculatedDistance.toFixed(1)} km away
                             </span>
                           )}
                         </div>
-                        <h3 className="text-lg sm:text-xl font-extrabold text-white truncate" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                          {selectedZoneName || "GPS Location Confirmed"}
+                        <h3 className="text-base sm:text-lg font-bold text-white truncate" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                          {selectedZoneName || "Delivery Location"}
                         </h3>
-                        <p
-                          className={`text-xs mt-0.5 ${
-                            deliveryMode === "under5" ? "text-emerald-300/90" : "text-red-300/90"
-                          }`}
-                        >
-                          {locationMsg ||
-                            (deliveryMode === "under5"
-                              ? `${calculatedDistance?.toFixed(1)} km from Urban Trout Hub • ${currentZoneEvaluation.zoneConfig.title}`
-                              : `${calculatedDistance?.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`)}
-                        </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 flex-shrink-0 self-start md:self-auto">
+                      <div className="flex items-center gap-2 flex-shrink-0">
                         <button
                           type="button"
                           onClick={detectLocation}
                           disabled={isLocating}
-                          className="px-3 py-1.5 rounded-lg text-xs text-cyan-300 hover:text-white bg-cyan-950/80 border border-cyan-800 transition-colors cursor-pointer flex items-center gap-1.5"
-                          title="Re-check device GPS"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold text-cyan-300 hover:text-white bg-cyan-950/80 border border-cyan-800 transition-colors cursor-pointer flex items-center gap-1.5"
                         >
-                          <span>📍</span>
-                          <span>Re-check GPS</span>
+                          <span>📡</span>
+                          <span>{isLocating ? "Locating…" : "Use Live GPS"}</span>
                         </button>
                         <button
                           type="button"
                           onClick={handleResetLocation}
-                          className="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:text-cyan-300 bg-slate-900 border border-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
-                          title="Choose another Srinagar locality"
+                          className="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white bg-slate-900 border border-slate-700 transition-colors cursor-pointer"
                         >
-                          <span>🔄</span>
-                          <span>Change Location</span>
+                          Change
                         </button>
                       </div>
                     </div>
 
-                    {/* Pin-Point Accuracy Callout + Satellite Map Wrapper */}
-                    <div ref={mapSectionRef} className="space-y-4">
+                    {/* Map + Pin Confirmation Callout (only shown if exact pin still needed) */}
+                    <div ref={mapSectionRef} className="space-y-2.5">
                       {needsExactPinConfirmation && (
                         <div
-                          className={`p-3.5 rounded-xl border text-left text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                          className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center gap-2 transition-all ${
                             pinConfirmWarning
-                              ? "bg-amber-500/25 border-amber-300 ring-2 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
-                              : "bg-amber-500/15 border-amber-400/50"
+                              ? "bg-amber-500/20 border-amber-300 text-amber-100 ring-2 ring-amber-400"
+                              : "bg-amber-500/10 border-amber-400/40 text-amber-200"
                           }`}
                         >
-                          <div className="space-y-0.5">
-                            <div className="font-bold text-amber-300 flex items-center gap-1.5">
-                              <span>{pinConfirmWarning ? "⚠️" : "📌"}</span>
-                              <span>
-                                {pinConfirmWarning
-                                  ? "Confirm Your Exact House Pin to Continue:"
-                                  : isAreaEstimatePin
-                                  ? "Area Center Selected — Can Be 1–2 km From Your House!"
-                                  : `Approximate Wi-Fi/Tower GPS (±${Math.round(gpsAccuracyMeters || 0)}m) — Tap Your House!`}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-amber-100/90 m-0">
-                              Our rider delivers strictly to the map pin. Tap <strong>Use My Live GPS</strong> OR{" "}
-                              <strong>tap your exact house rooftop / lane on the satellite map below</strong> (just 1 tap locks it!).
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={detectLocation}
-                            disabled={isLocating}
-                            className="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex-shrink-0 cursor-pointer shadow-md"
-                          >
-                            📡 {isLocating ? "Locking GPS…" : "Use My Live GPS"}
-                          </button>
+                          <span>{pinConfirmWarning ? "⚠️" : "📌"}</span>
+                          <span>
+                            {isAreaEstimatePin
+                              ? "Area center shown — tap your house on the map or tap Use Live GPS to lock exact pin."
+                              : `Approximate GPS (±${Math.round(gpsAccuracyMeters || 0)}m) — tap your house rooftop on the map to lock pin.`}
+                          </span>
                         </div>
                       )}
 
-                      {/* Interactive Uber / Ola Live Pin-Point Map */}
                       <CustomerLiveMap
                         customerLat={detectedCoords.lat}
                         customerLng={detectedCoords.lng}
@@ -3138,78 +3018,48 @@ export default function CheckoutPage() {
                       />
                     </div>
 
-                    {/* Pin-Point Coordinates Bar & Google Maps Direct Link */}
-                    <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
-                      <div className="text-left font-mono">
-                        <span className="text-slate-500 block text-[10px] uppercase tracking-wider">
-                          {!needsExactPinConfirmation
-                            ? "🎯 Exact Shared Pin-Point Location"
-                            : "⚠️ Area Center Only (Tap Your House on Map or Use Live GPS Above)"}
-                        </span>
-                        <span className="text-cyan-300 font-semibold">
-                          {detectedCoords.lat.toFixed(6)}° N, {detectedCoords.lng.toFixed(6)}° E
-                          {calculatedDistance !== null && ` • ~${calculatedDistance.toFixed(1)} km from Urban Trout Aquaculture Farm, Malabagh`}
-                        </span>
-                      </div>
-                      <a
-                        href={`https://www.google.com/maps/dir/?api=1&destination=${detectedCoords.lat},${detectedCoords.lng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-cyan-950/80 border border-cyan-800 text-cyan-300 text-xs font-semibold hover:text-white transition-colors flex items-center gap-1.5 flex-shrink-0"
-                      >
-                        🗺️ 1-Tap Google Maps (Navigate) ↗
-                      </a>
-                    </div>
-
-                    {/* CASE 1: IN-ZONE -> DELIVERY STATUS & PROCEED TO STEP 3 */}
+                    {/* CASE 1: IN-ZONE -> DELIVERY SUMMARY & PROCEED TO STEP 3 */}
                     {deliveryMode === "under5" && (
-                      <div className="space-y-4 pt-2">
-                        {/* Dynamic Delivery Fee / Fresh Delivery Card */}
+                      <div className="space-y-3.5 pt-1">
                         {deliveryFee === 0 ? (
-                          <div className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs">
-                            <div className="flex items-center gap-2 text-emerald-300">
-                              <span className="text-base">✓</span>
-                              <span>
-                                <strong>Fresh Express Delivery Applied:</strong> Your order ({totalWeightKg} kg) qualifies for express farm delivery in {currentZoneEvaluation.zoneConfig.title}!
-                              </span>
-                            </div>
-                            <span className="font-mono font-bold text-emerald-400 bg-emerald-950 px-2.5 py-1 rounded-md border border-emerald-500/30 flex-shrink-0">
-                              INCLUDED
+                          <div className="px-4 py-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs">
+                            <span className="text-emerald-300 font-medium">
+                              ✓ Express Farm Delivery included for {totalWeightKg} kg
+                            </span>
+                            <span className="font-mono font-bold text-emerald-400 flex-shrink-0">
+                              FREE
                             </span>
                           </div>
                         ) : (
-                          <div className="p-3.5 rounded-xl bg-cyan-950/50 border border-cyan-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2 text-cyan-300 font-bold">
-                                <span>⚡ Express Delivery Fee: ₹{deliveryFee}</span>
-                                <span className="text-[10px] text-slate-400 font-normal">({currentZoneEvaluation.zoneConfig.rangeKm})</span>
+                          <div className="p-3.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                            <div className="space-y-0.5">
+                              <div className="text-cyan-300 font-bold">
+                                ⚡ Express Delivery: ₹{deliveryFee}
                               </div>
                               <p className="text-slate-300 text-[11px] m-0">
-                                {currentZoneEvaluation.tier === "zone3" ? (
-                                  <>💡 <strong>Family Pack Recommendation:</strong> Order <strong>4+ kg</strong> for express farm delivery included, or proceed with ₹{deliveryFee} delivery fee.</>
-                                ) : (
-                                  <>💡 <strong>Savings Tip:</strong> Add <strong>+{Math.max(1, currentZoneEvaluation.minKgFree - totalWeightKg)} kg</strong> more trout to your cart to unlock <strong>Express Farm Delivery</strong> and save ₹{deliveryFee}!</>
-                                )}
+                                {currentZoneEvaluation.tier === "zone3"
+                                  ? `Order 4+ kg to unlock free express delivery (or continue with ₹${deliveryFee}).`
+                                  : `Add +${Math.max(1, currentZoneEvaluation.minKgFree - totalWeightKg)} kg more trout for free express delivery.`}
                               </p>
                             </div>
                             <Link
                               href="/shop"
-                              className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] uppercase tracking-wider transition-all flex items-center gap-1 flex-shrink-0 shadow-md"
+                              className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] uppercase tracking-wider transition-all flex-shrink-0 self-start sm:self-auto"
                             >
                               + Add Trout
                             </Link>
                           </div>
                         )}
 
-                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-[11px] text-amber-100/90 leading-relaxed">
-                          📌 <strong>Pin-Point Express Handover:</strong> Packed fresh in food-grade biodegradable polythene (0% ice). Our Express Dispatch Partner delivers strictly to this shared GPS pin (no house-number search). Please collect in person and keep your phone reachable — no second attempt can be made, and if a delivery attempt fails, you will have to collect your package manually from our Live Vending Center in Malabagh.
-                        </div>
+                        <p className="text-[11px] text-slate-400 text-center m-0">
+                          Rider delivers directly to your map pin — please keep your phone reachable at handover.
+                        </p>
 
                         <div className="flex flex-col sm:flex-row gap-3">
                           <button
                             type="button"
                             onClick={handleBackToAddressEdit}
-                            className="px-6 py-4 rounded-xl font-bold uppercase text-xs tracking-wider transition-all order-2 sm:order-1 text-center cursor-pointer"
+                            className="px-6 py-3.5 rounded-xl font-bold uppercase text-xs tracking-wider transition-all order-2 sm:order-1 text-center cursor-pointer"
                             style={{
                               background: "rgba(3,16,24,0.8)",
                               border: "1px solid rgba(61,74,83,0.6)",
@@ -3217,12 +3067,12 @@ export default function CheckoutPage() {
                               fontFamily: '"Space Grotesk", sans-serif',
                             }}
                           >
-                            ← Back to Details
+                            ← Back
                           </button>
                           <button
                             type="button"
                             onClick={handleConfirmLocationProceed}
-                            className="flex-1 flex items-center justify-center gap-2.5 font-bold uppercase tracking-widest rounded-xl py-4 px-6 transition-all cursor-pointer shadow-lg active:scale-98 order-1 sm:order-2"
+                            className="flex-1 flex items-center justify-center gap-2 font-bold uppercase tracking-wider rounded-xl py-3.5 px-6 transition-all cursor-pointer shadow-lg active:scale-98 order-1 sm:order-2"
                             style={{
                               fontFamily: '"Space Grotesk", sans-serif',
                               fontSize: "0.95rem",
@@ -3231,13 +3081,13 @@ export default function CheckoutPage() {
                                 : "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
                               color: needsExactPinConfirmation ? "#0f172a" : "#ffffff",
                               boxShadow: needsExactPinConfirmation
-                                ? "0 0 25px rgba(245,158,11,0.35)"
-                                : "0 0 30px rgba(34,197,94,0.4)",
+                                ? "0 0 22px rgba(245,158,11,0.3)"
+                                : "0 0 26px rgba(34,197,94,0.35)",
                             }}
                           >
                             {needsExactPinConfirmation
-                              ? "📌 Tap House Pin / Use GPS Above First"
-                              : "Proceed to Step 3: Payment"}
+                              ? "📌 Tap House Pin on Map First"
+                              : "Continue to Payment"}
                             <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                               <line x1="5" y1="12" x2="19" y2="12" />
                               <polyline points="12 5 19 12 12 19" />
@@ -3518,19 +3368,6 @@ export default function CheckoutPage() {
                           Prepaid orders trigger instant priority harvest, packed fresh in food-grade biodegradable polythene (0% ice), and dispatched via our Express Dispatch Partner strictly to your shared GPS location pin (in-person receipt; keep your phone reachable — no second attempt can be made, and if a delivery attempt fails, you will have to collect your package manually from our Live Vending Center in Malabagh).
                         </span>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* 100% Quality & Freshness Guarantee */}
-                  <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start sm:items-center gap-3 text-xs">
-                    <span className="text-xl flex-shrink-0">🛡️</span>
-                    <div className="flex-1">
-                      <strong className="text-emerald-300 block" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                        100% Freshness &amp; Weight Guarantee
-                      </strong>
-                      <span className="text-emerald-200/90 text-[11px] leading-relaxed block">
-                        If your trout is not fresh, pristine, and perfectly cleaned upon pin-point handover, we provide an immediate 100% refund or free replacement catch — guaranteed.
-                      </span>
                     </div>
                   </div>
                 </div>

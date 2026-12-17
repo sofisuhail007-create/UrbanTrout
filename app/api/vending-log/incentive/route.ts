@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -79,7 +79,7 @@ async function saveStoredPayouts(payouts: StaffIncentivePayout[]): Promise<boole
 
 // ─── GET: Fetch all payouts ───────────────────────────────────────────
 export async function GET(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -115,7 +115,7 @@ export async function GET(request: Request) {
 
 // ─── POST: Record a new payout disbursement ────────────────────────────
 export async function POST(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -166,7 +166,7 @@ export async function POST(request: Request) {
 
 // ─── DELETE: Remove/Void a payout disbursement entry ───────────────────
 export async function DELETE(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {

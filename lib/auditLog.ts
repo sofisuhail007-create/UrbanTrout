@@ -20,7 +20,7 @@ export interface AuditLogEntry {
     | "UPDATE_BALANCE"
     | "CREATE_BILL"
     | "DELETE_BILL";
-  entity_type: "vending_sale" | "vending_expense" | "customer_balance" | "billing_invoice";
+  entity_type: "vending_sale" | "vending_expense" | "customer_balance" | "billing_invoice" | "aquarium_stock";
   entity_id: string;
   actor_name: string;
   actor_email: string;
@@ -129,18 +129,9 @@ export async function resolveActorFromRequest(
     } catch (_) {}
   }
 
-  // Fallback if staff header or body name provided
-  if (fallbackName) {
-    const lower = fallbackName.toLowerCase();
-    if (lower.includes("amin")) {
-      actor_name = "Mohd Amin";
-      actor_email = "work.suhail007@gmail.com";
-      actor_role = "Sales Staff (Counter)";
-    } else if (lower.includes("suhail")) {
-      actor_name = "Suhail";
-      actor_email = "sofisuhail007@gmail.com";
-      actor_role = "Super Admin";
-    }
+  // Never trust client-supplied body/header names to infer email or elevate role to Super Admin
+  if (fallbackName && actor_email !== "unknown") {
+    actor_name = String(fallbackName).trim().slice(0, 60) || actor_name;
   }
 
   return { actor_name, actor_email, actor_role };

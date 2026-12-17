@@ -26,12 +26,15 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Validate Google reCAPTCHA token if provided
-    if (token) {
+    // 2. Validate Google reCAPTCHA token if provided (fail closed on verification error)
+    if (token && RECAPTCHA_SECRET) {
       const verifyRes = await fetch("https://www.google.com/recaptcha/api/siteverify", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `secret=${RECAPTCHA_SECRET}&response=${token}`,
+        body: new URLSearchParams({
+          secret: RECAPTCHA_SECRET,
+          response: String(token),
+        }).toString(),
       });
 
       const verifyData = await verifyRes.json();
@@ -45,18 +48,32 @@ export async function POST(request: Request) {
       }
     }
 
-    const cleanPhone = phone.replace(/\D/g, "").slice(-10);
+    const cleanPhone = String(phone).replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      return NextResponse.json(
+        { success: false, error: "Please provide a valid 10-digit Indian mobile number." },
+        { status: 400 }
+      );
+    }
 
-    // 3. Save contact inquiry to customers table as lead / inquiry
+    // 3. Insert contact inquiry into customers ONLY if phone is not already registered
     try {
-      await supabase.from("customers").upsert({
-        phone: cleanPhone,
-        name: name.trim(),
-        locality: "Srinagar (Inquiry)",
-        pincode: "190006",
-        notes: `[Contact Form] ${subject ? `Subject: ${subject} | ` : ''}${message.trim()}${email ? ` | Email: ${email}` : ''}`,
-        last_order_at: new Date().toISOString(),
-      }, { onConflict: "phone" });
+      const { data: existingCust } = await supabase
+        .from("customers")
+        .select("phone")
+        .eq("phone", cleanPhone)
+        .maybeSingle();
+
+      if (!existingCust) {
+        await supabase.from("customers").insert({
+          phone: cleanPhone,
+          name: String(name).trim().slice(0, 80),
+          locality: "Srinagar (Inquiry)",
+          pincode: "190006",
+          notes: `[Contact Form] ${subject ? `Subject: ${String(subject).slice(0, 80)} | ` : ""}${String(message).trim().slice(0, 500)}${email ? ` | Email: ${String(email).trim().slice(0, 100)}` : ""}`,
+          last_order_at: new Date().toISOString(),
+        });
+      }
     } catch (dbErr) {
       console.warn("Contact inquiry DB notice:", dbErr);
     }

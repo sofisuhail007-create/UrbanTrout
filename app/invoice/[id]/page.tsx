@@ -6,7 +6,6 @@ import { supabase } from "@/lib/supabase";
 import FourUpInvoiceSheet, { InvoiceSlipData } from "@/components/FourUpInvoiceSheet";
 import { numberToIndianWords } from "@/lib/numberWords";
 import { downloadElementAsSinglePagePdf } from "@/lib/pdfGenerator";
-import { findKhataInvoice } from "@/lib/khataInvoice";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
 import { buildInvoiceCostBreakdown } from "@/lib/invoiceBreakdown";
 
@@ -158,169 +157,129 @@ export default function PublicInvoicePage() {
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [viewMode, setViewMode] = useState<"standard" | "4up">("standard");
+  const [requiresVerification, setRequiresVerification] = useState(false);
+  const [verifyPhoneLast4, setVerifyPhoneLast4] = useState("");
+  const [verifyError, setVerifyError] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [rateLimited, setRateLimited] = useState(false);
   const autoPrintedRef = useRef(false);
 
-  useEffect(() => {
-    async function loadInvoice() {
-      try {
-        const cleanDigits = rawParam.replace(/\D/g, "");
+  const loadInvoice = async (phoneLast4?: string) => {
+    try {
+      const cleanDigits = rawParam.replace(/\D/g, "");
 
-        // 1. Fetch Store UPI ID
-        const { data: upiData } = await supabase
-          .from("app_settings")
-          .select("value")
-          .eq("key", "upi_id")
-          .single();
-        if (upiData?.value) setUpiId(upiData.value);
+      // 1. Fetch Store UPI ID
+      const { data: upiData } = await supabase
+        .from("app_settings")
+        .select("value")
+        .eq("key", "upi_id")
+        .single();
+      if (upiData?.value) setUpiId(upiData.value);
 
-        // Check if 4-up mode is requested via URL
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get("format") === "4up" || urlParams.get("mode") === "4up") {
-          setViewMode("4up");
-        }
+      // Check if 4-up mode is requested via URL
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get("format") === "4up" || urlParams.get("mode") === "4up") {
+        setViewMode("4up");
+      }
 
-        // 2. PRIMARY: Read invoice data from URL ?d= query param (100% reliable, zero DB)
-        const encodedData = urlParams.get("d");
-        if (encodedData) {
-          try {
-            const parsed = JSON.parse(decodeURIComponent(atob(encodedData)));
-            setInvoice(mapInvoiceData(parsed, rawParam));
-            setLoading(false);
-            return;
-          } catch (e) {
-            console.warn("Could not decode ?d= param:", e);
-          }
-        }
-
-        // 3. Primary Lookup: Fetch from /api/invoice server endpoint
-        let res = await fetch(`/api/invoice?id=${encodeURIComponent(rawParam)}`);
-        if (!res.ok && cleanDigits && cleanDigits !== rawParam) {
-          res = await fetch(`/api/invoice?id=${encodeURIComponent(cleanDigits)}`);
-        }
-        
-        if (res.ok) {
-          const json = await res.json();
-          if (json?.success && json.invoice) {
-            setInvoice(mapInvoiceData(json.invoice, json.invoice.invoiceNumber || rawParam));
-            setLoading(false);
-            return;
-          }
-        }
-
-        // 3b. Direct Supabase customer_balances / vending_sales_log query fallback (Khata Invoices)
+      // 2. PRIMARY: Read invoice data from URL ?d= query param (100% reliable, zero DB)
+      const encodedData = urlParams.get("d");
+      if (encodedData) {
         try {
-          const khataInv = await findKhataInvoice(rawParam, supabase);
-          if (khataInv) {
-            setInvoice(mapInvoiceData(khataInv, rawParam));
-            setLoading(false);
-            return;
-          }
-        } catch (khataErr) {
-          console.warn("Direct Khata invoice lookup error:", khataErr);
+          const parsed = JSON.parse(decodeURIComponent(atob(encodedData)));
+          setInvoice(mapInvoiceData(parsed, rawParam));
+          setRequiresVerification(false);
+          return;
+        } catch (e) {
+          console.warn("Could not decode ?d= param:", e);
         }
+      }
 
-        // 3c. Direct Supabase invoices table query fallback
-        try {
-          const { data: dbRow } = await supabase
-            .from("invoices")
-            .select("data")
-            .or(`id.eq.${cleanDigits || rawParam},id.eq.${rawParam}`)
-            .maybeSingle();
+      // 3. Primary Lookup: Fetch from authenticated /api/invoice server endpoint
+      const tokenParam = urlParams.get("t");
+      const { data: { session } } = await supabase.auth.getSession();
+      const authHeaders: HeadersInit | undefined = session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : undefined;
 
-          if (dbRow?.data) {
-            const parsed = typeof dbRow.data === "object" ? dbRow.data : JSON.parse(dbRow.data);
-            setInvoice(mapInvoiceData(parsed, `UT-INV-${cleanDigits || rawParam}`));
-            setLoading(false);
-            return;
-          }
-        } catch (dbErr) {
-          console.warn("Direct Supabase invoice lookup error:", dbErr);
-        }
+      const buildApiUrl = (targetId: string) => {
+        const qs = new URLSearchParams({ id: targetId });
+        if (tokenParam) qs.set("t", tokenParam);
+        if (phoneLast4) qs.set("p", phoneLast4);
+        return `/api/invoice?${qs.toString()}`;
+      };
 
-        // 3c. Fallback: Base64 decoding if legacy
-        let decodedObj: any = null;
-        try {
-          const jsonStr = decodeURIComponent(atob(rawParam));
-          decodedObj = JSON.parse(jsonStr);
-        } catch {}
+      let res = await fetch(buildApiUrl(rawParam), { headers: authHeaders });
+      if (res.status === 404 && cleanDigits && cleanDigits !== rawParam) {
+        res = await fetch(buildApiUrl(cleanDigits), { headers: authHeaders });
+      }
 
-        if (decodedObj && (decodedObj.ts || decodedObj.tot)) {
-          setInvoice(mapInvoiceData(decodedObj, "UT-INV-LIVE"));
-          setLoading(false);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json.invoice) {
+          setInvoice(mapInvoiceData(json.invoice, json.invoice.invoiceNumber || rawParam));
+          setRequiresVerification(false);
+          setVerifyError("");
           return;
         }
-
-        // 4. Fallback: Direct DB query for Online Store orders
-        const numId = parseInt(cleanDigits, 10);
-        let query = supabase.from("orders").select("*");
-        if (!isNaN(numId)) {
-          query = query.eq("order_number", numId);
-        } else {
-          query = query.eq("id", rawParam);
-        }
-
-        const { data: dbOrder } = await query.single();
-        if (dbOrder) {
-          const orderItems = Array.isArray(dbOrder.items) ? dbOrder.items : [];
-          let totalOrdWeight = 0;
-          let totalActWeight = 0;
-          const mappedItems = orderItems.map((i: any) => {
-            const ordQty = typeof i.orderedWeight === "number" ? i.orderedWeight : (typeof i.orderedWeightKg === "number" ? i.orderedWeightKg : parseFloat(i.quantity) || 1);
-            const actQty = typeof i.actualWeight === "number" ? i.actualWeight : (typeof i.weightKg === "number" ? i.weightKg : parseFloat(i.quantity) || 1);
-            const rate = typeof i.price === "number" ? i.price : parseFloat(i.price) || 580;
-            totalOrdWeight += ordQty;
-            totalActWeight += actQty;
-            return {
-              name: i.name || "Fresh Rainbow Trout",
-              weightKg: actQty,
-              orderedWeightKg: ordQty,
-              pricePerKg: rate,
-              total: actQty * rate,
-            };
-          });
-
-          const isPaid = dbOrder.status === "processing" || dbOrder.status === "out_for_delivery" || dbOrder.status === "delivered";
-          const grandTotal = Number(dbOrder.total) || 0;
-          const paidAmount = dbOrder.paid_amount !== undefined
-            ? Number(dbOrder.paid_amount)
-            : ((orderItems[0] as any)?.paidAmount !== undefined
-                ? Number((orderItems[0] as any).paidAmount)
-                : ((orderItems[0] as any)?.originalTotal !== undefined
-                    ? Number((orderItems[0] as any).originalTotal)
-                    : (isPaid ? grandTotal : 0)));
-          const refundAmount = paidAmount > grandTotal ? paidAmount - grandTotal : 0;
-          const balanceAmount = grandTotal > paidAmount ? grandTotal - paidAmount : (isPaid ? 0 : grandTotal);
-          const orderCreated = new Date(dbOrder.created_at).getTime();
-
-          setInvoice({
-            invoiceNumber: `UT-INV-${dbOrder.order_number || dbOrder.id.slice(0, 6)}`,
-            customerName: dbOrder.customer_name || "Valued Customer",
-            customerPhone: dbOrder.customer_phone || "N/A",
-            customerAddress: dbOrder.shipping_address || dbOrder.address || "",
-            items: mappedItems,
-            orderedWeight: totalOrdWeight > 0 ? totalOrdWeight : totalActWeight,
-            totalWeight: totalActWeight,
-            subtotal: grandTotal,
-            deliveryFee: 0,
-            grandTotal,
-            paidAmount,
-            balanceAmount,
-            refundAmount,
-            createdAt: orderCreated,
-            isExpired: false,
-            paymentStatus: isPaid ? (refundAmount > 0 ? "REFUND DUE" : "PAID") : "PAYMENT DUE",
-            paymentMethod: isPaid ? "Online / Advance" : "Cash on Delivery",
-          });
-        }
-      } catch (err) {
-        console.error("Invoice parse error:", err);
-      } finally {
-        setLoading(false);
       }
-    }
 
-    if (rawParam) loadInvoice();
+      if (res.status === 401) {
+        const json = await res.json().catch(() => null);
+        setRequiresVerification(true);
+        setRateLimited(false);
+        if (phoneLast4) {
+          setVerifyError(json?.error || "Mobile digits did not match this invoice.");
+        }
+        return;
+      }
+
+      if (res.status === 429) {
+        setRequiresVerification(true);
+        setRateLimited(true);
+        setVerifyError("Too many verification attempts. Please wait a minute and try again.");
+        return;
+      }
+
+      // 3c. Fallback: Base64 decoding if legacy URL
+      let decodedObj: any = null;
+      try {
+        const jsonStr = decodeURIComponent(atob(rawParam));
+        decodedObj = JSON.parse(jsonStr);
+      } catch {}
+
+      if (decodedObj && (decodedObj.ts || decodedObj.tot)) {
+        setInvoice(mapInvoiceData(decodedObj, "UT-INV-LIVE"));
+        return;
+      }
+    } catch (err) {
+      console.error("Invoice parse error:", err);
+    } finally {
+      setLoading(false);
+      setVerifying(false);
+    }
+  };
+
+  useEffect(() => {
+    if (rawParam) {
+      loadInvoice();
+    } else {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawParam]);
+
+  const handleVerifyPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = verifyPhoneLast4.replace(/\D/g, "");
+    if (digits.length < 4) {
+      setVerifyError("Please enter the last 4 digits of your registered mobile number.");
+      return;
+    }
+    setVerifyError("");
+    setVerifying(true);
+    await loadInvoice(digits);
+  };
 
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -378,7 +337,9 @@ export default function PublicInvoicePage() {
     if (!invoice) return;
     const cleanPhone = invoice.customerPhone.replace(/\D/g, "").slice(-10);
     const origin = typeof window !== "undefined" ? window.location.origin : "https://urbantrout.in";
-    const invoiceUrl = `${origin}/invoice/${invoice.invoiceNumber}`;
+    const tokenParam =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("t") : null;
+    const invoiceUrl = `${origin}/invoice/${invoice.invoiceNumber}${tokenParam ? `?t=${encodeURIComponent(tokenParam)}` : ""}`;
 
     const text = `*URBAN TROUT AQUACULTURE* — Official Tax Invoice\n` +
       `Invoice No: *#${invoice.invoiceNumber}*\n` +
@@ -437,6 +398,53 @@ export default function PublicInvoicePage() {
               Go to Homepage
             </Link>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (requiresVerification && !invoice) {
+    return (
+      <div className="min-h-screen bg-[#020d12] flex items-center justify-center p-4 text-center">
+        <div className="max-w-md w-full bg-slate-900/90 border border-cyan-500/30 rounded-3xl p-8 space-y-5 shadow-2xl">
+          <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center mx-auto">
+            <span className="material-symbols-outlined text-3xl">verified_user</span>
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold text-white">Verify to View Invoice</h2>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Enter the <strong>last 4 digits</strong> of the mobile number linked to invoice{" "}
+              <code className="text-cyan-400">{rawParam}</code>.
+            </p>
+          </div>
+          <form onSubmit={handleVerifyPhone} className="space-y-3">
+            <input
+              type="tel"
+              inputMode="numeric"
+              maxLength={4}
+              value={verifyPhoneLast4}
+              onChange={(e) => setVerifyPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="e.g. 6127"
+              disabled={verifying || rateLimited}
+              className="w-full text-center tracking-[0.4em] text-lg font-bold px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
+            />
+            {verifyError && (
+              <p className="text-xs text-rose-400 font-medium">{verifyError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={verifying || rateLimited}
+              className="w-full py-3 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all"
+            >
+              {verifying ? "Verifying…" : "Unlock Invoice"}
+            </button>
+          </form>
+          <a
+            href="tel:+918491006127"
+            className="block text-[11px] text-slate-400 hover:text-cyan-400 transition-colors"
+          >
+            Need help? Call Farm Helpline (+91 84910 06127)
+          </a>
         </div>
       </div>
     );

@@ -88,10 +88,21 @@ export async function cashfreeFetch<T = any>(
 export function verifyCashfreeWebhookSignature(
   rawBody: string,
   signature: string | null,
-  timestamp: string | null
+  timestamp: string | null,
+  maxAgeMs = 10 * 60 * 1000
 ): boolean {
   const { webhookSecret } = getCashfreeCredentials();
   if (!webhookSecret || !signature || !timestamp) return false;
+
+  const trimmedTs = timestamp.trim();
+  const numTs = Number(trimmedTs);
+  if (Number.isFinite(numTs) && numTs > 0) {
+    const tsMs = numTs < 1e12 ? numTs * 1000 : numTs;
+    if (Math.abs(Date.now() - tsMs) > maxAgeMs) return false;
+  } else {
+    const parsedMs = Date.parse(trimmedTs);
+    if (!Number.isFinite(parsedMs) || Math.abs(Date.now() - parsedMs) > maxAgeMs) return false;
+  }
 
   const expected = crypto
     .createHmac("sha256", webhookSecret)

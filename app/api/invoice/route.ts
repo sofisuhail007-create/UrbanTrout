@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { requireAdminAuth } from "@/lib/adminAuth";
 import { findKhataInvoice, isUUID } from "@/lib/khataInvoice";
 import { cancelCashfreePaymentLink } from "@/lib/cashfree";
+import { signInvoiceToken, verifyInvoiceToken } from "@/lib/invoiceAuth";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 // Use service role key to ensure admin operations (update/delete) succeed with RLS
 const supabase = createClient(
@@ -39,7 +41,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, id });
+    const token = signInvoiceToken(id);
+    return NextResponse.json({ success: true, id, ...(token ? { token } : {}) });
   } catch (err: any) {
     console.error("API Invoice POST error:", err);
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
@@ -106,8 +109,54 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: "Invalid invoice ID format" }, { status: 400 });
     }
 
+    const isAdmin = (await requireAdminAuth(request)) === null;
+    if (!isAdmin) {
+      const rl = checkRateLimit(request, 12, 60 * 1000);
+      if (rl.limited) {
+        return NextResponse.json(
+          { success: false, error: "Too many invoice lookup attempts. Please wait a minute." },
+          { status: 429 }
+        );
+      }
+    }
+
+    const tokenParam = searchParams.get("t");
+    const phoneParam = (searchParams.get("p") || "").replace(/\D/g, "");
     const cleanDigits = id.replace(/\D/g, "");
     const lookupId = cleanDigits || id;
+
+    function authorizeAndRespondInvoice(invoiceObj: any, expiresAt: string | null | undefined) {
+      if (isAdmin) {
+        return NextResponse.json({ success: true, invoice: invoiceObj, expiresAt });
+      }
+
+      const tokenOk =
+        verifyInvoiceToken(id, tokenParam) ||
+        verifyInvoiceToken(lookupId, tokenParam) ||
+        (invoiceObj?.invoiceNumber ? verifyInvoiceToken(String(invoiceObj.invoiceNumber), tokenParam) : false);
+
+      if (tokenOk) {
+        return NextResponse.json({ success: true, invoice: invoiceObj, expiresAt });
+      }
+
+      const rawPhone = String(invoiceObj?.customerPhone || invoiceObj?.phone || "");
+      const phoneDigits = rawPhone.replace(/\D/g, "");
+      if (phoneParam.length >= 4 && phoneDigits.length >= 7 && phoneDigits.endsWith(phoneParam)) {
+        return NextResponse.json({ success: true, invoice: invoiceObj, expiresAt });
+      }
+
+      return NextResponse.json(
+        {
+          success: false,
+          requiresVerification: true,
+          error:
+            phoneParam.length >= 4
+              ? "Last 4 mobile digits did not match this invoice."
+              : "Verification required to view this invoice.",
+        },
+        { status: 401 }
+      );
+    }
 
     // Fetch single invoice: matches either raw string or clean digits (safe validated tokens only)
     const { data: row, error } = await supabase
@@ -118,7 +167,7 @@ export async function GET(request: Request) {
       .maybeSingle();
 
     if (row?.data) {
-      return NextResponse.json({ success: true, invoice: row.data, expiresAt: row.expires_at });
+      return authorizeAndRespondInvoice(row.data, row.expires_at);
     }
 
     if (error && error.code !== "PGRST116") {
@@ -128,11 +177,10 @@ export async function GET(request: Request) {
     // 2. Fallback: Search in Customer Balances & Vending Sales Log (Khata Invoices)
     const khataInv = await findKhataInvoice(id, supabase);
     if (khataInv) {
-      return NextResponse.json({
-        success: true,
-        invoice: khataInv,
-        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-      });
+      return authorizeAndRespondInvoice(
+        khataInv,
+        new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+      );
     }
 
     // If ID was stripped to cleanDigits (e.g. 202610249236), try reconstructing VL-YYYYMMDD-XXXX
@@ -140,11 +188,10 @@ export async function GET(request: Request) {
       const reconstructed = `VL-${cleanDigits.slice(0, 8)}-${cleanDigits.slice(8)}`;
       const khataRecon = await findKhataInvoice(reconstructed, supabase);
       if (khataRecon) {
-        return NextResponse.json({
-          success: true,
-          invoice: khataRecon,
-          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-        });
+        return authorizeAndRespondInvoice(
+          khataRecon,
+          new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+        );
       }
     }
 
@@ -184,9 +231,8 @@ export async function GET(request: Request) {
           : (isPaid ? grandTotal : 0);
         const balanceAmount = grandTotal > paidAmount ? grandTotal - paidAmount : (isPaid ? 0 : grandTotal);
 
-        return NextResponse.json({
-          success: true,
-          invoice: {
+        return authorizeAndRespondInvoice(
+          {
             invoiceNumber: `UT-INV-${dbOrder.order_number || dbOrder.id.slice(0, 6)}`,
             customerName: dbOrder.customer_name || "Valued Customer",
             customerPhone: dbOrder.customer_phone || "N/A",
@@ -205,8 +251,8 @@ export async function GET(request: Request) {
             paymentStatus: isPaid ? "PAID" : "PAYMENT DUE",
             paymentMethod: isPaid ? "Online / Advance" : "Cash on Delivery",
           },
-          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-        });
+          new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+        );
       }
     }
 

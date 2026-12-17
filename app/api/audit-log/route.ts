@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireSuperAdminAuth } from "@/lib/adminAuth";
 import { getAuditLogs, recordAuditLog, resolveActorFromRequest } from "@/lib/auditLog";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const revalidate = 0;
  * Fetches the staff audit trail logs with optional filters.
  */
 export async function GET(req: NextRequest) {
-  const authError = await requireAdminAuth(req);
+  const authError = await requireSuperAdminAuth(req);
   if (authError) return authError;
 
   try {
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
  * Allows manual or client-side dispatch of custom audit events.
  */
 export async function POST(req: NextRequest) {
-  const authError = await requireAdminAuth(req);
+  const authError = await requireSuperAdminAuth(req);
   if (authError) return authError;
 
   try {

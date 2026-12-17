@@ -7,8 +7,7 @@ import { autoSettleKhataPayment } from "@/lib/khataAutoSettle";
 import { logOrderToVendingSales } from "@/lib/aquariumStock";
 import {
   getCashfreeCredentials,
-  getCashfreeOrder,
-  getCashfreePaymentLink,
+  resolveCashfreeLinkPayment,
   verifyCashfreeWebhookSignature,
 } from "@/lib/cashfree";
 
@@ -53,8 +52,11 @@ async function acquirePaymentLock(paymentId: string): Promise<boolean> {
       updated_at: new Date().toISOString(),
     });
 
-    if (error && (error.code === "23505" || error.message?.toLowerCase().includes("duplicate"))) {
-      processedPaymentsInMemory.set(cleanId, now);
+    if (error) {
+      if (error.code === "23505" || error.message?.toLowerCase().includes("duplicate")) {
+        processedPaymentsInMemory.set(cleanId, now);
+      }
+      console.error("[Cashfree Webhook] Payment lock insert failed:", error.message);
       return false;
     }
 
@@ -255,9 +257,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, ping: true });
     }
 
-    const event = JSON.parse(rawBody);
+    let event = JSON.parse(rawBody);
     const eventType = String(event.type || "").toUpperCase();
-    const data = event.data || {};
+    let data = event.data || {};
 
     // No-op HTTP 200 for Cashfree dashboard connectivity / "Test & Add" pings (never mutates DB or alerts)
     const isSyntheticTestPing =
@@ -283,24 +285,34 @@ export async function POST(request: Request) {
     );
 
     if (!hmacValid) {
-      // Only allow v1 Payment Link webhook fallback when authoritative link data is re-fetched from Cashfree REST API
+      // Only allow v1 Payment Link webhook fallback when authoritative link & real payment are rebuilt from Cashfree REST API
       let serverVerified = false;
       try {
         if (eventType === "PAYMENT_LINK_EVENT" && data?.link_id) {
-          const linkRes = await getCashfreePaymentLink(String(data.link_id));
-          const linkStatus = String(linkRes.data?.link_status || "").toUpperCase();
-          const paidAmt = Number(linkRes.data?.link_amount_paid || 0);
-          if (linkRes.ok && linkStatus === "PAID" && paidAmt > 0) {
+          const linkId = String(data.link_id).trim();
+          const resolved = await resolveCashfreeLinkPayment(linkId);
+          if (resolved.isPaid && resolved.paidAmount > 0 && resolved.payment) {
             serverVerified = true;
-            // Overwrite untrusted body fields exclusively with Cashfree's authoritative API response
-            data.link_status = linkRes.data.link_status;
-            data.link_amount_paid = paidAmt;
-            data.link_notes = linkRes.data.link_notes || {};
-            data.customer_details = linkRes.data.customer_details || {};
-            data.payment = {
-              ...(data.payment || {}),
-              cf_payment_id: linkRes.data.cf_link_id ? `link_${linkRes.data.cf_link_id}` : String(data.link_id),
-              payment_amount: paidAmt,
+            // Discard untrusted body completely and rebuild exclusively from Cashfree's REST API response
+            data = {
+              link_id: linkId,
+              link_status: resolved.linkData?.link_status || "PAID",
+              link_amount_paid: resolved.paidAmount,
+              link_notes: resolved.linkData?.link_notes || {},
+              customer_details: resolved.linkData?.customer_details || {},
+              order: {
+                order_id: resolved.payment.order_id || resolved.linkData?.link_notes?.order_ref || linkId,
+                order_amount: resolved.paidAmount,
+                transaction_id: resolved.payment.id,
+                order_note: resolved.linkData?.link_purpose || undefined,
+              },
+              payment: {
+                cf_payment_id: resolved.payment.id,
+                payment_amount: resolved.payment.amount || resolved.paidAmount,
+                payment_group: resolved.payment.method || "upi",
+                payment_method: resolved.payment.vpa ? { upi: { upi_id: resolved.payment.vpa } } : undefined,
+              },
+              charges_details: {},
             };
           }
         }
@@ -312,6 +324,17 @@ export async function POST(request: Request) {
         console.error("[Cashfree Webhook] Invalid signature and authoritative link verification failed!");
         return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
       }
+    } else if (eventType === "PAYMENT_LINK_EVENT" && data?.link_id && !data?.payment?.cf_payment_id) {
+      // Canonicalize signed PAYMENT_LINK_EVENT payments to the real cf_payment_id so signed & fallback locks match
+      try {
+        const resolved = await resolveCashfreeLinkPayment(String(data.link_id));
+        if (resolved.payment?.id) {
+          data.payment = { ...(data.payment || {}), cf_payment_id: resolved.payment.id };
+          if (!data.order?.order_id && resolved.payment.order_id) {
+            data.order = { ...(data.order || {}), order_id: resolved.payment.order_id };
+          }
+        }
+      } catch (_) {}
     }
 
     if (eventType === "PAYMENT_FAILED_WEBHOOK" || eventType === "PAYMENT_USER_DROPPED_WEBHOOK") {
@@ -393,6 +416,20 @@ export async function POST(request: Request) {
         savedCtx?.total ||
         0
     );
+    const currency = String(
+      data.payment?.payment_currency ||
+        data.link_currency ||
+        data.order?.order_currency ||
+        "INR"
+    ).toUpperCase();
+
+    if (savedCtx) {
+      const expectedTotal = Number(savedCtx.total || 0);
+      if (!Number.isFinite(amount) || amount <= 0 || amount + 1 < expectedTotal || currency !== "INR") {
+        console.warn(`[Cashfree Webhook] Amount/currency mismatch for ${cfOrderId}: paid=${amount} ${currency}, expected=${expectedTotal} INR`);
+        return NextResponse.json({ status: "ignored_amount_mismatch" });
+      }
+    }
 
     const methodGroup = String(
       data.payment?.payment_group || (data.payment?.payment_method?.upi ? "upi" : "online")
@@ -457,14 +494,20 @@ export async function POST(request: Request) {
 
         if (invRow?.data) {
           const d = typeof invRow.data === "object" ? invRow.data : JSON.parse(invRow.data || "{}");
-          d.paymentStatus = "PAID";
-          d.status = "confirmed";
-          d.paymentId = cfPaymentId;
-          d.paymentMethod = `Cashfree (${methodGroup.toUpperCase()})`;
-          d.paidAmount = Number(d.paidAmount || 0) + amount;
-          d.balanceAmount = Math.max(0, Number(d.tot || d.grandTotal || amount) - d.paidAmount);
-          d.balanceStatus = d.balanceAmount <= 0 ? "settled" : "pending";
-          await supabase.from("invoices").update({ data: d }).eq("id", invRow.id);
+          const appliedIds: string[] = Array.isArray(d.appliedPaymentIds) ? d.appliedPaymentIds : [];
+          if (d.paymentId === cfPaymentId || appliedIds.includes(cfPaymentId)) {
+            console.log(`[Cashfree Webhook] Invoice ${invRow.id} already credited for ${cfPaymentId}, skipping.`);
+          } else {
+            d.paymentStatus = "PAID";
+            d.status = "confirmed";
+            d.paymentId = cfPaymentId;
+            d.appliedPaymentIds = [...appliedIds, cfPaymentId];
+            d.paymentMethod = `Cashfree (${methodGroup.toUpperCase()})`;
+            d.paidAmount = Number(d.paidAmount || 0) + amount;
+            d.balanceAmount = Math.max(0, Number(d.tot || d.grandTotal || amount) - d.paidAmount);
+            d.balanceStatus = d.balanceAmount <= 0 ? "settled" : "pending";
+            await supabase.from("invoices").update({ data: d }).eq("id", invRow.id);
+          }
         }
       } catch (_) {}
     }

@@ -201,6 +201,19 @@ export async function GET(request: Request) {
       return createdB - createdA;
     });
 
+    const isSuperAdmin = (await requireSuperAdminAuth(request)) === null;
+    if (!isSuperAdmin) {
+      // Non-super-admin staff (Billing autocomplete) receive only minimal contact/locality fields
+      const minimal = customers.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone,
+        locality: c.locality,
+        pincode: c.pincode,
+      }));
+      return NextResponse.json({ success: true, customers: minimal });
+    }
+
     return NextResponse.json({ success: true, customers });
   } catch (err: any) {
     console.error("[customers GET] error:", err);
@@ -210,7 +223,7 @@ export async function GET(request: Request) {
 
 // ─── POST: Manually Add New Customer ───
 export async function POST(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -289,7 +302,7 @@ export async function POST(request: Request) {
 
 // ─── PATCH: Update Customer Notes / Details ───
 export async function PATCH(request: Request) {
-  const authError = await requireAdminAuth(request);
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -22,6 +23,19 @@ const DEFAULT_ALLOWED_EMAILS = [
   "info.urbantrout@gmail.com",
 ];
 
+function safeSecretMatch(provided: string | null, expected: string | undefined): boolean {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function isConfirmedAdminUser(user: any): boolean {
+  if (!user || !user.email) return false;
+  const provider = String(user.app_metadata?.provider || "").toLowerCase();
+  return Boolean(user.email_confirmed_at || provider === "google");
+}
+
 /**
  * Strict authentication check: Only Super Admin (owners) or internal secret token allowed.
  */
@@ -29,10 +43,7 @@ export async function requireSuperAdminAuth(request: Request): Promise<NextRespo
   const adminSecret = process.env.ADMIN_API_SECRET;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const tokenHeader = request.headers.get("x-admin-token");
-  if (
-    (adminSecret && tokenHeader === adminSecret) ||
-    (serviceKey && tokenHeader === serviceKey)
-  ) {
+  if (safeSecretMatch(tokenHeader, adminSecret) || safeSecretMatch(tokenHeader, serviceKey)) {
     return null; // Authorized internal system/cron
   }
 
@@ -45,8 +56,8 @@ export async function requireSuperAdminAuth(request: Request): Promise<NextRespo
   if (bearerToken) {
     try {
       const { data: { user }, error } = await supabaseServer.auth.getUser(bearerToken);
-      if (!error && user && user.email) {
-        const userEmail = user.email.toLowerCase().trim();
+      if (!error && isConfirmedAdminUser(user)) {
+        const userEmail = user!.email!.toLowerCase().trim();
         if (SUPER_ADMIN_EMAILS.includes(userEmail)) {
           return null; // Authorized super admin
         }
@@ -73,10 +84,7 @@ export async function requireAdminAuth(request: Request): Promise<NextResponse |
   const adminSecret = process.env.ADMIN_API_SECRET;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const tokenHeader = request.headers.get("x-admin-token");
-  if (
-    (adminSecret && tokenHeader === adminSecret) ||
-    (serviceKey && tokenHeader === serviceKey)
-  ) {
+  if (safeSecretMatch(tokenHeader, adminSecret) || safeSecretMatch(tokenHeader, serviceKey)) {
     return null; // Authorized
   }
 
@@ -90,8 +98,8 @@ export async function requireAdminAuth(request: Request): Promise<NextResponse |
   if (bearerToken) {
     try {
       const { data: { user }, error } = await supabaseServer.auth.getUser(bearerToken);
-      if (!error && user && user.email) {
-        const userEmail = user.email.toLowerCase().trim();
+      if (!error && isConfirmedAdminUser(user)) {
+        const userEmail = user!.email!.toLowerCase().trim();
 
         // 2a. Primary whitelisted owners
         if (DEFAULT_ALLOWED_EMAILS.includes(userEmail)) {

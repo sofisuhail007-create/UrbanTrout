@@ -206,7 +206,12 @@ export async function GET(request: Request) {
     }
 
     if (!isSuperAdmin) {
-      // Redact API secrets and owner-only financial caches from non-super-admin staff
+      // Strip all super-admin settings & internal tokens from counter staff response
+      for (const key of Object.keys(settingsMap)) {
+        if (key !== "upi_id" && isSuperAdminOnlySettingKey(key)) {
+          delete settingsMap[key];
+        }
+      }
       delete settingsMap.google_places_api_key;
       delete settingsMap.owner_personal_wallet_ledger;
       delete settingsMap.owner_wallet_budget_config;
@@ -250,7 +255,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireAdminAuth(request);
+  // Storefront settings, delivery thresholds, and internal config require Super Admin
+  const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
@@ -266,14 +272,6 @@ export async function POST(request: Request) {
         key,
         value: String(value),
       }));
-    }
-
-    const requiresSuperAdmin = updates.some(
-      (item) => item.key && isSuperAdminOnlySettingKey(String(item.key))
-    );
-    if (requiresSuperAdmin) {
-      const superErr = await requireSuperAdminAuth(request);
-      if (superErr) return superErr;
     }
 
     const currentCache = readLocalCache();

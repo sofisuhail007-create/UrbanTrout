@@ -537,6 +537,33 @@ ${inquiry.email ? `<b>Email:</b> ${escapeHtml(inquiry.email)}\n` : ""}<b>Topic:<
   return sendTelegramMessage(msg, "HTML");
 }
 
+const ALLOWED_GOOGLE_MAPS_NAV_HOSTS = new Set([
+  "maps.app.goo.gl",
+  "app.goo.gl",
+  "goo.gl",
+  "g.co",
+  "maps.google.com",
+  "www.google.com",
+  "google.com",
+  "maps.google.co.in",
+  "www.google.co.in",
+  "google.co.in",
+]);
+
+function sanitizeGoogleMapsNavUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== "https:") return null;
+    const host = u.hostname.toLowerCase();
+    if (!ALLOWED_GOOGLE_MAPS_NAV_HOSTS.has(host)) return null;
+    if (host === "goo.gl" && !u.pathname.startsWith("/maps")) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 export async function notifyAbandonedLead(lead: {
   name?: string;
   phone: string;
@@ -549,21 +576,23 @@ export async function notifyAbandonedLead(lead: {
   googleMapsUrl?: string | null;
   distanceKm?: number | null;
 }) {
-  const cleanPhone = lead.phone.replace(/\D/g, "").slice(-10);
+  const cleanPhone = String(lead.phone || "").replace(/\D/g, "").slice(-10);
   const waLink = `https://wa.me/91${cleanPhone}?text=Hi%20${encodeURIComponent(lead.name || 'there')}!%20We%20saw%20you%20were%20ordering%20fresh%20Rainbow%20Trout%20from%20Urban%20Trout.%20Would%20you%20like%20any%20help%20completing%20your%20order?`;
 
-  let navUrl = lead.googleMapsUrl || null;
-  if (!navUrl && lead.latitude && lead.longitude) {
-    navUrl = `https://www.google.com/maps/dir/?api=1&destination=${lead.latitude},${lead.longitude}`;
+  let navUrl = sanitizeGoogleMapsNavUrl(lead.googleMapsUrl);
+  if (!navUrl && lead.latitude != null && lead.longitude != null && Number.isFinite(Number(lead.latitude)) && Number.isFinite(Number(lead.longitude))) {
+    navUrl = `https://www.google.com/maps/dir/?api=1&destination=${Number(lead.latitude)},${Number(lead.longitude)}`;
   }
 
-  const distanceInfo = lead.distanceKm !== undefined && lead.distanceKm !== null
+  const distanceInfo = lead.distanceKm !== undefined && lead.distanceKm !== null && !isNaN(Number(lead.distanceKm))
     ? ` (~${Number(lead.distanceKm).toFixed(1)} km from Urban Trout Aquaculture Farm, Malabagh)`
     : "";
 
   const gpsLine = navUrl
-    ? `\n📍 <b>1-Tap Navigation:</b> <a href="${navUrl}">Open Google Maps</a>${distanceInfo}`
+    ? `\n📍 <b>1-Tap Navigation:</b> <a href="${escapeHtml(navUrl)}">Open Google Maps</a>${distanceInfo}`
     : "";
+
+  const safeTotal = Number.isFinite(Number(lead.total)) ? Number(lead.total).toLocaleString("en-IN") : "550";
 
   const msg = `⚠️ <b>ABANDONED CHECKOUT LEAD!</b>
 ━━━━━━━━━━━━━━━━━━━━
@@ -572,7 +601,7 @@ A customer started checkout but hasn't finalized payment:
 • <b>Name:</b> ${escapeHtml(lead.name || "Interested Customer")}
 • <b>Phone:</b> +91 ${cleanPhone}
 • <b>Location:</b> ${escapeHtml(lead.locality || "Srinagar")} ${lead.pincode ? `(${escapeHtml(lead.pincode)})` : ""}${gpsLine}
-• <b>Cart Total:</b> <b>₹${lead.total || 550}</b>
+• <b>Cart Total:</b> <b>₹${safeTotal}</b>
 ${lead.cartSummary ? `• <b>Items:</b> ${escapeHtml(lead.cartSummary)}\n` : ""}
 ━━━━━━━━━━━━━━━━━━━━
 ⚡ <i>Follow up now to close this sale:</i>
@@ -673,10 +702,11 @@ export async function notifyLiveChatMessage(params: {
   const safeEmail = params.email ? escapeHtml(params.email) : undefined;
   const safeLocality = params.locality ? escapeHtml(params.locality) : undefined;
   const safeText = escapeHtml(params.text);
+  const safeThreadId = escapeHtml(params.threadId);
   
   let msg = isFollowUp
-    ? `💬 <b>Follow-up from ${safeName}:</b>\n<i>"${safeText}"</i>\n\n👉 <i>Swipe reply here to answer live</i>\n<code>#chat_${params.threadId}</code>`
-    : `💬 <b>NEW LIVE CHAT INQUIRY</b> ⚡\n━━━━━━━━━━━━━━━━━━━━\n👤 <b>Customer:</b> ${safeName}\n${cleanPhone ? `📞 <b>Phone:</b> +91 ${cleanPhone}\n` : ""}${safeEmail ? `✉️ <b>Email:</b> ${safeEmail}\n` : ""}${safeLocality ? `📍 <b>Locality:</b> ${safeLocality}\n` : ""}━━━━━━━━━━━━━━━━━━━━\n💬 <b>Message:</b>\n<i>"${safeText}"</i>\n\n👉 <b>To reply:</b> <i>Swipe right and Reply to THIS message in Telegram. Your reply appears live on their screen!</i>\n<code>#chat_${params.threadId}</code>`;
+    ? `💬 <b>Follow-up from ${safeName}:</b>\n<i>"${safeText}"</i>\n\n👉 <i>Swipe reply here to answer live</i>\n<code>#chat_${safeThreadId}</code>`
+    : `💬 <b>NEW LIVE CHAT INQUIRY</b> ⚡\n━━━━━━━━━━━━━━━━━━━━\n👤 <b>Customer:</b> ${safeName}\n${cleanPhone ? `📞 <b>Phone:</b> +91 ${cleanPhone}\n` : ""}${safeEmail ? `✉️ <b>Email:</b> ${safeEmail}\n` : ""}${safeLocality ? `📍 <b>Locality:</b> ${safeLocality}\n` : ""}━━━━━━━━━━━━━━━━━━━━\n💬 <b>Message:</b>\n<i>"${safeText}"</i>\n\n👉 <b>To reply:</b> <i>Swipe right and Reply to THIS message in Telegram. Your reply appears live on their screen!</i>\n<code>#chat_${safeThreadId}</code>`;
 
   const buttons: InlineKeyboardButton[][] = [];
   const actionRow: InlineKeyboardButton[] = [];
@@ -847,7 +877,7 @@ export async function notifyCashfreePayment(params: {
     return { ok: true, duplicate: true };
   }
 
-  let resolvedMapsUrl = params.googleMapsUrl || null;
+  let resolvedMapsUrl = sanitizeGoogleMapsNavUrl(params.googleMapsUrl);
   const latNum = params.latitude !== null && params.latitude !== undefined && params.latitude !== "" ? Number(params.latitude) : NaN;
   const lngNum = params.longitude !== null && params.longitude !== undefined && params.longitude !== "" ? Number(params.longitude) : NaN;
   if (!resolvedMapsUrl && Number.isFinite(latNum) && Number.isFinite(lngNum)) {
@@ -914,7 +944,7 @@ export async function notifyCashfreePayment(params: {
       : "";
 
   const locationLine = resolvedMapsUrl
-    ? `📍 <b>Pin Location:</b> <a href="${resolvedMapsUrl}">1-Tap Google Maps Navigation ↗</a>${distanceInfo}${pinPrecisionNote}\n`
+    ? `📍 <b>Pin Location:</b> <a href="${escapeHtml(resolvedMapsUrl)}">1-Tap Google Maps Navigation ↗</a>${distanceInfo}${pinPrecisionNote}\n`
     : "";
 
   let msg: string;

@@ -129,21 +129,7 @@ export async function findKhataInvoice(rawId: string, supabaseClient: any) {
     }
     let { data: vslRow } = await vslQuery.limit(1).maybeSingle();
 
-    // Fuzzy match by last 4 characters of UUID if prefixed with VL-
-    if (!vslRow && (upperId.startsWith("VL-") || vlId.startsWith("VL-"))) {
-      const target = upperId.startsWith("VL-") ? upperId : vlId;
-      const parts = target.split("-");
-      const lastPart = parts[parts.length - 1];
-      if (lastPart && lastPart.length >= 4) {
-        const { data: vslFuzzy } = await supabaseClient
-          .from("vending_sales_log")
-          .select("*")
-          .filter("id::text", "ilike", `%${lastPart}`)
-          .limit(1)
-          .maybeSingle();
-        vslRow = vslFuzzy;
-      }
-    }
+    // Note: Exact UUID / balance_ref_id (VL-...) matching only; short suffix ILIKE enumeration removed.
 
     if (vslRow) {
       let cbRow = null;

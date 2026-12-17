@@ -195,15 +195,29 @@ export async function POST(request: Request) {
       );
     }
 
+    const { isAdmin } = await checkIsAdmin(request);
+    const istToday = getIstToday();
+    if (!isAdmin && expense_date && String(expense_date).trim() !== istToday) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Access denied: Staff can only log expenses for today. Contact Super Admin for past dates.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const actor = await resolveActorFromRequest(request, logged_by);
+
     const newExpense: VendingExpenseEntry = {
       id: crypto.randomUUID(),
-      expense_date: expense_date || getIstToday(),
+      expense_date: isAdmin && expense_date ? String(expense_date).trim() : istToday,
       expense_time: expense_time || getIstTime(),
       category: category.trim(),
       title: title.trim(),
       amount: numAmount,
       payment_mode: payment_mode || "Cash",
-      logged_by: logged_by || "Staff",
+      logged_by: actor.actor_name || logged_by || "Staff",
       notes: notes || "",
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -261,11 +275,27 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const id = body.id;
     const rawUpdates = body.updates || body;
-    const updates = { ...rawUpdates };
-    delete updates.id;
+
+    const ALLOWED_EXPENSE_FIELDS = new Set([
+      "expense_date",
+      "expense_time",
+      "category",
+      "title",
+      "amount",
+      "payment_mode",
+      "notes",
+    ]);
+    const updates: Record<string, any> = {};
+    if (rawUpdates && typeof rawUpdates === "object") {
+      for (const k of Object.keys(rawUpdates)) {
+        if (ALLOWED_EXPENSE_FIELDS.has(k) && rawUpdates[k] !== undefined) {
+          updates[k] = rawUpdates[k];
+        }
+      }
+    }
 
     if (!id || Object.keys(updates).length === 0) {
-      return NextResponse.json({ success: false, error: "Missing id or updates" }, { status: 400 });
+      return NextResponse.json({ success: false, error: "Missing id or valid updates" }, { status: 400 });
     }
 
     // Restriction: Staff can ONLY edit entries of today!
@@ -286,7 +316,7 @@ export async function PUT(request: Request) {
         if (match) existingDate = match.expense_date;
       }
 
-      if (existingDate && existingDate !== istToday) {
+      if (!existingDate || existingDate !== istToday) {
         return NextResponse.json(
           {
             success: false,
@@ -296,11 +326,11 @@ export async function PUT(request: Request) {
         );
       }
 
-      if (updates.expense_date && updates.expense_date !== istToday) {
+      if (updates.expense_date !== undefined && updates.expense_date !== istToday) {
         return NextResponse.json(
           {
             success: false,
-            error: "Access denied: Staff cannot change expense date to a past date.",
+            error: "Access denied: Staff cannot change or clear expense date.",
           },
           { status: 403 }
         );
@@ -308,7 +338,14 @@ export async function PUT(request: Request) {
     }
 
     if (updates.amount !== undefined) {
-      updates.amount = Math.round(parseFloat(updates.amount) * 100) / 100;
+      const parsedAmount = parseFloat(updates.amount);
+      if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        return NextResponse.json(
+          { success: false, error: "Expense amount must be a valid number greater than ₹0" },
+          { status: 400 }
+        );
+      }
+      updates.amount = Math.round(parsedAmount * 100) / 100;
     }
     updates.updated_at = new Date().toISOString();
 
@@ -393,7 +430,7 @@ export async function DELETE(request: Request) {
 
     if (!isAdmin) {
       const existingDate = existingItem?.expense_date || null;
-      if (existingDate && existingDate !== istToday) {
+      if (!existingDate || existingDate !== istToday) {
         return NextResponse.json(
           {
             success: false,

@@ -1111,21 +1111,27 @@ export default function POSBillingPage() {
       ts: Date.now(), // 48-Hour validity timestamp
     };
 
-    // Save invoice to database for clean, permanent short URL (/invoice/UT-INV-XXXX)
+    // Save invoice to database for clean, permanent short URL (/invoice/UT-INV-XXXX?t=...)
+    let savedInvoiceToken = "";
     try {
-      await adminFetch("/api/invoice", {
+      const saveRes = await adminFetch("/api/invoice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ invoiceId: shortDigits, data: invoicePayload }),
       });
+      const saveJson = await saveRes.json().catch(() => null);
+      if (saveJson?.token) {
+        savedInvoiceToken = String(saveJson.token);
+      }
     } catch (e) {
       console.warn("Could not save invoice to /api/invoice:", e);
     }
 
     const origin = typeof window !== "undefined" ? window.location.origin : "https://urbantrout.in";
 
-    // Clean, short public URL for WhatsApp sharing and customer viewing
-    const invoicePublicUrl = `${origin}/invoice/${invoiceNumber}`;
+    // Clean, signed public URL for WhatsApp sharing and customer viewing
+    const tokenQuery = savedInvoiceToken ? `?t=${encodeURIComponent(savedInvoiceToken)}` : "";
+    const invoicePublicUrl = `${origin}/invoice/${invoiceNumber}${tokenQuery}`;
 
     // Auto-record into Customer Khata & Balances Ledger if partial or waived
     if (hasRemainingBalance || balanceStatus === "waived_final") {

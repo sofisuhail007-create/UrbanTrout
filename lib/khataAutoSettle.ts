@@ -31,6 +31,24 @@ export async function autoSettleKhataPayment({
     const numAmount = Number(amount) || 0;
     if (numAmount <= 0) return { settled: false };
 
+    // Do NOT auto-settle separate Khata balances for standard website/WhatsApp retail orders (UT_ / UT-WA / WEBSITE_CHECKOUT)
+    // unless explicitly tagged as a Khata settlement (BAL- prefix, Khata invoice ID, or KHATA channel).
+    const refUpper = String(orderRef || "").trim().toUpperCase();
+    const noteChannelUpper = String(notes?.channel || "").trim().toUpperCase();
+    const hasExplicitKhataRef =
+      refUpper.startsWith("BAL-") ||
+      noteChannelUpper.includes("KHATA") ||
+      String(notes?.invoice_id || "").trim().toUpperCase().startsWith("VL-");
+    const isStandardRetailOrder =
+      refUpper.startsWith("UT_") ||
+      refUpper.startsWith("UT-WA-") ||
+      noteChannelUpper === "WEBSITE_CHECKOUT";
+
+    if (isStandardRetailOrder && !hasExplicitKhataRef) {
+      console.log(`[khataAutoSettle] Skipped Khata auto-settle for standard retail order "${orderRef}" (${noteChannelUpper || "PG"}).`);
+      return { settled: false };
+    }
+
     console.log(`[khataAutoSettle] Checking for pending khata balance for phone: "${cleanPhone}", name: "${customerName}", amount: ₹${numAmount}, ref: "${orderRef}"`);
 
     let targetInvoiceId: string | null = null;
@@ -128,11 +146,10 @@ export async function autoSettleKhataPayment({
           if (Array.isArray(cachedList)) {
             const candidate = cachedList.find((item: any) => {
               if (item.status === "settled") return false;
-              const phoneMatch = cleanPhone && item.customer_phone && String(item.customer_phone).includes(cleanPhone);
+              const phoneMatch = cleanPhone && item.customer_phone && String(item.customer_phone).replace(/\D/g, "").slice(-10) === cleanPhone;
               const linkMatch = paymentLinkId && (item.payment_link_id === paymentLinkId || item.razorpay_payment_link_id === paymentLinkId);
-              const nameMatch = customerName && item.customer_name && item.customer_name.toLowerCase().includes(customerName.toLowerCase().trim());
               const amountMatch = Math.abs(Number(item.balance_amount) - numAmount) <= 10;
-              return linkMatch || (phoneMatch && (amountMatch || item.balance_amount > 0)) || (nameMatch && amountMatch);
+              return Boolean(linkMatch || (phoneMatch && (amountMatch || Number(item.balance_amount) > 0)));
             });
 
             if (candidate) {
@@ -173,6 +190,11 @@ export async function autoSettleKhataPayment({
 
       if (vslMatch) {
         const cf = vslMatch.custom_fields || {};
+        const alreadyAppliedInHistory = Array.isArray(cf.payment_history) &&
+          cf.payment_history.some((p: any) => p?.payment_id && String(p.payment_id) === String(paymentId));
+        if (alreadyAppliedInHistory || String(vslMatch.notes || "").includes(String(paymentId))) {
+          console.log(`[khataAutoSettle] Skipping duplicate settlement for payment ${paymentId} on VSL ${vslMatch.id}`);
+        } else {
         const prevPaid = Number(vslMatch.amount_paid) || 0;
         const expAmt = Number(cf.expected_amount) || Number(vslMatch.expected_amount) || (Number(vslMatch.weight_kg) * Number(vslMatch.rate_per_kg));
         const updatedPaid = prevPaid + numAmount;
@@ -222,6 +244,7 @@ export async function autoSettleKhataPayment({
           .eq("id", vslMatch.id);
 
         console.log(`✅ [khataAutoSettle] Vending sales log ${vslMatch.id} updated! Paid: ₹${prevPaid} → ₹${updatedPaid}, Remaining: ₹${newCalculatedBalance}`);
+        }
       }
     } catch (vslErr) {
       console.warn("[khataAutoSettle] Error updating vending_sales_log:", vslErr);
@@ -238,6 +261,10 @@ export async function autoSettleKhataPayment({
       const { data: cbRecord } = await cbQuery.maybeSingle();
 
       if (cbRecord) {
+        const alreadySettledByPayId = String(cbRecord.settlement_note || "").includes(String(paymentId)) || cbRecord.status === "settled";
+        if (alreadySettledByPayId) {
+          console.log(`[khataAutoSettle] customer_balances ${cbRecord.id} already settled for ${paymentId}, skipping.`);
+        } else {
         const prevPaid = Number(cbRecord.paid_amount || 0);
         const prevBal = Number(cbRecord.balance_amount || 0);
         const updatedPaid = prevPaid + numAmount;
@@ -257,6 +284,7 @@ export async function autoSettleKhataPayment({
           .eq("id", cbRecord.id);
 
         console.log(`✅ [khataAutoSettle] customer_balances row ${cbRecord.id} settled! Balance: ₹${prevBal} → ₹${updatedBal}`);
+        }
       }
     } catch (cbErr) {
       console.warn("[khataAutoSettle] Error updating customer_balances table:", cbErr);

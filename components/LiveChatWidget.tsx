@@ -61,6 +61,7 @@ export default function LiveChatWidget() {
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [threadId, setThreadId] = useState<string>("");
+  const [threadToken, setThreadToken] = useState<string>("");
 
   // Customer Lead Fields
   const [customerName, setCustomerName] = useState("");
@@ -113,6 +114,7 @@ export default function LiveChatWidget() {
 
     if (forceNew || isTimedOut) {
       localStorage.removeItem("ut_live_chat_thread_id");
+      localStorage.removeItem("ut_live_chat_token");
       localStorage.removeItem("ut_live_chat_name");
       localStorage.removeItem("ut_live_chat_email");
       localStorage.removeItem("ut_live_chat_phone");
@@ -121,6 +123,7 @@ export default function LiveChatWidget() {
       const newThread = `ut_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       localStorage.setItem("ut_live_chat_thread_id", newThread);
       setThreadId(newThread);
+      setThreadToken("");
       setIsClosed(false);
       setMessages([]);
       setCustomerName("");
@@ -138,8 +141,11 @@ export default function LiveChatWidget() {
     if (!savedThread) {
       savedThread = `ut_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       localStorage.setItem("ut_live_chat_thread_id", savedThread);
+      localStorage.removeItem("ut_live_chat_token");
     }
+    const savedToken = localStorage.getItem("ut_live_chat_token") || "";
     setThreadId(savedThread);
+    setThreadToken(savedToken);
     setIsClosed(false);
     setMessages([]);
 
@@ -200,12 +206,16 @@ export default function LiveChatWidget() {
   };
 
   // Fetch message history
-  const fetchHistory = async (id: string) => {
-    if (!id) return;
+  const fetchHistory = async (id: string, explicitToken?: string) => {
+    const tok = explicitToken || threadToken || (typeof window !== "undefined" ? localStorage.getItem("ut_live_chat_token") || "" : "");
+    if (!id || !tok) return;
     try {
-      const res = await fetch(`/api/live-chat/history?threadId=${encodeURIComponent(id)}&_t=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `/api/live-chat/history?threadId=${encodeURIComponent(id)}&token=${encodeURIComponent(tok)}&_t=${Date.now()}`,
+        {
+          cache: "no-store",
+        }
+      );
       if (res.ok) {
         const data = await res.json();
         if (data?.success && Array.isArray(data.messages)) {
@@ -293,7 +303,7 @@ export default function LiveChatWidget() {
       supabase.removeChannel(channel);
       clearInterval(pollInterval);
     };
-  }, [threadId, isOpen, isLeadCaptured]);
+  }, [threadId, threadToken, isOpen, isLeadCaptured]);
 
   // Scroll to bottom
   useEffect(() => {
@@ -414,12 +424,15 @@ export default function LiveChatWidget() {
 
     try {
       const recaptchaToken = await getRecaptchaToken();
+      const activeToken =
+        threadToken || (typeof window !== "undefined" ? localStorage.getItem("ut_live_chat_token") || undefined : undefined);
 
       const res = await fetch("/api/live-chat/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           threadId,
+          threadToken: activeToken,
           senderName: customerName,
           email: customerEmail,
           phone: customerPhone,
@@ -430,6 +443,11 @@ export default function LiveChatWidget() {
       });
 
       if (res.ok) {
+        const resJson = await res.json().catch(() => null);
+        if (resJson?.threadToken) {
+          localStorage.setItem("ut_live_chat_token", String(resJson.threadToken));
+          setThreadToken(String(resJson.threadToken));
+        }
         updateActivity();
         setMessages((prev) =>
           prev.map((m) => (m.id === optimisticId ? { ...m, status: "sent" } : m))
@@ -447,13 +465,15 @@ export default function LiveChatWidget() {
     if (!threadId) return;
 
     try {
+      const activeToken =
+        threadToken || (typeof window !== "undefined" ? localStorage.getItem("ut_live_chat_token") || undefined : undefined);
       await fetch("/api/live-chat/close", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId, closedBy: "customer" }),
+        body: JSON.stringify({ threadId, threadToken: activeToken, closedBy: "customer" }),
       });
       setIsClosed(true);
-      fetchHistory(threadId);
+      fetchHistory(threadId, activeToken);
     } catch (_) {}
   };
 

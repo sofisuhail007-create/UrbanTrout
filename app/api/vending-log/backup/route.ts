@@ -186,12 +186,35 @@ async function executeBackup(req: NextRequest) {
       (b) => b.status === "settled" || b.status === "waived_final" || Number(b.balance_amount || 0) <= 0
     ).length;
 
+    // Filter out sensitive secrets, owner-only ledgers, ephemereal checkout contexts, and push keys before Telegram upload
+    const isExcludedBackupSetting = (key: string): boolean => {
+      const k = String(key || "").toLowerCase();
+      return (
+        k === "google_places_api_key" ||
+        k === "push_subscriptions_data" ||
+        k === "admin_whitelist" ||
+        k === "staff_permissions" ||
+        k === "telegram_chat_id" ||
+        k.startsWith("owner_") ||
+        k.startsWith("worker_salary_") ||
+        k.startsWith("cf_order_ctx_") ||
+        k.startsWith("cf_short_") ||
+        k.startsWith("pay_lock_") ||
+        k.startsWith("tg_lock_") ||
+        k.startsWith("order_pool_lock_") ||
+        k === "remote_invoices_cache" ||
+        k === "whatsapp_dispatch_queue"
+      );
+    };
+
+    const safeSettingsRows = (settingsRows || []).filter((r: any) => r?.key && !isExcludedBackupSetting(r.key));
+
     const backupPayload = {
       backup_metadata: {
         generated_at_ist: nowIST,
         date: dateLabel,
         source: "Urban Trout Admin — Automated Nightly Backup",
-        version: "2.2",
+        version: "2.3",
         record_counts: {
           vending_log: allVending.length,
           customer_balances_total: allBalances.length,
@@ -199,15 +222,15 @@ async function executeBackup(req: NextRequest) {
           customer_balances_outstanding_rs: totalPendingAmt,
           customer_balances_settled: settledCount,
           inventory: (inventoryEntries || []).length,
-          app_settings: (settingsRows || []).length,
+          app_settings: safeSettingsRows.length,
         },
         restore_instructions:
-          "To restore database: Recreate Supabase tables and import the JSON objects into vending_sales_log, customer_balances, inventory, and app_settings respectively.",
+          "To restore database: Recreate Supabase tables and import the JSON objects into vending_sales_log, customer_balances, inventory, and safe app_settings respectively.",
       },
       vending_sales_log: allVending,
       customer_balances: allBalances,
       inventory: inventoryEntries || [],
-      app_settings: settingsRows || [],
+      app_settings: safeSettingsRows,
     };
 
     const jsonString = JSON.stringify(backupPayload, null, 2);
