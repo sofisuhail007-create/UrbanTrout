@@ -59,13 +59,21 @@ export const formatCustomerDate = (dateStr?: string | null): string => {
 
 export const getIncentiveRateForDate = (
   dateStr?: string | null,
-  _rules?: any
+  _rules?: any,
+  loggedBy?: string | null
 ): number => {
-  if (!dateStr) return INCENTIVE_RATE_PER_KG;
+  if (!dateStr) return 0;
   const cleanDate = String(dateStr).slice(0, 10);
-  // ₹5/Kg gutting incentive applied only through Mohd Amin's final day (2026-12-18).
-  // Worker A & Worker B earn ₹0/Kg gutting incentive from 2026-12-19 onwards.
-  return cleanDate <= MOHD_AMIN_CUTOFF_DATE ? INCENTIVE_RATE_PER_KG : 0;
+  if (cleanDate <= "2026-12-17") {
+    return INCENTIVE_RATE_PER_KG;
+  }
+  // On 2026-12-18 (transition day), only explicit Mohd Amin entries retain ₹5/Kg;
+  // Worker A / Worker B / Owner / new entries earn ₹0/Kg. From 2026-12-19 onwards: ₹0/Kg.
+  if (cleanDate === MOHD_AMIN_CUTOFF_DATE) {
+    const staff = String(loggedBy || "").trim().toLowerCase();
+    return staff === "mohd amin" || staff === "amin" ? INCENTIVE_RATE_PER_KG : 0;
+  }
+  return 0;
 };
 
 export interface EntrySellRateBreakdown {
@@ -77,11 +85,11 @@ export interface EntrySellRateBreakdown {
   workerIncentiveRatePerKg: number;
   workerIncentiveTotal: number;
   netRealizedTotal: number;
-  customerRatePerKg: number; // Rate given to customer (excludes Mohd Amin deduction)
-  finalSellRatePerKg: number; // Net farm rate after Mohd Amin deduction
+  customerRatePerKg: number; // Rate given to customer
+  finalSellRatePerKg: number; // Final net farm realized rate after delivery & any historical costs
 }
 
-/** Computes net realized sell rate per kg starting from base rate, delivery cost, and worker gutting incentive. */
+/** Computes net realized sell rate per kg starting from base rate, delivery cost, and any historical worker gutting incentive. */
 export const computeEntrySellRateBreakdown = (params: {
   weightKg: number;
   ratePerKg: number;
@@ -92,6 +100,7 @@ export const computeEntrySellRateBreakdown = (params: {
   custDelShare: number;
   riderPayout: number;
   entryDate?: string | null;
+  loggedBy?: string | null;
   specialRules?: any;
   isCreditSale?: boolean;
   balanceAmount?: number;
@@ -105,7 +114,7 @@ export const computeEntrySellRateBreakdown = (params: {
 
   const workerIncentiveRatePerKg =
     params.isGutted && !params.isSelfCleaned
-      ? getIncentiveRateForDate(params.entryDate, params.specialRules)
+      ? getIncentiveRateForDate(params.entryDate, params.specialRules, params.loggedBy)
       : 0;
   const workerIncentiveTotal = w * workerIncentiveRatePerKg;
 
@@ -1094,15 +1103,16 @@ export default function VendingCenterLoggerPage() {
     loadInventoryPricing();
   }, []);
 
-  // ─── Auto calculate Amount when Weight or Rate changes ───
+  // ─── Auto calculate Amount when Weight, Rate, or Delivery Customer Share changes ───
   useEffect(() => {
     const w = parseFloat(formWeight);
     if (!isNaN(w) && w > 0 && !formAmountOverridden) {
-      setFormAmount(Math.round(w * formRate).toString());
+      const custDel = formOrderChannel === "delivery" ? (parseFloat(formDeliveryCustomerShare) || 0) : 0;
+      setFormAmount((Math.round(w * formRate) + custDel).toString());
     } else if (!formAmountOverridden && !formWeight) {
       setFormAmount("");
     }
-  }, [formWeight, formRate, formAmountOverridden]);
+  }, [formWeight, formRate, formOrderChannel, formDeliveryCustomerShare, formAmountOverridden]);
 
   // Handle Type Change
   const handleTypeSelect = (type: "Gutted" | "Non Gutted") => {
@@ -1114,7 +1124,8 @@ export default function VendingCenterLoggerPage() {
     setFormRate(rate);
     const w = parseFloat(formWeight);
     if (!isNaN(w) && w > 0 && !formAmountOverridden) {
-      setFormAmount(Math.round(w * rate).toString());
+      const custDel = formOrderChannel === "delivery" ? (parseFloat(formDeliveryCustomerShare) || 0) : 0;
+      setFormAmount((Math.round(w * rate) + custDel).toString());
     }
   };
 
@@ -2081,7 +2092,7 @@ export default function VendingCenterLoggerPage() {
       if (isGut && !isSelf) {
         const kg = Number(e.weight_kg) || 0;
         periodWorkerGuttedKg = Math.round((periodWorkerGuttedKg + kg) * 1000) / 1000;
-        const rate = getIncentiveRateForDate(e.entry_date, specialRules);
+        const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
         periodWorkerLaborCostFloat += kg * rate;
       }
     });
@@ -2163,7 +2174,7 @@ export default function VendingCenterLoggerPage() {
         const isSelf = Boolean(cf.self_cleaned || (e as any).self_cleaned);
         const sInfo = surplusInfoMap.get(e.id) || { regularKg: w, surplusKg: 0, isSurplus: false };
         const procCost = sInfo.regularKg * procurementAvgCost;
-        const laborCost = (isGut && !isSelf) ? w * getIncentiveRateForDate(e.entry_date, specialRules) : 0;
+        const laborCost = (isGut && !isSelf) ? w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by) : 0;
 
         totalDeliveryBiomassKg = Math.round((totalDeliveryBiomassKg + w) * 1000) / 1000;
         totalDeliveryRevenueCollected += rev;
@@ -2481,7 +2492,7 @@ export default function VendingCenterLoggerPage() {
         guttedSoldKg += w;
         standardTargetRevenue += Math.round(w * gStd);
         if (!isSelf) {
-          totalWorkerIncentiveEarned += Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules));
+          totalWorkerIncentiveEarned += Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by));
         }
       } else {
         nonGuttedSoldKg += w;
@@ -2586,7 +2597,7 @@ export default function VendingCenterLoggerPage() {
           allTimeSelfCleanedKg = Math.round((allTimeSelfCleanedKg + kg) * 1000) / 1000;
         } else {
           allTimeGuttedKg = Math.round((allTimeGuttedKg + kg) * 1000) / 1000;
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules);
+          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
           const earnedFloat = kg * rate;
           allTimeEarnedFloat += earnedFloat;
 
@@ -2688,7 +2699,7 @@ export default function VendingCenterLoggerPage() {
           periodSelfCleanedKg = Math.round((periodSelfCleanedKg + kg) * 1000) / 1000;
         } else {
           periodGuttedKg = Math.round((periodGuttedKg + kg) * 1000) / 1000;
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules);
+          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
           periodEarnedFloat += kg * rate;
         }
       }
@@ -2965,7 +2976,7 @@ export default function VendingCenterLoggerPage() {
         monthMap[mKey].guttedKg = Math.round((monthMap[mKey].guttedKg + w) * 1000) / 1000;
         monthMap[mKey].regularGuttedKg = Math.round((monthMap[mKey].regularGuttedKg + sInfo.regularKg) * 1000) / 1000;
         if (!isSelfCleaned) {
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules);
+          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
           monthMap[mKey].guttingLaborCost += w * rate;
         }
       } else {
@@ -3427,6 +3438,7 @@ export default function VendingCenterLoggerPage() {
       custDelShare,
       riderPayout: riderCost,
       entryDate: formDate,
+      loggedBy: formLoggedBy,
       specialRules,
       isCreditSale: balanceStatus === "pending",
       balanceAmount,
@@ -4712,6 +4724,7 @@ export default function VendingCenterLoggerPage() {
         custDelShare: custDel,
         riderPayout: riderPaid,
         entryDate: e.entry_date,
+        loggedBy: e.logged_by,
         specialRules,
         isCreditSale: isCredit,
         balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -4889,7 +4902,7 @@ export default function VendingCenterLoggerPage() {
 
         const isGut = (e.product_type || "").toLowerCase().includes("gutted") && !(e.product_type || "").toLowerCase().includes("non");
         const isSelf = Boolean(e.custom_fields?.self_cleaned || (e as any).self_cleaned);
-        const entryIncentiveRate = getIncentiveRateForDate(e.entry_date, specialRules);
+        const entryIncentiveRate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
         const workerIncentiveRs = isGut && !isSelf ? Math.round(Number(e.weight_kg) * entryIncentiveRate) : 0;
         const cleaningType = isGut
           ? isSelf
@@ -4921,6 +4934,7 @@ export default function VendingCenterLoggerPage() {
           custDelShare: custDel,
           riderPayout: riderPaid,
           entryDate: e.entry_date,
+          loggedBy: e.logged_by,
           specialRules,
           isCreditSale: isCredit,
           balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -8729,6 +8743,7 @@ export default function VendingCenterLoggerPage() {
                     custDelShare,
                     riderPayout,
                     entryDate: e.entry_date,
+                    loggedBy: e.logged_by,
                     specialRules,
                     isCreditSale,
                     balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -8790,9 +8805,9 @@ export default function VendingCenterLoggerPage() {
                             ) : isGutted ? (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1">
                                 🐟 Gutted
-                                {getIncentiveRateForDate(e.entry_date, specialRules) > 0 && (
+                                {getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by) > 0 && (
                                   <span className="text-[9px] text-emerald-400 font-mono font-bold">
-                                    (+₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules))} inc)
+                                    (+₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by))} inc)
                                   </span>
                                 )}
                               </span>
@@ -9402,9 +9417,9 @@ export default function VendingCenterLoggerPage() {
                         <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1">
                           🐟 {e.product_type}
                         </span>
-                        {getIncentiveRateForDate(e.entry_date, specialRules) > 0 && (
+                        {getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by) > 0 && (
                           <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[9px] text-emerald-400 font-sans font-medium inline-flex items-center gap-0.5">
-                            +₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules))} worker inc
+                            +₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by))} worker inc
                           </span>
                         )}
                       </div>
@@ -9498,6 +9513,7 @@ export default function VendingCenterLoggerPage() {
                       custDelShare,
                       riderPayout,
                       entryDate: e.entry_date,
+                      loggedBy: e.logged_by,
                       specialRules,
                       isCreditSale,
                       balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -10423,8 +10439,8 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Only applicable up to Mohd Amin cutoff 2026-12-18) */}
-              {formType === "Gutted" && formDate <= MOHD_AMIN_CUTOFF_DATE && (
+              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Only applicable up to Mohd Amin transition cutoff) */}
+              {formType === "Gutted" && getIncentiveRateForDate(formDate, specialRules, formLoggedBy) > 0 && (
                 <div
                   onClick={() => setFormSelfCleaned(!formSelfCleaned)}
                   className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
@@ -10551,6 +10567,7 @@ export default function VendingCenterLoggerPage() {
                   custDelShare,
                   riderPayout: riderCost,
                   entryDate: formDate,
+                  loggedBy: formLoggedBy,
                   specialRules,
                   isCreditSale: formPayment === "Credit (Khata)" || (formBalanceAction === "balance" && Math.max(0, expectedTotal - actualPaid) > 0),
                   balanceAmount: formBalanceAction === "balance" ? Math.max(0, expectedTotal - actualPaid) : 0,
@@ -10558,6 +10575,10 @@ export default function VendingCenterLoggerPage() {
                 const netFishPaid = modalRateBreakdown.netRealizedTotal;
                 const rateConcession = Math.max(0, fishStandardExpectedTotal - fishExpectedTotal);
                 const customerRemainingDue = Math.max(0, expectedTotal - actualPaid);
+                const isCreditPending = formPayment === "Credit (Khata)" || (formBalanceAction === "balance" && customerRemainingDue > 0);
+                const waivedBillDiscount = !isCreditPending && customerRemainingDue > 0 ? customerRemainingDue : 0;
+                const extraOverStandard = actualPaid > standardExpectedTotal ? actualPaid - standardExpectedTotal : 0;
+                const totalNegotiationLoss = Math.max(0, rateConcession + waivedBillDiscount);
                 const loss = wNum > 0 ? expectedTotal - actualPaid : 0;
                 const benchmarkLoss = wNum > 0 ? standardExpectedTotal - actualPaid : 0;
                 const effectiveRate = modalRateBreakdown.finalSellRatePerKg;
@@ -10565,6 +10586,13 @@ export default function VendingCenterLoggerPage() {
                 const displayLoss = customerRemainingDue;
                 const deliveryFarmSubsidy = isDel ? Math.max(0, riderCost - custDelShare) : 0;
                 const deliveryGain = isDel ? Math.max(0, custDelShare - riderCost) : 0;
+                const procCostOrder = Math.round(wNum * procurementAvgCost);
+                const estOrderProfit = Math.round(netFishPaid - procCostOrder);
+                const estOrderMarginPct = netFishPaid > 0 ? Math.round((estOrderProfit / netFishPaid) * 100) : 0;
+                const activeDelWorkerObj = isDel && formDeliveryPartnerType !== "rapido"
+                  ? activeWorkers.find((wk) => wk.id === formDeliveryPartnerType)
+                  : null;
+                const delKmVal = isDel && activeDelWorkerObj ? (parseFloat(formDeliveryDistanceKm) || 0) : 0;
 
                 return (
                   <div className="space-y-3">
@@ -10630,9 +10658,9 @@ export default function VendingCenterLoggerPage() {
                             const val = e.target.value;
                             const newR = parseFloat(val) || 0;
                             setFormRate(newR);
+                            setFormAmountOverridden(false);
                             if (wNum > 0 && val !== "") {
-                              setFormAmount(Math.round(wNum * newR).toString());
-                              setFormAmountOverridden(newR !== defaultStandardRate);
+                              setFormAmount((Math.round(wNum * newR) + custDelShare).toString());
                             }
                           }}
                           required
@@ -10651,9 +10679,9 @@ export default function VendingCenterLoggerPage() {
                               type="button"
                               onClick={() => {
                                 setFormRate(chip.r);
+                                setFormAmountOverridden(false);
                                 if (wNum > 0) {
-                                  setFormAmount(Math.round(wNum * chip.r).toString());
-                                  setFormAmountOverridden(chip.r !== defaultStandardRate);
+                                  setFormAmount((Math.round(wNum * chip.r) + custDelShare).toString());
                                 }
                               }}
                               className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-bold transition-all cursor-pointer ${
@@ -10760,148 +10788,195 @@ export default function VendingCenterLoggerPage() {
                       </div>
                     )}
 
-                    {/* Dynamic Realized Effective Rate & Loss Calculator */}
+                    {/* Dynamic All-Costs, Delivery Fees, Negotiations & Final Effective Rate Calculator */}
                     {wNum > 0 && (actualPaid > 0 || formAmount === "0") && (
                       <div
-                        className={`p-3 rounded-2xl border font-mono space-y-2.5 shadow-lg transition-all ${
-                          customerRemainingDue > 0
+                        className={`p-3.5 rounded-2xl border font-mono space-y-3 shadow-lg transition-all ${
+                          customerRemainingDue > 0 && isCreditPending
                             ? "bg-gradient-to-br from-purple-950/40 via-slate-950 to-slate-950 border-purple-500/40 text-purple-200"
                             : rateLossPerKg > 0.5
                             ? "bg-gradient-to-br from-amber-950/40 via-slate-950 to-slate-950 border-amber-500/40 text-amber-200"
-                            : displayLoss < 0
+                            : rateLossPerKg < -0.5
                             ? "bg-gradient-to-br from-cyan-950/40 via-slate-950 to-slate-950 border-cyan-500/40 text-cyan-200"
                             : "bg-gradient-to-br from-emerald-950/40 via-slate-950 to-slate-950 border-emerald-500/40 text-emerald-200"
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 font-mono">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 font-mono">
                             <span className="material-symbols-outlined text-sm text-teal-400">
-                              {customerRemainingDue > 0 ? "account_balance_wallet" : rateLossPerKg > 0.5 ? "trending_down" : rateLossPerKg < -0.5 ? "trending_up" : "verified"}
+                              {customerRemainingDue > 0 && isCreditPending ? "account_balance_wallet" : rateLossPerKg > 0.5 ? "trending_down" : rateLossPerKg < -0.5 ? "trending_up" : "verified"}
                             </span>
-                            Dynamic Effective Rate &amp; Loss
+                            Dynamic Costs &amp; Final Effective Rate
                           </span>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full font-mono ${
-                              customerRemainingDue > 0
+                              customerRemainingDue > 0 && isCreditPending
                                 ? "bg-purple-500/20 text-purple-300 border border-purple-500/40"
-                                : rateLossPerKg > 0.5
+                                : totalNegotiationLoss > 0 || deliveryFarmSubsidy > 0
                                 ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                                 : rateLossPerKg < -0.5
                                 ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
                                 : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                             }`}
                           >
-                            {customerRemainingDue > 0
-                              ? `Credit / Due: ₹${customerRemainingDue.toLocaleString("en-IN")}`
+                            {customerRemainingDue > 0 && isCreditPending
+                              ? `Credit / Khata Due: ₹${customerRemainingDue.toLocaleString("en-IN")}`
                               : rateLossPerKg > 0.5
-                              ? `Rate Disc: -₹${rateConcession.toLocaleString("en-IN")}`
+                              ? `Net Impact: -₹${Math.round(rateLossPerKg * wNum).toLocaleString("en-IN")}`
                               : rateLossPerKg < -0.5
-                              ? `Extra: +₹${Math.abs(expectedTotal - standardExpectedTotal).toLocaleString("en-IN")}`
-                              : "Exact Standard Rate ✓"}
+                              ? `Net Premium: +₹${Math.round(Math.abs(rateLossPerKg) * wNum).toLocaleString("en-IN")}`
+                              : "100% Standard Rate ✓"}
                           </span>
                         </div>
 
-                        {/* Twin metric display */}
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="p-2.5 rounded-xl bg-black/90 border border-[#222222] space-y-1.5">
+                        {/* Top Twin Metrics: Final Net Effective Rate/Kg vs All Costs & Net Realization */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="p-2.5 rounded-xl bg-black/90 border border-emerald-500/25 space-y-1">
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-[9.5px] uppercase font-bold text-slate-400 block font-mono">
-                                Effective Rates
+                              <span className="text-[9.5px] uppercase font-bold text-emerald-400 font-mono">
+                                Final Effective Rate
                               </span>
                               {modalRateBreakdown.workerIncentiveRatePerKg > 0 && (
-                                <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                  -₹{modalRateBreakdown.workerIncentiveRatePerKg} Amin
+                                <span className="text-[8px] font-mono px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  Hist. -₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg
                                 </span>
                               )}
                             </div>
-
-                            {/* Dual Rate Pills: To Customer vs Net Farm */}
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {/* Rate given to customer */}
-                              <div className="p-1.5 rounded-lg bg-slate-900/90 border border-cyan-500/30">
-                                <span className="text-[8px] uppercase font-bold text-cyan-400 block font-mono leading-none">
-                                  To Customer
-                                </span>
-                                <div className="flex items-baseline gap-0.5 mt-1">
-                                  <span className="text-base font-black tracking-tight text-cyan-300">
-                                    ₹{modalRateBreakdown.customerRatePerKg.toFixed(1)}
-                                  </span>
-                                  <span className="text-[8.5px] font-sans text-slate-400">/Kg</span>
-                                </div>
-                                <span className="text-[7.5px] text-slate-400 block font-mono mt-0.5">
-                                  Excl. Amin
-                                </span>
-                              </div>
-
-                              {/* Net farm rate after Amin */}
-                              <div className="p-1.5 rounded-lg bg-slate-900/90 border border-emerald-500/30">
-                                <span className="text-[8px] uppercase font-bold text-emerald-400 block font-mono leading-none">
-                                  Net Farm
-                                </span>
-                                <div className="flex items-baseline gap-0.5 mt-1">
-                                  <span
-                                    className={`text-base font-black tracking-tight ${
-                                      rateLossPerKg > 0.5
-                                        ? "text-amber-300"
-                                        : rateLossPerKg < -0.5
-                                        ? "text-cyan-300"
-                                        : "text-emerald-400"
-                                    }`}
-                                  >
-                                    ₹{effectiveRate.toFixed(1)}
-                                  </span>
-                                  <span className="text-[8.5px] font-sans text-slate-400">/Kg</span>
-                                </div>
-                                <span className="text-[7.5px] text-slate-400 block font-mono mt-0.5">
-                                  After Amin
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="pt-0.5 text-[8.5px] font-mono leading-snug">
-                              <span className="text-slate-400 block">
-                                Base ₹{formRate}
-                                {isDel && riderCost > 0
-                                  ? ` ${modalRateBreakdown.deliveryNetDelta < 0 ? "−" : "+"} Del ₹${Math.abs(modalRateBreakdown.deliveryPerKgDelta).toFixed(1)}`
-                                  : ""}
+                            <div className="flex items-baseline gap-1">
+                              <span
+                                className={`text-2xl font-black tracking-tight ${
+                                  rateLossPerKg > 0.5
+                                    ? "text-amber-300"
+                                    : rateLossPerKg < -0.5
+                                    ? "text-cyan-300"
+                                    : "text-emerald-400"
+                                }`}
+                              >
+                                ₹{effectiveRate.toFixed(1)}
                               </span>
+                              <span className="text-[10px] font-sans text-slate-400">/ Kg net farm</span>
+                            </div>
+                            <div className="text-[9.5px] font-mono leading-snug pt-0.5">
                               {rateLossPerKg > 0.5 ? (
-                                <span className="text-rose-400 font-medium block">
+                                <span className="text-rose-400 font-medium">
                                   -₹{rateLossPerKg.toFixed(1)}/Kg vs ₹{defaultStandardRate} std
                                 </span>
                               ) : rateLossPerKg < -0.5 ? (
-                                <span className="text-cyan-400 font-medium block">
-                                  +₹{Math.abs(rateLossPerKg).toFixed(1)}/Kg premium
+                                <span className="text-cyan-400 font-medium">
+                                  +₹{Math.abs(rateLossPerKg).toFixed(1)}/Kg above ₹{defaultStandardRate} std
                                 </span>
                               ) : (
-                                <span className="text-emerald-400/80 block">
-                                  100% Full Standard Price
+                                <span className="text-emerald-400/80">
+                                  Full ₹{defaultStandardRate}/Kg realized
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          <div className="p-2.5 rounded-xl bg-black/90 border border-[#222222] text-right">
+                          <div className="p-2.5 rounded-xl bg-black/90 border border-[#222222] text-right space-y-1">
                             <span className="text-[9.5px] uppercase font-bold text-slate-400 block font-mono">
-                              {customerRemainingDue > 0 ? "Due from Customer" : "Concession / Loss"}
+                              {isCreditPending && customerRemainingDue > 0 ? "Receivable After Costs" : "Net Fish Realization & Margin"}
                             </span>
-                            <span
-                              className={`text-lg font-black tracking-tight block mt-0.5 ${
-                                customerRemainingDue > 0
-                                  ? "text-purple-300"
-                                  : rateConcession > 0
-                                  ? "text-rose-400"
-                                  : "text-emerald-400"
-                              }`}
-                            >
-                              {customerRemainingDue > 0
-                                ? `₹${customerRemainingDue.toLocaleString("en-IN")}`
-                                : rateConcession > 0
-                                ? `-₹${rateConcession.toLocaleString("en-IN")}`
-                                : "₹0"}
+                            <div className="flex items-baseline justify-end gap-2">
+                              <span className="text-2xl font-black tracking-tight text-white">
+                                ₹{Math.round(netFishPaid).toLocaleString("en-IN")}
+                              </span>
+                              {wNum > 0 && (
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                    estOrderProfit >= 0
+                                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                      : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                                  }`}
+                                >
+                                  {estOrderProfit >= 0 ? `+₹${estOrderProfit}` : `-₹${Math.abs(estOrderProfit)}`} ({estOrderMarginPct}%)
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[9.5px] text-slate-400 block">
+                              Stock Cost (@ ₹{procurementAvgCost}/Kg): -₹{procCostOrder.toLocaleString("en-IN")}
                             </span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">
-                              Bill: ₹{expectedTotal.toLocaleString("en-IN")} → Paid: ₹{actualPaid.toLocaleString("en-IN")}
+                          </div>
+                        </div>
+
+                        {/* Complete Dynamic Cost Waterfall */}
+                        <div className="p-2.5 rounded-xl bg-black/80 border border-[#222222] space-y-1 text-[10px] font-mono">
+                          <div className="flex items-center justify-between text-slate-300">
+                            <span>Standard Value ({wNum} Kg × ₹{defaultStandardRate}/Kg)</span>
+                            <span className="font-bold text-white">₹{fishStandardExpectedTotal.toLocaleString("en-IN")}</span>
+                          </div>
+
+                          {rateConcession > 0 && (
+                            <div className="flex items-center justify-between text-amber-300">
+                              <span>Rate Negotiation ({formRate}/Kg vs {defaultStandardRate}/Kg)</span>
+                              <span className="font-bold">
+                                -₹{rateConcession.toLocaleString("en-IN")} (-₹{(defaultStandardRate - formRate).toFixed(1)}/Kg)
+                              </span>
+                            </div>
+                          )}
+
+                          {waivedBillDiscount > 0 && (
+                            <div className="flex items-center justify-between text-rose-300">
+                              <span>Bill Rounding / Extra Negotiation Concession</span>
+                              <span className="font-bold">
+                                -₹{waivedBillDiscount.toLocaleString("en-IN")} (-₹{(waivedBillDiscount / (wNum || 1)).toFixed(1)}/Kg)
+                              </span>
+                            </div>
+                          )}
+
+                          {extraOverStandard > 0 && (
+                            <div className="flex items-center justify-between text-cyan-300">
+                              <span>Extra Paid / Rate Premium</span>
+                              <span className="font-bold">
+                                +₹{extraOverStandard.toLocaleString("en-IN")} (+₹{(extraOverStandard / (wNum || 1)).toFixed(1)}/Kg)
+                              </span>
+                            </div>
+                          )}
+
+                          {isDel && (
+                            <>
+                              <div className="flex items-center justify-between text-emerald-300">
+                                <span>Customer Delivery Fee Paid</span>
+                                <span className="font-bold">+₹{custDelShare.toLocaleString("en-IN")}</span>
+                              </div>
+                              <div className="flex items-center justify-between text-amber-300">
+                                <span>
+                                  {activeDelWorkerObj
+                                    ? `Delivery Cost (${activeDelWorkerObj.name} · ${delKmVal} Km × ₹${activeDelWorkerObj.per_km_delivery_rate}/Km)`
+                                    : "Delivery Cost (Rapido / External Rider)"}
+                                </span>
+                                <span className="font-bold">-₹{riderCost.toLocaleString("en-IN")}</span>
+                              </div>
+                              <div
+                                className={`flex items-center justify-between pt-1 border-t border-[#1e1e1e] ${
+                                  deliveryFarmSubsidy > 0
+                                    ? "text-rose-400"
+                                    : deliveryGain > 0
+                                    ? "text-emerald-400"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                <span>Net Delivery Impact on Farm</span>
+                                <span className="font-bold">
+                                  {modalRateBreakdown.deliveryNetDelta === 0
+                                    ? "₹0 (Break-Even)"
+                                    : `${modalRateBreakdown.deliveryNetDelta > 0 ? "+" : "-"}₹${Math.abs(modalRateBreakdown.deliveryNetDelta).toLocaleString("en-IN")} (${modalRateBreakdown.deliveryNetDelta > 0 ? "+" : "-"}₹${Math.abs(modalRateBreakdown.deliveryPerKgDelta).toFixed(1)}/Kg)`}
+                                </span>
+                              </div>
+                            </>
+                          )}
+
+                          {modalRateBreakdown.workerIncentiveTotal > 0 && (
+                            <div className="flex items-center justify-between text-amber-300">
+                              <span>Historical Gutting Incentive (₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg)</span>
+                              <span className="font-bold">-₹{Math.round(modalRateBreakdown.workerIncentiveTotal)}</span>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between pt-1.5 border-t border-[#2a2a2a] text-slate-200 font-bold">
+                            <span>Bill: ₹{expectedTotal.toLocaleString("en-IN")} → Collected: ₹{actualPaid.toLocaleString("en-IN")}</span>
+                            <span className="text-emerald-300">
+                              Net ₹{effectiveRate.toFixed(1)}/Kg
                             </span>
                           </div>
                         </div>
