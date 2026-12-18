@@ -42,6 +42,16 @@ export interface EodReportPayload {
   aminSalaryMonthPaid?: number;
   aminSalaryBalanceDue?: number;
   aminBaseSalary?: number;
+  workerPayrollLines?: Array<{
+    name: string;
+    todayKm: number;
+    todayMileage: number;
+    pendingMileage: number;
+    offDaysUsed: number;
+    freeOffDays: number;
+    salaryDue: number;
+    proRatedBase: number;
+  }>;
   creditSalesAmount?: number;
   creditSalesKg?: number;
   creditSalesCount?: number;
@@ -152,10 +162,24 @@ export function formatEodTelegramMessage(p: EodReportPayload): string {
   }
   msg += `\n`;
 
-  msg += `👷 <b>STAFF COMPENSATION (MOHD AMIN):</b>\n`;
-  msg += `• <b>Today's Gutted Incentive Earned:</b> ₹${aminIncentive}\n`;
-  msg += `• <b>All-Time Incentive Pending:</b> ₹${aminPending}\n`;
-  msg += `• <b>Monthly Salary:</b> ₹${aminBase}/mo (Paid: ₹${aminSalPaid} | Due: ₹${aminSalDue})\n`;
+  if (Array.isArray(p.workerPayrollLines) && p.workerPayrollLines.length > 0) {
+    msg += `👷 <b>ACTIVE STAFF PAYROLL &amp; DELIVERY MILEAGE:</b>\n`;
+    for (const w of p.workerPayrollLines) {
+      msg += `• <b>${escapeHtml(w.name)}:</b> `;
+      if (w.todayKm > 0 || w.todayMileage > 0) {
+        msg += `Today Deliv: ${Number(w.todayKm || 0).toFixed(1)} km (₹${Number(w.todayMileage || 0).toLocaleString("en-IN")}) | `;
+      }
+      msg += `Mileage Due: ₹${Number(w.pendingMileage || 0).toLocaleString("en-IN")} | Offs: ${w.offDaysUsed}/${w.freeOffDays} | Sal Due: ₹${Number(w.salaryDue || 0).toLocaleString("en-IN")} (Base: ₹${Number(w.proRatedBase || 0).toLocaleString("en-IN")})\n`;
+    }
+    if (Number(p.aminIncentivePending || 0) > 0 || Number(p.aminDailyIncentive || 0) > 0) {
+      msg += `• <i>Mohd Amin (Archived):</i> Pending Inc: ₹${aminPending}\n`;
+    }
+  } else {
+    msg += `👷 <b>STAFF COMPENSATION (MOHD AMIN):</b>\n`;
+    msg += `• <b>Today's Gutted Incentive Earned:</b> ₹${aminIncentive}\n`;
+    msg += `• <b>All-Time Incentive Pending:</b> ₹${aminPending}\n`;
+    msg += `• <b>Monthly Salary:</b> ₹${aminBase}/mo (Paid: ₹${aminSalPaid} | Due: ₹${aminSalDue})\n`;
+  }
 
   if (p.customNote && p.customNote.trim()) {
     msg += `\n📝 <b>Closing Note:</b>\n<i>${escapeHtml(p.customNote.trim())}</i>\n`;

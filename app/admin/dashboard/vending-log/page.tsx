@@ -22,7 +22,21 @@ import DailySalesHistogram from "./DailySalesHistogram";
 import SupplierRebateTracker from "@/components/SupplierRebateTracker";
 import StaffIncentiveCard from "./StaffIncentiveCard";
 import StaffLeaveModal from "./StaffLeaveModal";
+import WorkerDeliveryMileageCard, { computeWorkersDeliveryMileage } from "./WorkerDeliveryMileageCard";
 import OwnerPersonalWallet from "./OwnerPersonalWallet";
+import {
+  ActiveWorkerId,
+  AnyWorkerId,
+  DEFAULT_DELIVERY_PER_KM_RATE,
+  DEFAULT_MULTI_WORKER_CONFIG,
+  MOHD_AMIN_CUTOFF_DATE,
+  MultiWorkerSalaryConfig,
+  OFFICE_LAPTOP_LABEL,
+  computeWorkerMonthAttendance,
+  doesRecordBelongToWorker,
+  normalizeWorkerMonthKey,
+  normalizeWorkerSalaryConfig,
+} from "@/lib/vendingWorkers";
 
 const DEFAULT_GUTTED_PRICE = 580;
 const DEFAULT_NON_GUTTED_PRICE = 540;
@@ -44,10 +58,14 @@ export const formatCustomerDate = (dateStr?: string | null): string => {
 };
 
 export const getIncentiveRateForDate = (
-  _dateStr?: string | null,
+  dateStr?: string | null,
   _rules?: any
 ): number => {
-  return INCENTIVE_RATE_PER_KG;
+  if (!dateStr) return INCENTIVE_RATE_PER_KG;
+  const cleanDate = String(dateStr).slice(0, 10);
+  // ₹5/Kg gutting incentive applied only through Mohd Amin's final day (2026-12-18).
+  // Worker A & Worker B earn ₹0/Kg gutting incentive from 2026-12-19 onwards.
+  return cleanDate <= MOHD_AMIN_CUTOFF_DATE ? INCENTIVE_RATE_PER_KG : 0;
 };
 
 export interface EntrySellRateBreakdown {
@@ -148,7 +166,7 @@ const isEmailAdmin = (email?: string | null): boolean => {
 };
 
 export const formatStaffDisplayName = (raw?: string | null): string => {
-  if (!raw) return "Mohd Amin";
+  if (!raw) return OFFICE_LAPTOP_LABEL;
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
   if (
@@ -163,10 +181,11 @@ export const formatStaffDisplayName = (raw?: string | null): string => {
     lower === "worksuhail007" ||
     lower === "work.suhail007" ||
     lower === "work.suhail007@gmail.com" ||
-    lower === "worksuhail007@gmail.com" ||
-    lower === "mohd amin" ||
-    lower === "amin"
+    lower === "worksuhail007@gmail.com"
   ) {
+    return OFFICE_LAPTOP_LABEL;
+  }
+  if (lower === "mohd amin" || lower === "amin") {
     return "Mohd Amin";
   }
   return trimmed;
@@ -676,27 +695,39 @@ export default function VendingCenterLoggerPage() {
   const [formDate, setFormDate] = useState(() => getIstTodayDate());
   const [formTime, setFormTime] = useState(() => getIstCurrentTime());
 
-  // Staff Incentive Payouts State
+  // Staff Incentive & Worker Delivery Mileage Payouts State
   const [payouts, setPayouts] = useState<StaffIncentivePayout[]>([]);
   const [specialRules, setSpecialRules] = useState<Record<string, SpecialIncentiveRule>>({});
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [payoutModalCategory, setPayoutModalCategory] = useState<"delivery_mileage" | "gutting_incentive">("delivery_mileage");
+  const [mileagePayoutTarget, setMileagePayoutTarget] = useState<ActiveWorkerId>("worker_a");
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [leaveModalWorkerId, setLeaveModalWorkerId] = useState<AnyWorkerId>("worker_a");
   const [savingPayout, setSavingPayout] = useState(false);
   const [payoutFormAmount, setPayoutFormAmount] = useState("");
   const [payoutFormDate, setPayoutFormDate] = useState(getTodayDate());
   const [payoutFormTime, setPayoutFormTime] = useState(getCurrentTime());
   const [payoutFormMode, setPayoutFormMode] = useState("Cash");
-  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Counter Staff");
+  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Worker A");
   const [payoutFormNotes, setPayoutFormNotes] = useState("");
   const [deletePayoutConfirmId, setDeletePayoutConfirmId] = useState<string | null>(null);
 
-  // ─── Worker Salary Management State (Mohd Amin) ───
+  // ─── Multi-Worker Salary Management State (Worker A, Worker B + Archived Mohd Amin) ───
   const [salaryPayments, setSalaryPayments] = useState<WorkerSalaryPayment[]>([]);
   const [deductions, setDeductions] = useState<WorkerSalaryDeduction[]>([]);
-  const [salaryConfig, setSalaryConfig] = useState<WorkerSalarySettings>({
-    worker_name: "Mohd Amin",
-    base_monthly_salary: 10500,
+  const [salaryConfig, setSalaryConfig] = useState<MultiWorkerSalaryConfig>(DEFAULT_MULTI_WORKER_CONFIG);
+  const activeWorkers = useMemo(() => salaryConfig.workers || DEFAULT_MULTI_WORKER_CONFIG.workers, [salaryConfig]);
+  const [selectedSalaryWorkerId, setSelectedSalaryWorkerId] = useState<AnyWorkerId>("worker_a");
+  const [workerNamesOpen, setWorkerNamesOpen] = useState(false);
+  const [workerNamesDraft, setWorkerNamesDraft] = useState<{
+    worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
+    worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
+  }>({
+    worker_a: { name: "Worker A", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
+    worker_b: { name: "Worker B", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
   });
+  const [savingWorkerNames, setSavingWorkerNames] = useState(false);
+  const [aminArchiveOpen, setAminArchiveOpen] = useState(false);
   const [salaryModalOpen, setSalaryModalOpen] = useState(false);
   const [savingSalary, setSavingSalary] = useState(false);
   const [salaryFormAmount, setSalaryFormAmount] = useState("");
@@ -716,7 +747,7 @@ export default function VendingCenterLoggerPage() {
   const [deleteSalaryConfirmId, setDeleteSalaryConfirmId] = useState<string | null>(null);
   const [editingBaseSalary, setEditingBaseSalary] = useState(false);
   const [editingBaseSalaryCard, setEditingBaseSalaryCard] = useState(false);
-  const [baseSalaryInput, setBaseSalaryInput] = useState("10500");
+  const [baseSalaryInput, setBaseSalaryInput] = useState("11500");
 
   // List of available months for salary allocation dropdown (past 12 months down to next month)
   const availableSalaryMonths = useMemo(() => {
@@ -754,11 +785,13 @@ export default function VendingCenterLoggerPage() {
   const [formOnlineChannel, setFormOnlineChannel] = useState<"HDFC Bank" | "JK Bank" | "Cashfree">("HDFC Bank");
   const [formCustomFields, setFormCustomFields] = useState<Record<string, any>>({});
   const [formNotes, setFormNotes] = useState("");
-    const [formLoggedBy, setFormLoggedBy] = useState("Mohd Amin");
-  const [staffListNames, setStaffListNames] = useState<string[]>(["Mohd Amin", "Suhail"]);
+    const [formLoggedBy, setFormLoggedBy] = useState("Worker A");
+  const [staffListNames, setStaffListNames] = useState<string[]>(["Worker A", "Worker B", "Suhail"]);
 
   // ─── Delivery Order & Logistics State (Home Delivery Dispatches) ───
   const [formOrderChannel, setFormOrderChannel] = useState<"counter" | "delivery">("counter");
+  const [formDeliveryPartnerType, setFormDeliveryPartnerType] = useState<"rapido" | ActiveWorkerId>("rapido");
+  const [formDeliveryDistanceKm, setFormDeliveryDistanceKm] = useState<string>("");
   const [formDeliveryArea, setFormDeliveryArea] = useState<string>("");
   const [formDeliveryCostTotal, setFormDeliveryCostTotal] = useState<string>(""); // Total delivery cost incurred
   const [formDeliveryCustomerShare, setFormDeliveryCustomerShare] = useState<string>(""); // Customer's share charged/collected
@@ -961,7 +994,7 @@ export default function VendingCenterLoggerPage() {
   const [mortalityFormCount, setMortalityFormCount] = useState("1");
   const [mortalityFormReason, setMortalityFormReason] = useState("Natural Mortality");
   const [mortalityFormNotes, setMortalityFormNotes] = useState("");
-  const [mortalityFormLoggedBy, setMortalityFormLoggedBy] = useState("Mohd Amin");
+  const [mortalityFormLoggedBy, setMortalityFormLoggedBy] = useState("Worker A");
 
   // ─── End-of-Day (EOD) Telegram Report State ───
   const [eodModalOpen, setEodModalOpen] = useState(false);
@@ -1169,7 +1202,12 @@ export default function VendingCenterLoggerPage() {
     try {
       const email = localStorage.getItem("ut_admin_email");
       const resolved = formatStaffDisplayName(email);
-      setFormLoggedBy(resolved);
+      // Office Laptop terminal serves both Worker A & Worker B — default selector to Worker A so staff picks who logged it
+      const defaultLogged = resolved === OFFICE_LAPTOP_LABEL ? (activeWorkers[0]?.name || "Worker A") : resolved;
+      setFormLoggedBy(defaultLogged);
+      setMortalityFormLoggedBy(defaultLogged);
+
+      const activeWorkerNames = activeWorkers.map((w) => w.name).filter(Boolean);
 
       // 1. Read locally cached staff list
       const localStaff = localStorage.getItem("urban_trout_staff_list") || localStorage.getItem("urban_trout_store_settings");
@@ -1177,15 +1215,17 @@ export default function VendingCenterLoggerPage() {
         try {
           const parsed = JSON.parse(localStaff);
           const staffArr = Array.isArray(parsed) ? parsed : (parsed.staff_permissions ? JSON.parse(parsed.staff_permissions) : []);
-          const names: string[] = staffArr.map((s: any) => s.name).filter(Boolean);
-          if (names.length > 0) {
-            setStaffListNames(Array.from(new Set(["Mohd Amin", "Suhail", ...names])));
-            const currentStaff = staffArr.find((s: any) => s.email?.toLowerCase().trim() === email?.toLowerCase().trim());
-            if (currentStaff?.name) {
-              setFormLoggedBy(currentStaff.name);
-            }
+          const names: string[] = staffArr
+            .map((s: any) => (s.name === "Mohd Amin" ? OFFICE_LAPTOP_LABEL : s.name))
+            .filter((n: string) => Boolean(n) && n !== OFFICE_LAPTOP_LABEL && n !== "Mohd Amin");
+          setStaffListNames(Array.from(new Set([...activeWorkerNames, "Suhail", ...names])));
+          const currentStaff = staffArr.find((s: any) => s.email?.toLowerCase().trim() === email?.toLowerCase().trim());
+          if (currentStaff?.name && currentStaff.name !== "Mohd Amin" && currentStaff.name !== OFFICE_LAPTOP_LABEL) {
+            setFormLoggedBy(currentStaff.name);
           }
         } catch (_) {}
+      } else {
+        setStaffListNames(Array.from(new Set([...activeWorkerNames, "Suhail"])));
       }
 
       // 2. Refresh from server API in background
@@ -1197,11 +1237,13 @@ export default function VendingCenterLoggerPage() {
             try {
               const list = JSON.parse(rawPerms);
               if (Array.isArray(list)) {
-                const names = list.map((s: any) => s.name).filter(Boolean);
-                const unique = Array.from(new Set(["Mohd Amin", "Suhail", ...names]));
+                const names = list
+                  .map((s: any) => (s.name === "Mohd Amin" ? OFFICE_LAPTOP_LABEL : s.name))
+                  .filter((n: string) => Boolean(n) && n !== OFFICE_LAPTOP_LABEL && n !== "Mohd Amin");
+                const unique = Array.from(new Set([...activeWorkerNames, "Suhail", ...names]));
                 setStaffListNames(unique);
                 const currentStaff = list.find((s: any) => s.email?.toLowerCase().trim() === email?.toLowerCase().trim());
-                if (currentStaff?.name) {
+                if (currentStaff?.name && currentStaff.name !== "Mohd Amin" && currentStaff.name !== OFFICE_LAPTOP_LABEL) {
                   setFormLoggedBy(currentStaff.name);
                 }
               }
@@ -1210,7 +1252,7 @@ export default function VendingCenterLoggerPage() {
         }
       }).catch(() => {});
     } catch (_) {}
-  }, []);
+  }, [activeWorkers]);
 
   // ─── Determine if current user is Admin (Staff cannot see financial aggregate cards) ───
   useEffect(() => {
@@ -1376,8 +1418,27 @@ export default function VendingCenterLoggerPage() {
             setDeductions(data.deductions);
           }
           if (data.config) {
-            setSalaryConfig(data.config);
-            setBaseSalaryInput(String(data.config.base_monthly_salary || 10500));
+            const normConfig = normalizeWorkerSalaryConfig(data.config);
+            setSalaryConfig(normConfig);
+            setBaseSalaryInput(String(normConfig.base_monthly_salary || 10500));
+            const wa = normConfig.workers.find((w) => w.id === "worker_a");
+            const wb = normConfig.workers.find((w) => w.id === "worker_b");
+            if (wa && wb) {
+              setWorkerNamesDraft({
+                worker_a: {
+                  name: wa.name,
+                  base_monthly_salary: String(wa.base_monthly_salary),
+                  per_km_delivery_rate: String(wa.per_km_delivery_rate),
+                  free_off_days_per_month: String(wa.free_off_days_per_month),
+                },
+                worker_b: {
+                  name: wb.name,
+                  base_monthly_salary: String(wb.base_monthly_salary),
+                  per_km_delivery_rate: String(wb.per_km_delivery_rate),
+                  free_off_days_per_month: String(wb.free_off_days_per_month),
+                },
+              });
+            }
           }
         }
       }
@@ -2420,7 +2481,7 @@ export default function VendingCenterLoggerPage() {
         guttedSoldKg += w;
         standardTargetRevenue += Math.round(w * gStd);
         if (!isSelf) {
-          totalWorkerIncentiveEarned += Math.round(w * INCENTIVE_RATE_PER_KG);
+          totalWorkerIncentiveEarned += Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules));
         }
       } else {
         nonGuttedSoldKg += w;
@@ -2567,10 +2628,12 @@ export default function VendingCenterLoggerPage() {
       }
     });
 
+    const guttingPayouts = payouts.filter((p) => !p.category || p.category === "gutting_incentive");
+
     let thisMonthPaid = 0;
     let prevMonthPaid = 0;
 
-    payouts.forEach((p) => {
+    guttingPayouts.forEach((p) => {
       const amt = Number(p.amount) || 0;
       const mKey = (p.payout_date || "").slice(0, 7);
       if (mKey === thisMonthKey) {
@@ -2637,16 +2700,16 @@ export default function VendingCenterLoggerPage() {
     const thisMonthEarned = Math.round(thisMonthEarnedFloat);
     const prevMonthEarned = Math.round(prevMonthEarnedFloat);
 
-    // 3. Total paid disbursements from ledger
-    const totalPaid = payouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    // 3. Total paid disbursements from Mohd Amin's gutting ledger (excludes Worker A/B ₹9/km delivery mileage)
+    const totalPaid = guttingPayouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     // 4. Net balance owed vs advance surplus credit (negative net auto-deducts from future gutted entries)
     const netBalance = Math.round(allTimeEarned - totalPaid);
     const balanceRemaining = Math.max(0, netBalance);
     const surplusCredit = Math.max(0, -netBalance);
 
-    const todayRate = INCENTIVE_RATE_PER_KG;
-    const lastPayout = payouts.length > 0 ? payouts[0] : null;
+    const todayRate = getIncentiveRateForDate(todayDate, specialRules);
+    const lastPayout = guttingPayouts.length > 0 ? guttingPayouts[0] : null;
 
     return {
       allTimeGuttedKg,
@@ -2678,33 +2741,41 @@ export default function VendingCenterLoggerPage() {
     };
   }, [entries, filteredEntriesByPeriod, payouts, specialRules, getTodayDate]);
 
-  // ─── Worker Salary Stats (Mohd Amin - Accrual & Leave Deductions) ───
+  // ─── Archived Worker Salary Stats (Mohd Amin - Historical Ledger) ───
   const salaryStats = useMemo(() => {
     const activeMonthKey =
       period === "month"
         ? (selectedMonth || getIstTodayDate().slice(0, 7))
         : getIstTodayDate().slice(0, 7);
     const activeMonthLabel = formatMonthDisplay(activeMonthKey);
+    const legacyName = salaryConfig.worker_name || "Mohd Amin";
+
+    const legacyDeductions = deductions.filter((d) =>
+      doesRecordBelongToWorker(d, "mohd_amin", legacyName)
+    );
+    const legacyPayments = salaryPayments.filter((p) =>
+      doesRecordBelongToWorker(p, "mohd_amin", legacyName)
+    );
 
     // Deductions accounted for this month
-    const monthDeductions = deductions.filter(
+    const monthDeductions = legacyDeductions.filter(
       (d) => normalizeMonthKey(d.salary_month, d.date) === activeMonthKey
     );
     const monthDeductionsTotal = monthDeductions.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
-    const allTimeDeductions = deductions.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+    const allTimeDeductions = legacyDeductions.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
 
     // Payments accounted for the active month (Accrual principle)
-    const thisMonthPaid = salaryPayments
+    const thisMonthPaid = legacyPayments
       .filter((p) => normalizeMonthKey(p.salary_month, p.payment_date) === activeMonthKey)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    const allTimePaid = salaryPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const allTimePaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const baseMonthly = salaryConfig.base_monthly_salary || 10500;
     const effectiveBaseMonthly = Math.max(0, baseMonthly - monthDeductionsTotal);
     const monthBalanceDue = Math.max(0, effectiveBaseMonthly - thisMonthPaid);
 
     return {
-      workerName: salaryConfig.worker_name || "Mohd Amin",
+      workerName: legacyName,
       baseMonthly,
       effectiveBaseMonthly,
       monthDeductionsTotal,
@@ -2717,19 +2788,86 @@ export default function VendingCenterLoggerPage() {
     };
   }, [salaryPayments, deductions, salaryConfig, period, selectedMonth]);
 
-  // Real-time calculations for whatever month is actively picked in the Salary Form dropdown
+  // ─── Active Workers Monthly Salary & Off-Days Summary (Worker A & Worker B) ───
+  const activeWorkersSummary = useMemo(() => {
+    const mKey = salaryStats.activeMonthKey;
+    return activeWorkers.map((worker) => {
+      const attendance = computeWorkerMonthAttendance(worker, mKey, deductions);
+      const workerPayments = salaryPayments.filter((p) =>
+        doesRecordBelongToWorker(p, worker.id, worker.name)
+      );
+      const monthPaid = workerPayments
+        .filter((p) => normalizeWorkerMonthKey(p.salary_month, p.payment_date) === mKey)
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const allTimePaid = workerPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const monthBalanceDue = Math.max(0, attendance.effectiveSalary - monthPaid);
+      return {
+        worker,
+        attendance,
+        monthPaid,
+        allTimePaid,
+        monthBalanceDue,
+        payments: workerPayments,
+      };
+    });
+  }, [activeWorkers, salaryStats.activeMonthKey, deductions, salaryPayments]);
+
+  // ─── Worker Delivery Mileage (₹9/Km) Ledger Stats ───
+  const workersDeliveryStats = useMemo(() => {
+    return computeWorkersDeliveryMileage(
+      activeWorkers,
+      entries,
+      payouts,
+      getTodayDate(),
+      salaryStats.activeMonthKey
+    );
+  }, [activeWorkers, entries, payouts, getTodayDate, salaryStats.activeMonthKey]);
+
+  const totalWorkersSalaryBalanceDue = useMemo(
+    () => activeWorkersSummary.reduce((sum, s) => sum + s.monthBalanceDue, 0),
+    [activeWorkersSummary]
+  );
+
+  const totalWorkersDeliveryBalanceDue = useMemo(
+    () => workersDeliveryStats.reduce((sum, s) => sum + s.balanceDue, 0),
+    [workersDeliveryStats]
+  );
+
+  // Real-time calculations for whatever worker & month is actively picked in the Salary Form Modal
   const selectedFormMonthNorm = normalizeMonthKey(salaryFormMonth) || normalizeMonthKey(salaryStats.currentMonthLabel);
+  const selectedSalaryWorkerProfile = useMemo(
+    () => (selectedSalaryWorkerId === "mohd_amin" ? null : activeWorkers.find((w) => w.id === selectedSalaryWorkerId) || activeWorkers[0]),
+    [selectedSalaryWorkerId, activeWorkers]
+  );
+  const selectedFormWorkerAttendance = useMemo(() => {
+    if (!selectedSalaryWorkerProfile) return null;
+    return computeWorkerMonthAttendance(selectedSalaryWorkerProfile, selectedFormMonthNorm, deductions);
+  }, [selectedSalaryWorkerProfile, selectedFormMonthNorm, deductions]);
   const selectedFormMonthPaid = useMemo(() => {
+    const targetId = selectedSalaryWorkerId;
+    const targetName = selectedSalaryWorkerProfile?.name || salaryConfig.worker_name || "Mohd Amin";
     return salaryPayments
-      .filter((p) => normalizeMonthKey(p.salary_month, p.payment_date) === selectedFormMonthNorm)
+      .filter(
+        (p) =>
+          doesRecordBelongToWorker(p, targetId, targetName) &&
+          normalizeMonthKey(p.salary_month, p.payment_date) === selectedFormMonthNorm
+      )
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-  }, [salaryPayments, selectedFormMonthNorm]);
+  }, [salaryPayments, selectedSalaryWorkerId, selectedSalaryWorkerProfile, salaryConfig.worker_name, selectedFormMonthNorm]);
   const selectedFormMonthDeductions = useMemo(() => {
+    if (selectedFormWorkerAttendance) return selectedFormWorkerAttendance.deductionAmount;
+    const legacyName = salaryConfig.worker_name || "Mohd Amin";
     return deductions
-      .filter((d) => normalizeMonthKey(d.salary_month, d.date) === selectedFormMonthNorm)
+      .filter(
+        (d) =>
+          doesRecordBelongToWorker(d, "mohd_amin", legacyName) &&
+          normalizeMonthKey(d.salary_month, d.date) === selectedFormMonthNorm
+      )
       .reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
-  }, [deductions, selectedFormMonthNorm]);
-  const selectedFormEffectiveBase = Math.max(0, (salaryConfig.base_monthly_salary || 10500) - selectedFormMonthDeductions);
+  }, [selectedFormWorkerAttendance, deductions, salaryConfig.worker_name, selectedFormMonthNorm]);
+  const selectedFormEffectiveBase = selectedFormWorkerAttendance
+    ? selectedFormWorkerAttendance.effectiveSalary
+    : Math.max(0, (salaryConfig.base_monthly_salary || 10500) - selectedFormMonthDeductions);
   const selectedFormMonthDue = Math.max(0, selectedFormEffectiveBase - selectedFormMonthPaid);
   const selectedFormMonthLabel = formatMonthDisplay(salaryFormMonth) || salaryStats.currentMonthLabel;
 
@@ -2965,8 +3103,9 @@ export default function VendingCenterLoggerPage() {
     // Procurement cost of remaining stock
     const procurementCostRemaining = Math.round(remainingKg * avgCostPerKg);
 
-    // Expected Profit = Revenue if sold − Procurement cost − Worker gutting incentive
-    const expectedProfitGutted = Math.max(0, Math.round(remainingKg * (guttedPrice - avgCostPerKg - INCENTIVE_RATE_PER_KG)));
+    // Expected Profit = Revenue if sold − Procurement cost − Active Gutting Incentive (₹0 after Dec 18, 2026)
+    const activeGuttingRate = getIncentiveRateForDate(getIstTodayDate(), specialRules);
+    const expectedProfitGutted = Math.max(0, Math.round(remainingKg * (guttedPrice - avgCostPerKg - activeGuttingRate)));
     const expectedProfitNonGutted = Math.max(0, Math.round(remainingKg * (nonGuttedPrice - avgCostPerKg)));
 
     return {
@@ -3200,6 +3339,8 @@ export default function VendingCenterLoggerPage() {
     setFormSplitOnline("");
     setFormOnlineChannel("HDFC Bank");
     setFormOrderChannel("counter");
+    setFormDeliveryPartnerType("rapido");
+    setFormDeliveryDistanceKm("");
     setFormDeliveryArea("");
     setFormDeliveryCostTotal("");
     setFormDeliveryCustomerShare("");
@@ -3321,11 +3462,26 @@ export default function VendingCenterLoggerPage() {
     delete cleanedBaseCustomFields.online_portion;
     delete cleanedBaseCustomFields.online_channel;
 
+    const activeDeliveryWorker =
+      formOrderChannel === "delivery" && formDeliveryPartnerType !== "rapido"
+        ? activeWorkers.find((wk) => wk.id === formDeliveryPartnerType)
+        : undefined;
+    const deliveryKmParsed =
+      formOrderChannel === "delivery" && formDeliveryPartnerType !== "rapido"
+        ? Math.max(0, parseFloat(formDeliveryDistanceKm) || 0)
+        : 0;
+    const deliveryPerKmRate = activeDeliveryWorker?.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE;
+
     const updatedCustomFields: Record<string, any> = {
       ...cleanedBaseCustomFields,
       self_cleaned: formType === "Gutted" ? formSelfCleaned : false,
       is_delivery: formOrderChannel === "delivery",
       order_channel: formOrderChannel,
+      delivery_partner_type: formOrderChannel === "delivery" ? formDeliveryPartnerType : undefined,
+      delivery_rider_worker_id: activeDeliveryWorker ? activeDeliveryWorker.id : undefined,
+      delivery_rider_worker_name: activeDeliveryWorker ? activeDeliveryWorker.name : undefined,
+      delivery_distance_km: activeDeliveryWorker ? deliveryKmParsed : undefined,
+      delivery_per_km_rate: activeDeliveryWorker ? deliveryPerKmRate : undefined,
       delivery_area: formOrderChannel === "delivery" ? formDeliveryArea.trim() || undefined : undefined,
       delivery_cost_total: formOrderChannel === "delivery" ? (parseFloat(formDeliveryCostTotal) || 0) : 0,
       delivery_customer_share: formOrderChannel === "delivery" ? (parseFloat(formDeliveryCustomerShare) || 0) : 0,
@@ -3575,6 +3731,10 @@ export default function VendingCenterLoggerPage() {
 
     setSavingPayout(true);
     try {
+      const targetMileageWorker =
+        payoutModalCategory === "delivery_mileage"
+          ? activeWorkers.find((w) => w.id === mileagePayoutTarget)
+          : null;
       const res = await adminFetch("/api/vending-log/incentive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3583,8 +3743,10 @@ export default function VendingCenterLoggerPage() {
           payout_time: payoutFormTime,
           amount,
           payment_mode: payoutFormMode,
-          recipient_name: payoutFormRecipient,
+          recipient_name: targetMileageWorker ? targetMileageWorker.name : payoutFormRecipient,
           notes: payoutFormNotes,
+          category: payoutModalCategory,
+          worker_id: payoutModalCategory === "delivery_mileage" ? mileagePayoutTarget : "mohd_amin",
         }),
       });
 
@@ -3639,7 +3801,11 @@ export default function VendingCenterLoggerPage() {
 
     setSavingStock(true);
     try {
-      const loggedBy = formatStaffDisplayName(localStorage.getItem("ut_admin_email")) || "Mohd Amin";
+      const resolvedStockIdentity = formatStaffDisplayName(localStorage.getItem("ut_admin_email"));
+      const loggedBy =
+        resolvedStockIdentity === OFFICE_LAPTOP_LABEL
+          ? (formLoggedBy || activeWorkers[0]?.name || "Worker A")
+          : resolvedStockIdentity;
       const presentStockVal = stockFormPresentStock !== "" && !isNaN(parseFloat(stockFormPresentStock))
         ? parseFloat(stockFormPresentStock)
         : aquariumStock.remainingKg;
@@ -3726,7 +3892,11 @@ export default function VendingCenterLoggerPage() {
 
     setSavingMortality(true);
     try {
-      const loggedBy = formatStaffDisplayName(localStorage.getItem("ut_admin_email")) || mortalityFormLoggedBy || "Mohd Amin";
+      const resolvedMortIdentity = formatStaffDisplayName(localStorage.getItem("ut_admin_email"));
+      const loggedBy =
+        resolvedMortIdentity === OFFICE_LAPTOP_LABEL
+          ? (mortalityFormLoggedBy || formLoggedBy || activeWorkers[0]?.name || "Worker A")
+          : resolvedMortIdentity;
       const res = await adminFetch("/api/aquarium-mortality", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3985,6 +4155,20 @@ export default function VendingCenterLoggerPage() {
       aminSalaryMonthPaid: salaryStats.thisMonthPaid,
       aminSalaryBalanceDue: salaryStats.monthBalanceDue,
       aminBaseSalary: salaryStats.baseMonthly,
+      workerPayrollLines: activeWorkersSummary.map((ws) => {
+        const delStat = workersDeliveryStats.find((ds) => ds.worker.id === ws.worker.id);
+        return {
+          name: ws.worker.name,
+          monthPaid: ws.monthPaid,
+          monthDue: ws.monthBalanceDue,
+          offDaysUsed: ws.attendance.totalOffDays,
+          freeOffDays: ws.attendance.freeOffDaysAllowed,
+          deliveryTripsToday: delStat?.todayTrips || 0,
+          deliveryKmToday: delStat?.todayKm || 0,
+          deliveryEarningsToday: delStat?.todayEarned || 0,
+          deliveryBalanceDue: delStat?.balanceDue || 0,
+        };
+      }),
       customNote: eodCustomNote,
       previewOnly: true,
     };
@@ -4198,6 +4382,20 @@ export default function VendingCenterLoggerPage() {
       aminSalaryMonthPaid: salaryStats.thisMonthPaid,
       aminSalaryBalanceDue: salaryStats.monthBalanceDue,
       aminBaseSalary: salaryStats.baseMonthly,
+      workerPayrollLines: activeWorkersSummary.map((ws) => {
+        const delStat = workersDeliveryStats.find((ds) => ds.worker.id === ws.worker.id);
+        return {
+          name: ws.worker.name,
+          monthPaid: ws.monthPaid,
+          monthDue: ws.monthBalanceDue,
+          offDaysUsed: ws.attendance.totalOffDays,
+          freeOffDays: ws.attendance.freeOffDaysAllowed,
+          deliveryTripsToday: delStat?.todayTrips || 0,
+          deliveryKmToday: delStat?.todayKm || 0,
+          deliveryEarningsToday: delStat?.todayEarned || 0,
+          deliveryBalanceDue: delStat?.balanceDue || 0,
+        };
+      }),
       customNote: eodCustomNote,
       previewOnly: false,
     };
@@ -4268,11 +4466,16 @@ export default function VendingCenterLoggerPage() {
 
     setSavingSalary(true);
     try {
+      const targetProfile =
+        selectedSalaryWorkerId === "mohd_amin"
+          ? null
+          : activeWorkers.find((w) => w.id === selectedSalaryWorkerId);
       const res = await adminFetch("/api/vending-log/salary", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          worker_name: salaryConfig.worker_name || "Mohd Amin",
+          worker_id: selectedSalaryWorkerId,
+          worker_name: targetProfile ? targetProfile.name : (salaryConfig.worker_name || "Mohd Amin"),
           salary_month: salaryFormMonth,
           payment_date: salaryFormDate,
           payment_time: salaryFormTime,
@@ -4325,23 +4528,74 @@ export default function VendingCenterLoggerPage() {
     }
 
     try {
+      const payload =
+        selectedSalaryWorkerId === "mohd_amin"
+          ? {
+              base_monthly_salary: newBase,
+              worker_name: salaryConfig.worker_name || "Mohd Amin",
+            }
+          : {
+              workers: activeWorkers.map((w) =>
+                w.id === selectedSalaryWorkerId ? { ...w, base_monthly_salary: newBase } : w
+              ),
+            };
       const res = await adminFetch("/api/vending-log/salary", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          base_monthly_salary: newBase,
-          worker_name: salaryConfig.worker_name || "Mohd Amin",
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.config) {
-          setSalaryConfig(data.config);
+          setSalaryConfig(normalizeWorkerSalaryConfig(data.config));
           setEditingBaseSalary(false);
         }
       }
     } catch (err) {
       console.error("Error updating base salary:", err);
+    }
+  };
+
+  const handleSaveWorkerNamesAndRates = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingWorkerNames) return;
+    setSavingWorkerNames(true);
+    try {
+      const updatedWorkers = activeWorkers.map((w) => {
+        const d = w.id === "worker_a" ? workerNamesDraft.worker_a : workerNamesDraft.worker_b;
+        const baseSal = Number(d.base_monthly_salary);
+        const perKm = Number(d.per_km_delivery_rate);
+        const freeOff = Number(d.free_off_days_per_month);
+        return {
+          ...w,
+          name: d.name.trim() || w.name,
+          base_monthly_salary: !isNaN(baseSal) && baseSal >= 0 ? baseSal : w.base_monthly_salary,
+          per_km_delivery_rate: !isNaN(perKm) && perKm >= 0 ? perKm : w.per_km_delivery_rate,
+          free_off_days_per_month: !isNaN(freeOff) && freeOff >= 0 ? freeOff : w.free_off_days_per_month,
+        };
+      });
+
+      const res = await adminFetch("/api/vending-log/salary", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workers: updatedWorkers }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.config) {
+          setSalaryConfig(normalizeWorkerSalaryConfig(data.config));
+          setWorkerNamesOpen(false);
+          playLogChime();
+        }
+      } else {
+        const err = await res.json();
+        alert(err.error || "Failed to save worker settings.");
+      }
+    } catch (err) {
+      console.error("Error saving worker settings:", err);
+      alert("Network error saving worker settings.");
+    } finally {
+      setSavingWorkerNames(false);
     }
   };
 
@@ -4565,14 +4819,14 @@ export default function VendingCenterLoggerPage() {
         { "Vending Center Metric": "Total Vending Revenue (Rs)", "Value / Amount": kpis.totalRevenue },
         { "Vending Center Metric": "Realized Net Profit on Sold Fish (Rs)", "Value / Amount": kpis.totalSoldProfit },
         { "Vending Center Metric": "Vending Center Operational Expenses (Rs)", "Value / Amount": periodExpensesTotal },
-        { "Vending Center Metric": "Worker Salary / Wages Accounted (Mohd Amin) (Rs)", "Value / Amount": periodSalaryTotal },
+        { "Vending Center Metric": "Worker Salaries Accounted (All Staff) (Rs)", "Value / Amount": periodSalaryTotal },
         { "Vending Center Metric": "Period Aquarium Mortality Loss (Rs)", "Value / Amount": periodMortalityCost },
         { "Vending Center Metric": "Period Aquarium Mortality Biomass (Kg)", "Value / Amount": periodMortalityKg },
         { "Vending Center Metric": "Period Aquarium Mortality Fish Count", "Value / Amount": periodMortalityCount },
         { "Vending Center Metric": "Final Net Operating Profit After Expenses, Wages & Mortality (Rs)", "Value / Amount": finalProfit },
         { "Vending Center Metric": "Final Net Operating Profit Margin (%)", "Value / Amount": `${finalProfitMargin}%` },
         { "Vending Center Metric": "Gutted Trout Sold Net Profit (Rs)", "Value / Amount": kpis.guttedProfit },
-        { "Vending Center Metric": "Mohd Amin Gutting Labor Incentive Deducted (Rs)", "Value / Amount": kpis.periodWorkerLaborCost },
+        { "Vending Center Metric": "Mohd Amin Historical Gutting Labor Incentive (Till Dec 18, Rs)", "Value / Amount": kpis.periodWorkerLaborCost },
         { "Vending Center Metric": "Non-Gutted Trout Sold Profit (Rs)", "Value / Amount": kpis.nonGuttedProfit },
         { "Vending Center Metric": "Net Profit Margin on Sold Fish (%)", "Value / Amount": `${kpis.profitMarginPercent}%` },
         { "Vending Center Metric": "Avg Procurement Cost per Kg (Rs)", "Value / Amount": procurementAvgCost },
@@ -4606,9 +4860,17 @@ export default function VendingCenterLoggerPage() {
         { "Vending Center Metric": "Mohd Amin - All-Time Incentives Earned (Rs)", "Value / Amount": incentiveStats.allTimeEarned },
         { "Vending Center Metric": "Mohd Amin - Incentives Paid Out (Rs)", "Value / Amount": incentiveStats.totalPaid },
         { "Vending Center Metric": "Mohd Amin - Incentives Balance Due (Rs)", "Value / Amount": incentiveStats.balanceRemaining },
-        { "Vending Center Metric": "Mohd Amin - Base Monthly Salary (Rs)", "Value / Amount": salaryStats.baseMonthly },
-        { "Vending Center Metric": "Mohd Amin - Salary Paid This Month (Rs)", "Value / Amount": salaryStats.thisMonthPaid },
-        { "Vending Center Metric": "Mohd Amin - All-Time Salary Paid (Rs)", "Value / Amount": salaryStats.allTimePaid },
+        { "Vending Center Metric": "Mohd Amin (Archive) - Base Monthly Salary (Rs)", "Value / Amount": salaryStats.baseMonthly },
+        { "Vending Center Metric": "Mohd Amin (Archive) - Salary Paid This Month (Rs)", "Value / Amount": salaryStats.thisMonthPaid },
+        { "Vending Center Metric": "Mohd Amin (Archive) - All-Time Salary Paid (Rs)", "Value / Amount": salaryStats.allTimePaid },
+        ...activeWorkersSummary.map((ws) => ({
+          "Vending Center Metric": `${ws.worker.name} - Salary Paid (${salaryStats.currentMonthLabel}) / Effective (Rs)`,
+          "Value / Amount": `${ws.monthPaid} / ${ws.attendance.effectiveSalary} (Due: ${ws.monthBalanceDue})`,
+        })),
+        ...workersDeliveryStats.map((ds) => ({
+          "Vending Center Metric": `${ds.worker.name} - Delivery Mileage Earned / Paid / Due (Rs)`,
+          "Value / Amount": `${ds.allTimeEarned} / ${ds.allTimePaid} / ${ds.balanceDue} (${ds.allTimeKm.toFixed(1)} km)`,
+        })),
       ];
 
       // 2. Sales Dispatches Sheet
@@ -4629,7 +4891,13 @@ export default function VendingCenterLoggerPage() {
         const isSelf = Boolean(e.custom_fields?.self_cleaned || (e as any).self_cleaned);
         const entryIncentiveRate = getIncentiveRateForDate(e.entry_date, specialRules);
         const workerIncentiveRs = isGut && !isSelf ? Math.round(Number(e.weight_kg) * entryIncentiveRate) : 0;
-        const cleaningType = isGut ? (isSelf ? "Self Cleaned (Owner)" : "Worker Cleaned (Mohd Amin)") : "Whole Fish (Non Gutted)";
+        const cleaningType = isGut
+          ? isSelf
+            ? "Self Cleaned (Owner)"
+            : entryIncentiveRate > 0
+            ? "Worker Cleaned (Mohd Amin Inc)"
+            : "Shop Cleaned (Regular)"
+          : "Whole Fish (Non Gutted)";
 
         const isSurplusSale = Boolean(sInfo?.isSurplus);
         const surplusKg = sInfo?.surplusKg || 0;
@@ -4709,19 +4977,35 @@ export default function VendingCenterLoggerPage() {
         };
       });
 
-      // 4. Mohd Amin - Incentives Sheet
-      const incentiveRows = payouts.map((p, idx) => ({
-        "#": idx + 1,
-        "Payout Date": p.payout_date,
-        "Time": p.payout_time || "",
-        "Worker Name": p.recipient_name || "Mohd Amin",
-        "Incentive Amount (Rs)": Number(p.amount),
-        "Payment Mode": p.payment_mode,
-        "Notes": p.notes || "",
-        "Created At": p.created_at,
-      }));
+      // 4A. Mohd Amin Historical Gutting Incentives Sheet
+      const incentiveRows = payouts
+        .filter((p) => !p.category || p.category === "gutting_incentive")
+        .map((p, idx) => ({
+          "#": idx + 1,
+          "Payout Date": p.payout_date,
+          "Time": p.payout_time || "",
+          "Worker Name": p.recipient_name || "Mohd Amin",
+          "Incentive Amount (Rs)": Number(p.amount),
+          "Payment Mode": p.payment_mode,
+          "Notes": p.notes || "",
+          "Created At": p.created_at,
+        }));
 
-      // 5. Mohd Amin - Salary Sheet
+      // 4B. Active Workers Delivery Mileage (₹9/Km) Sheet
+      const deliveryMileageRows = payouts
+        .filter((p) => p.category === "delivery_mileage")
+        .map((p, idx) => ({
+          "#": idx + 1,
+          "Payout Date": p.payout_date,
+          "Time": p.payout_time || "",
+          "Worker Name": p.recipient_name || p.worker_id || "Worker",
+          "Mileage Payout (Rs)": Number(p.amount),
+          "Payment Mode": p.payment_mode,
+          "Notes": p.notes || "",
+          "Created At": p.created_at,
+        }));
+
+      // 5. All Worker Salary Payments Sheet (Worker A, Worker B & Archived Mohd Amin)
       const salaryRows = salaryPayments.map((p, idx) => ({
         "#": idx + 1,
         "Payment Date": p.payment_date,
@@ -4746,11 +5030,14 @@ export default function VendingCenterLoggerPage() {
       const wsStock = XLSX.utils.json_to_sheet(stockRows.length > 0 ? stockRows : [{ "Status": "No stock procurement logged yet" }]);
       XLSX.utils.book_append_sheet(wb, wsStock, "Aquarium Stock Log");
 
-      const wsIncentives = XLSX.utils.json_to_sheet(incentiveRows.length > 0 ? incentiveRows : [{ "Status": "No worker incentives logged yet" }]);
-      XLSX.utils.book_append_sheet(wb, wsIncentives, "Mohd Amin - Incentives");
+      const wsMileage = XLSX.utils.json_to_sheet(deliveryMileageRows.length > 0 ? deliveryMileageRows : [{ "Status": "No worker delivery mileage payouts logged yet" }]);
+      XLSX.utils.book_append_sheet(wb, wsMileage, "Delivery Mileage Payouts");
+
+      const wsIncentives = XLSX.utils.json_to_sheet(incentiveRows.length > 0 ? incentiveRows : [{ "Status": "No Mohd Amin archive incentives logged" }]);
+      XLSX.utils.book_append_sheet(wb, wsIncentives, "Mohd Amin (Archive Inc)");
 
       const wsSalary = XLSX.utils.json_to_sheet(salaryRows.length > 0 ? salaryRows : [{ "Status": "No salary payments logged yet" }]);
-      XLSX.utils.book_append_sheet(wb, wsSalary, "Mohd Amin - Salary");
+      XLSX.utils.book_append_sheet(wb, wsSalary, "Worker Salary Payments");
 
       // 6. Aquarium Mortality & Scrap Sheet
       const mortalityRows = mortalityEntries.map((m, idx) => ({
@@ -4975,6 +5262,18 @@ export default function VendingCenterLoggerPage() {
     const cf = entry.custom_fields || {};
     const isDel = Boolean(cf.is_delivery || cf.order_channel === "delivery");
     setFormOrderChannel(isDel ? "delivery" : "counter");
+    const restoredPartner: "rapido" | ActiveWorkerId =
+      cf.delivery_partner_type === "worker_a" || cf.delivery_rider_worker_id === "worker_a"
+        ? "worker_a"
+        : cf.delivery_partner_type === "worker_b" || cf.delivery_rider_worker_id === "worker_b"
+        ? "worker_b"
+        : "rapido";
+    setFormDeliveryPartnerType(restoredPartner);
+    setFormDeliveryDistanceKm(
+      cf.delivery_distance_km !== undefined && cf.delivery_distance_km !== null
+        ? cf.delivery_distance_km.toString()
+        : ""
+    );
     setFormDeliveryArea(cf.delivery_area || "");
     setFormDeliveryCostTotal(cf.delivery_cost_total !== undefined && cf.delivery_cost_total !== null ? cf.delivery_cost_total.toString() : "");
     setFormDeliveryCustomerShare(cf.delivery_customer_share !== undefined && cf.delivery_customer_share !== null ? cf.delivery_customer_share.toString() : "");
@@ -5816,7 +6115,7 @@ export default function VendingCenterLoggerPage() {
             <div className="text-[11px] font-mono text-slate-500 pr-2 hidden lg:block">
               {kpiCategory === "sales" && "Showing counter sales, revenue & cash flow"}
               {kpiCategory === "aquarium" && "Showing live aquarium biomass, stock & mortality"}
-              {kpiCategory === "staff" && "Showing Mohd Amin wages & incentive payouts"}
+              {kpiCategory === "staff" && "Showing active team (Worker A & B), ₹9/Km delivery mileage & archived history"}
               {kpiCategory === "expenses" && "Showing Vending Center operational overheads, ice, packaging & maintenance"}
               {kpiCategory === "all" && "Showing all sections"}
             </div>
@@ -6441,25 +6740,21 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Card 9.8: Mohd Amin Wages & Incentive Due */}
+              {/* Card 9.8: Team Payroll & Delivery Mileage Due */}
               <div className="p-3.5 sm:p-4 rounded-2xl bg-[#0a0a0a] border border-[#222222] relative overflow-hidden flex flex-col justify-between group hover:border-purple-500/40 transition-all">
                 <div>
                   <div className="flex items-center justify-between text-slate-400 text-xs font-mono">
                     <span className="text-purple-300 font-bold tracking-wider flex items-center gap-1.5">
-                      <span>STAFF WAGES DUE</span>
+                      <span>TEAM WAGES &amp; DELIVERY DUE</span>
                       <span
                         className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
-                          incentiveStats.balanceRemaining > 0
+                          totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue > 0
                             ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                            : incentiveStats.surplusCredit > 0
-                            ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
                             : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                         }`}
                       >
-                        {incentiveStats.balanceRemaining > 0
-                          ? "Pending Due"
-                          : incentiveStats.surplusCredit > 0
-                          ? "Surplus Adv"
+                        {totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue > 0
+                          ? "Due"
                           : "Settled ✓"}
                       </span>
                     </span>
@@ -6468,46 +6763,39 @@ export default function VendingCenterLoggerPage() {
                   <div className="mt-2 flex items-baseline gap-1 min-h-[32px]">
                     <span
                       className={
-                        incentiveStats.balanceRemaining > 0
+                        totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue > 0
                           ? "text-amber-400 font-bold text-lg"
-                          : incentiveStats.surplusCredit > 0
-                          ? "text-cyan-400 font-bold text-lg"
                           : "text-emerald-400 font-bold text-lg"
                       }
                     >
-                      {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0 ? "-₹" : "₹"}
+                      ₹
                     </span>
                     <span
                       className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
                       style={{ fontFamily: '"Space Grotesk", sans-serif' }}
                     >
-                      {(incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
-                        ? incentiveStats.surplusCredit
-                        : incentiveStats.balanceRemaining
-                      ).toLocaleString("en-IN")}
+                      {(totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue).toLocaleString("en-IN")}
                     </span>
                     <span className="text-[11px] font-mono text-slate-400 ml-1">
-                      {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
-                        ? "Mohd Amin (Auto-deducts)"
-                        : "Mohd Amin"}
+                      Worker A &amp; B
                     </span>
                   </div>
                 </div>
                 <div className="mt-3 text-[11px] text-slate-400 font-mono border-t border-[#222222]/80 pt-2.5 space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-300">
-                      Today: ₹{incentiveStats.todayEarned} ({formatKg(incentiveStats.todayGuttedKg)} Kg)
+                    <span className="text-slate-300 truncate">
+                      Salary: ₹{totalWorkersSalaryBalanceDue.toLocaleString("en-IN")} · 🛵 ₹{totalWorkersDeliveryBalanceDue.toLocaleString("en-IN")}
                     </span>
                     <button
                       type="button"
                       onClick={() => setKpiCategory("staff")}
-                      className="text-[10px] text-purple-400 hover:text-purple-300 underline font-bold cursor-pointer"
+                      className="text-[10px] text-purple-400 hover:text-purple-300 underline font-bold cursor-pointer shrink-0 ml-1"
                     >
-                      View Ledger →
+                      View Team →
                     </button>
                   </div>
                   <div className="text-[10.5px] text-slate-500 truncate">
-                    Month incentive: ₹{incentiveStats.thisMonthEarned} · Base: ₹10,500/mo
+                    ₹11,500/mo each · 4 free off days · ₹9/Km delivery
                   </div>
                 </div>
               </div>
@@ -6811,194 +7099,361 @@ export default function VendingCenterLoggerPage() {
         )}
 
         {/* ══════════════════════════════════════════════════════════
-            SECTION 2: WORKER COMPENSATION & SALARY MANAGEMENT (Mohd Amin)
+            SECTION 2: TEAM COMPENSATION, ₹9/KM DELIVERY & OFF DAYS
             ══════════════════════════════════════════════════════════ */}
         {isAdmin && showAdminCards && (kpiCategory === "staff" || kpiCategory === "all") && (
-          <div className="space-y-3 animate-in fade-in duration-200">
-            {kpiCategory === "all" && (
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-purple-400 uppercase tracking-wider pt-1">
-                <span className="material-symbols-outlined text-sm">badge</span>
-                <span>Section 2: Worker Compensation &amp; Salary (Mohd Amin)</span>
+          <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold text-purple-400 uppercase tracking-wider">
+                <span className="material-symbols-outlined text-sm">groups</span>
+                <span>Section 2: Team Compensation, Delivery Mileage &amp; Off Days</span>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-[#2a2a2a] text-[10.5px] font-mono text-slate-300">
+                  🖥️ Terminal: <strong className="text-cyan-300">{OFFICE_LAPTOP_LABEL}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWorkerNamesOpen((p) => !p)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/40 text-[11px] font-bold font-mono cursor-pointer transition-all"
+                >
+                  <span className="material-symbols-outlined text-sm">manage_accounts</span>
+                  <span>{workerNamesOpen ? "Close Team Setup" : "Manage Worker Names & Rates"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Team Setup Panel (Rename Worker A / Worker B, Base ₹11,500, 4 Free Off Days, ₹9/Km) */}
+            {workerNamesOpen && (
+              <form
+                onSubmit={handleSaveWorkerNamesAndRates}
+                className="p-4 rounded-2xl bg-[#070b14] border border-purple-500/40 space-y-3 animate-in fade-in"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1e2638] pb-2">
+                  <div>
+                    <h4 className="text-xs font-bold font-mono uppercase tracking-wider text-purple-300">
+                      Configure Vending Center Team (Dec 19, 2026 Onwards)
+                    </h4>
+                    <p className="text-[10.5px] text-slate-400 font-mono">
+                      Login account <code className="text-cyan-300">work.suhail007@gmail.com</code> operates as{" "}
+                      <strong>{OFFICE_LAPTOP_LABEL}</strong>; either worker selects their name when logging entries.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(["worker_a", "worker_b"] as const).map((wKey, idx) => {
+                    const draft = workerNamesDraft[wKey];
+                    return (
+                      <div key={wKey} className="p-3 rounded-xl bg-black border border-[#222222] space-y-2">
+                        <span className="text-[10px] font-mono font-bold uppercase text-sky-300 block">
+                          Slot {idx === 0 ? "A" : "B"} ({wKey === "worker_a" ? "Worker A" : "Worker B"})
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="col-span-2">
+                            <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Display Name</label>
+                            <input
+                              type="text"
+                              value={draft.name}
+                              onChange={(e) =>
+                                setWorkerNamesDraft((prev) => ({
+                                  ...prev,
+                                  [wKey]: { ...prev[wKey], name: e.target.value },
+                                }))
+                              }
+                              required
+                              className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Monthly Salary (₹)</label>
+                            <input
+                              type="number"
+                              value={draft.base_monthly_salary}
+                              onChange={(e) =>
+                                setWorkerNamesDraft((prev) => ({
+                                  ...prev,
+                                  [wKey]: { ...prev[wKey], base_monthly_salary: e.target.value },
+                                }))
+                              }
+                              required
+                              className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Free Off Days / Mo</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={draft.free_off_days_per_month}
+                              onChange={(e) =>
+                                setWorkerNamesDraft((prev) => ({
+                                  ...prev,
+                                  [wKey]: { ...prev[wKey], free_off_days_per_month: e.target.value },
+                                }))
+                              }
+                              required
+                              className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                          <div className="col-span-2">
+                            <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Delivery Mileage Rate (₹/Km)</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              value={draft.per_km_delivery_rate}
+                              onChange={(e) =>
+                                setWorkerNamesDraft((prev) => ({
+                                  ...prev,
+                                  [wKey]: { ...prev[wKey], per_km_delivery_rate: e.target.value },
+                                }))
+                              }
+                              required
+                              className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWorkerNamesOpen(false)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingWorkerNames}
+                    className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold font-mono cursor-pointer shadow"
+                  >
+                    {savingWorkerNames ? "Saving…" : "Save Worker Names & Rates"}
+                  </button>
+                </div>
+              </form>
             )}
-            {/* Full-width Hero: Mohd Amin's Incentive Structure Flash Card */}
-            <StaffIncentiveCard
-              isAdmin={true}
-              workerName={salaryConfig.worker_name || "Mohd Amin"}
+
+            {/* Separate Section: Worker Delivery Mileage (₹9/Km) Ledger */}
+            <WorkerDeliveryMileageCard
+              workers={activeWorkers}
+              entries={entries}
+              payouts={payouts}
               todayStr={getTodayDate()}
-              todayGuttedKg={incentiveStats.todayGuttedKg}
-              todayEarned={incentiveStats.todayEarned}
-              todayRate={INCENTIVE_RATE_PER_KG}
-              allTimeEarned={incentiveStats.allTimeEarned}
-              allTimeGuttedKg={incentiveStats.allTimeGuttedKg}
-              allTimeSelfCleanedKg={incentiveStats.allTimeSelfCleanedKg}
-              totalPaid={incentiveStats.totalPaid}
-              balanceRemaining={incentiveStats.balanceRemaining}
-              surplusCredit={incentiveStats.surplusCredit}
-              lastPayout={incentiveStats.lastPayout}
-              thisMonthKey={incentiveStats.thisMonthKey}
-              thisMonthLabel={incentiveStats.thisMonthLabel}
-              thisMonthEarned={incentiveStats.thisMonthEarned}
-              thisMonthGuttedKg={incentiveStats.thisMonthGuttedKg}
-              thisMonthPaid={incentiveStats.thisMonthPaid}
-              prevMonthKey={incentiveStats.prevMonthKey}
-              prevMonthLabel={incentiveStats.prevMonthLabel}
-              prevMonthEarned={incentiveStats.prevMonthEarned}
-              prevMonthGuttedKg={incentiveStats.prevMonthGuttedKg}
-              prevMonthPaid={incentiveStats.prevMonthPaid}
-              monthWiseIncentives={incentiveStats.monthWiseIncentives}
-              payoutsList={payouts}
-              salaryPaymentsList={salaryPayments}
-              salaryStats={salaryStats}
-              onOpenPayoutModal={() => setPayoutModalOpen(true)}
-              onOpenLeaveModal={() => setLeaveModalOpen(true)}
-              onOpenSalaryModal={() => setSalaryModalOpen(true)}
+              activeMonthKey={salaryStats.activeMonthKey}
+              activeMonthLabel={salaryStats.currentMonthLabel}
+              onOpenMileagePayoutModal={(wId) => {
+                const w = activeWorkers.find((x) => x.id === wId);
+                const due = workersDeliveryStats.find((s) => s.worker.id === wId)?.balanceDue || 0;
+                setPayoutModalCategory("delivery_mileage");
+                setMileagePayoutTarget(wId);
+                setPayoutFormRecipient(w?.name || (wId === "worker_a" ? "Worker A" : "Worker B"));
+                setPayoutFormAmount(due > 0 ? String(due) : "");
+                setPayoutModalOpen(true);
+              }}
+              onDeleteMileagePayout={handleDeletePayout}
             />
 
-            {/* Monthly Wage & Leave Deductions Ledger Card */}
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-sky-950/50 via-slate-900/90 to-slate-900 border border-sky-500/40 shadow-xl shadow-sky-950/20 relative overflow-hidden flex flex-col justify-between group">
-              <div>
-                <div className="flex items-center justify-between text-slate-400 text-xs font-mono">
-                  <span className="text-sky-300 font-bold flex items-center gap-2 tracking-wider">
-                    <span className="material-symbols-outlined text-sky-400 text-base">badge</span>
-                    <span>MOHD AMIN · MONTHLY SALARY &amp; LEAVE DEDUCTIONS</span>
-                    <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-[10px] text-sky-200 border border-sky-500/30">
-                      ₹{salaryStats.baseMonthly.toLocaleString("en-IN")}/mo Base
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setLeaveModalOpen(true)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[10px] font-bold font-mono transition-all cursor-pointer"
-                      title="Record or view sick leave deductions"
-                    >
-                      <span className="material-symbols-outlined text-xs">event_busy</span>
-                      <span>Deduct Leave ({deductions.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingBaseSalaryCard((p) => !p)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-[10px] font-bold font-mono transition-all cursor-pointer"
-                      title="Edit Mohd Amin's base monthly wage"
-                    >
-                      <span className="material-symbols-outlined text-xs">edit</span>
-                      <span>{editingBaseSalaryCard ? "Close" : "Edit Salary"}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {editingBaseSalaryCard ? (
-                  <form
-                    onSubmit={(e) => {
-                      handleUpdateBaseSalary(e);
-                      setEditingBaseSalaryCard(false);
-                    }}
-                    className="mt-3 p-3 rounded-xl bg-black border border-sky-500/50 flex items-center gap-2.5 animate-in fade-in"
-                  >
-                    <div className="flex-1">
-                      <label className="text-[10px] uppercase font-mono text-slate-400 block mb-1">
-                        Base Monthly Wage for Mohd Amin (₹)
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-2.5 top-1 text-sky-400 font-bold text-xs font-mono">₹</span>
-                        <input
-                          type="number"
-                          value={baseSalaryInput}
-                          onChange={(e) => setBaseSalaryInput(e.target.value)}
-                          className="w-full pl-6 pr-2 py-1 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-bold font-mono focus:outline-none focus:border-sky-400"
-                          placeholder="10500"
-                          autoFocus
-                          required
-                        />
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 mt-3.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold font-mono transition-all cursor-pointer shadow"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingBaseSalaryCard(false)}
-                      className="px-2.5 py-1.5 mt-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono transition-all cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                ) : (
-                  <div className="mt-2.5 flex items-baseline gap-2 min-h-[32px] flex-wrap">
-                    {loading && entries.length === 0 ? (
-                      <div className="h-7 w-28 bg-sky-500/10 rounded animate-pulse" />
-                    ) : (
-                      <>
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-sky-400 font-bold text-lg">₹</span>
-                          <span
-                            className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
-                            style={{ fontFamily: '"Space Grotesk", sans-serif' }}
-                          >
-                            {salaryStats.thisMonthPaid.toLocaleString("en-IN")}
-                          </span>
-                          <span className="text-xs text-slate-400 font-mono ml-1">paid this month</span>
-                        </div>
-                        <span
-                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ml-2 ${
-                            salaryStats.monthBalanceDue > 0
-                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                              : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                          }`}
-                        >
-                          {salaryStats.monthBalanceDue > 0
-                            ? `₹${salaryStats.monthBalanceDue.toLocaleString("en-IN")} Due`
-                            : "Paid ✓"}
+            {/* Worker A & Worker B Monthly Salary + Off-Days Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {activeWorkersSummary.map(({ worker, attendance, monthPaid, allTimePaid, monthBalanceDue }) => (
+                <div
+                  key={worker.id}
+                  className="p-4 rounded-2xl bg-gradient-to-br from-sky-950/45 via-slate-900/95 to-slate-950 border border-sky-500/40 shadow-xl shadow-sky-950/15 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <span className="text-sky-300 font-bold flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-sky-400 text-base">badge</span>
+                        <span className="uppercase">{worker.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-[10px] text-sky-200 border border-sky-500/30">
+                          ₹{worker.base_monthly_salary.toLocaleString("en-IN")}/mo
                         </span>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+                        {attendance.isJoinMonth && (
+                          <span
+                            className="px-2 py-0.5 rounded-full bg-purple-500/20 text-[10px] text-purple-200 border border-purple-500/30"
+                            title={`Joined ${worker.join_date}: ${attendance.activeDays}/${attendance.daysInMonth} days`}
+                          >
+                            Dec 19–31 Pro-Rata: ₹{attendance.proRatedBase.toLocaleString("en-IN")}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                          attendance.excessOffDays > 0
+                            ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        }`}
+                      >
+                        Off: {attendance.totalOffDays} / {attendance.freeOffDaysAllowed} Free
+                      </span>
+                    </div>
 
-              <div className="mt-3.5 text-xs text-slate-400 font-mono border-t border-[#222222]/80 pt-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 text-sky-200 text-[11px] flex-wrap">
-                  <span>Base: <strong className="text-white">₹{salaryStats.baseMonthly.toLocaleString("en-IN")}</strong>/mo</span>
-                  {salaryStats.monthDeductionsTotal > 0 && (
-                    <>
+                    <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-sky-400 font-bold text-lg">₹</span>
+                        <span
+                          className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
+                          style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+                        >
+                          {monthPaid.toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-xs text-slate-400 font-mono ml-1">paid ({salaryStats.currentMonthLabel})</span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
+                          attendance.isPreJoinMonth
+                            ? "bg-slate-800 text-slate-400 border border-slate-700"
+                            : monthBalanceDue > 0
+                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                            : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                        }`}
+                      >
+                        {attendance.isPreJoinMonth
+                          ? "Starts Dec 19"
+                          : monthBalanceDue > 0
+                          ? `₹${monthBalanceDue.toLocaleString("en-IN")} Due`
+                          : "Settled ✓"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] font-mono text-slate-400 border-t border-[#222222]/80 pt-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sky-200/90">
+                      <span>
+                        Net Payable: <strong className="text-white">₹{attendance.effectiveSalary.toLocaleString("en-IN")}</strong>
+                      </span>
+                      {attendance.excessOffDays > 0 && (
+                        <>
+                          <span>•</span>
+                          <span className="text-rose-300 font-bold">
+                            -{attendance.excessOffDays} excess day(s) × ₹{attendance.dailyDeductionRate} = -₹{attendance.deductionAmount.toLocaleString("en-IN")}
+                          </span>
+                        </>
+                      )}
                       <span>•</span>
-                      <span className="text-rose-300 font-bold">
-                        Leave Deductions: -₹{salaryStats.monthDeductionsTotal.toLocaleString("en-IN")}
+                      <span className="text-slate-400">
+                        Excess rate: ₹{attendance.dailyDeductionRate}/day ({attendance.daysInMonth}d mo)
                       </span>
                       <span>•</span>
-                      <span className="text-emerald-300 font-bold">
-                        Net Base: ₹{salaryStats.effectiveBaseMonthly.toLocaleString("en-IN")}
-                      </span>
-                    </>
-                  )}
-                  <span>•</span>
-                  <span>{salaryStats.currentMonthLabel}</span>
-                  <span>•</span>
-                  <span>All-time: <strong>₹{salaryStats.allTimePaid.toLocaleString("en-IN")}</strong></span>
+                      <span className="text-slate-400">All-time: ₹{allTimePaid.toLocaleString("en-IN")}</span>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLeaveModalWorkerId(worker.id);
+                          setLeaveModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
+                      >
+                        <span className="material-symbols-outlined text-sm">event_busy</span>
+                        <span>Log Off Day ({attendance.totalOffDays})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSalaryWorkerId(worker.id);
+                          setBaseSalaryInput(String(worker.base_monthly_salary));
+                          setSalaryModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
+                      >
+                        <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
+                        <span>Pay Salary</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLeaveModalOpen(true)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold font-mono transition-all cursor-pointer shadow-sm active:scale-95"
-                  >
-                    <span className="material-symbols-outlined text-sm">event_busy</span>
-                    <span>Deduct Leave</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSalaryModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-bold font-mono transition-all cursor-pointer shadow-sm active:scale-95"
-                  >
-                    <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
-                    <span>Pay Salary</span>
-                  </button>
+              ))}
+            </div>
+
+            {/* Collapsible Archive: Mohd Amin Historical Records (Till Dec 18, 2026) */}
+            <div className="rounded-2xl bg-[#07090e] border border-[#222222] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setAminArchiveOpen((p) => !p)}
+                className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 font-mono">
+                  <span className="material-symbols-outlined text-slate-400 text-base">inventory_2</span>
+                  <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    Mohd Amin — Archived Historical Ledger (Till {MOHD_AMIN_CUTOFF_DATE})
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[10px]">
+                    Preserved for Profit &amp; P&amp;L History
+                  </span>
                 </div>
-              </div>
+                <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                  <span>
+                    Gutting Due:{" "}
+                    <strong className={incentiveStats.balanceRemaining > 0 ? "text-amber-300" : "text-emerald-400"}>
+                      ₹{incentiveStats.balanceRemaining.toLocaleString("en-IN")}
+                    </strong>
+                  </span>
+                  <span>•</span>
+                  <span>Salary Paid: <strong className="text-slate-200">₹{salaryStats.allTimePaid.toLocaleString("en-IN")}</strong></span>
+                  <span className="material-symbols-outlined text-slate-400 text-lg">
+                    {aminArchiveOpen ? "expand_less" : "expand_more"}
+                  </span>
+                </div>
+              </button>
+
+              {aminArchiveOpen && (
+                <div className="p-4 pt-1 border-t border-[#1d1d1d] space-y-3">
+                  <StaffIncentiveCard
+                    isAdmin={true}
+                    workerName={salaryConfig.worker_name || "Mohd Amin"}
+                    todayStr={getTodayDate()}
+                    todayGuttedKg={incentiveStats.todayGuttedKg}
+                    todayEarned={incentiveStats.todayEarned}
+                    todayRate={getIncentiveRateForDate(getTodayDate(), specialRules)}
+                    allTimeEarned={incentiveStats.allTimeEarned}
+                    allTimeGuttedKg={incentiveStats.allTimeGuttedKg}
+                    allTimeSelfCleanedKg={incentiveStats.allTimeSelfCleanedKg}
+                    totalPaid={incentiveStats.totalPaid}
+                    balanceRemaining={incentiveStats.balanceRemaining}
+                    surplusCredit={incentiveStats.surplusCredit}
+                    lastPayout={incentiveStats.lastPayout}
+                    thisMonthKey={incentiveStats.thisMonthKey}
+                    thisMonthLabel={incentiveStats.thisMonthLabel}
+                    thisMonthEarned={incentiveStats.thisMonthEarned}
+                    thisMonthGuttedKg={incentiveStats.thisMonthGuttedKg}
+                    thisMonthPaid={incentiveStats.thisMonthPaid}
+                    prevMonthKey={incentiveStats.prevMonthKey}
+                    prevMonthLabel={incentiveStats.prevMonthLabel}
+                    prevMonthEarned={incentiveStats.prevMonthEarned}
+                    prevMonthGuttedKg={incentiveStats.prevMonthGuttedKg}
+                    prevMonthPaid={incentiveStats.prevMonthPaid}
+                    monthWiseIncentives={incentiveStats.monthWiseIncentives}
+                    payoutsList={payouts.filter((p) => !p.category || p.category === "gutting_incentive")}
+                    salaryPaymentsList={salaryPayments.filter((p) =>
+                      doesRecordBelongToWorker(p, "mohd_amin", salaryConfig.worker_name || "Mohd Amin")
+                    )}
+                    salaryStats={salaryStats}
+                    onOpenPayoutModal={() => {
+                      setPayoutModalCategory("gutting_incentive");
+                      setPayoutFormRecipient(salaryConfig.worker_name || "Mohd Amin");
+                      setPayoutFormAmount(
+                        incentiveStats.balanceRemaining > 0 ? String(incentiveStats.balanceRemaining) : ""
+                      );
+                      setPayoutModalOpen(true);
+                    }}
+                    onOpenLeaveModal={() => {
+                      setLeaveModalWorkerId("mohd_amin");
+                      setLeaveModalOpen(true);
+                    }}
+                    onOpenSalaryModal={() => {
+                      setSelectedSalaryWorkerId("mohd_amin");
+                      setBaseSalaryInput(String(salaryConfig.base_monthly_salary || 10500));
+                      setSalaryModalOpen(true);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -8335,9 +8790,11 @@ export default function VendingCenterLoggerPage() {
                             ) : isGutted ? (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1">
                                 🐟 Gutted
-                                <span className="text-[9px] text-emerald-400 font-mono font-bold">
-                                  (+₹{Math.round(w * INCENTIVE_RATE_PER_KG)} inc)
-                                </span>
+                                {getIncentiveRateForDate(e.entry_date, specialRules) > 0 && (
+                                  <span className="text-[9px] text-emerald-400 font-mono font-bold">
+                                    (+₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules))} inc)
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
@@ -8354,13 +8811,20 @@ export default function VendingCenterLoggerPage() {
 
                             {/* Delivery Order Badge */}
                             {Boolean(e.custom_fields?.is_delivery || e.custom_fields?.order_channel === "delivery") && (
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#161616] text-zinc-300 border border-[#333333] inline-flex items-center gap-1">
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#161616] text-zinc-300 border border-[#333333] inline-flex items-center gap-1 flex-wrap">
                                 <span className="material-symbols-outlined text-[12px]">local_shipping</span>
                                 <span>Delivery {e.custom_fields?.delivery_area ? `(${e.custom_fields?.delivery_area})` : ""}</span>
                                 {Number(e.custom_fields?.delivery_customer_share) > 0 ? (
                                   <span className="text-[9px] text-emerald-300 font-mono font-bold">+₹{e.custom_fields?.delivery_customer_share}</span>
                                 ) : (
                                   <span className="text-[9px] text-emerald-400 font-mono font-bold">Free</span>
+                                )}
+                                {(e.custom_fields?.delivery_partner_type === "worker_a" ||
+                                  e.custom_fields?.delivery_partner_type === "worker_b" ||
+                                  e.custom_fields?.delivery_rider_worker_id) && (
+                                  <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-200 border border-purple-500/40 text-[9px] font-mono font-bold">
+                                    🛵 {e.custom_fields?.delivery_rider_worker_name || (e.custom_fields?.delivery_rider_worker_id === "worker_a" ? "Worker A" : "Worker B")} · {e.custom_fields?.delivery_distance_km || 0}km
+                                  </span>
                                 )}
                               </span>
                             )}
@@ -8938,9 +9402,11 @@ export default function VendingCenterLoggerPage() {
                         <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1">
                           🐟 {e.product_type}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[9px] text-emerald-400 font-sans font-medium inline-flex items-center gap-0.5">
-                          +₹{Math.round(w * INCENTIVE_RATE_PER_KG)} worker inc
-                        </span>
+                        {getIncentiveRateForDate(e.entry_date, specialRules) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[9px] text-emerald-400 font-sans font-medium inline-flex items-center gap-0.5">
+                            +₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules))} worker inc
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 inline-flex items-center gap-1">
@@ -9594,6 +10060,100 @@ export default function VendingCenterLoggerPage() {
                     </div>
                   </div>
 
+                  {/* Delivery Partner Selector: Rapido / Rider vs Worker A vs Worker B (₹9/Km) */}
+                  <div className="space-y-2 p-3 rounded-xl bg-black/90 border border-purple-500/35">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] uppercase font-bold text-purple-300 font-mono flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[14px]">two_wheeler</span>
+                        Who Did Delivery?
+                      </label>
+                      <span className="text-[9px] text-slate-400 font-mono">
+                        Staff gets ₹{DEFAULT_DELIVERY_PER_KM_RATE}/Km mileage
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFormDeliveryPartnerType("rapido")}
+                        className={`py-2 px-2 rounded-lg text-[11px] font-bold font-mono border transition-all cursor-pointer ${
+                          formDeliveryPartnerType === "rapido"
+                            ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                            : "bg-[#0a0a0a] border-[#262626] text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        🚕 Rapido / Rider
+                      </button>
+                      {activeWorkers.map((wk) => (
+                        <button
+                          key={wk.id}
+                          type="button"
+                          onClick={() => {
+                            setFormDeliveryPartnerType(wk.id);
+                            const kmNum = parseFloat(formDeliveryDistanceKm);
+                            if (!isNaN(kmNum) && kmNum > 0) {
+                              const calc = Math.round(kmNum * (wk.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE));
+                              setFormDeliveryCostTotal(String(calc));
+                              setFormDeliveryRiderPayout(String(calc));
+                            }
+                          }}
+                          className={`py-2 px-2 rounded-lg text-[11px] font-bold font-mono border transition-all cursor-pointer truncate ${
+                            formDeliveryPartnerType === wk.id
+                              ? "bg-purple-500/30 border-purple-400 text-purple-100"
+                              : "bg-[#0a0a0a] border-[#262626] text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          🛵 {wk.name} (₹{wk.per_km_delivery_rate}/km)
+                        </button>
+                      ))}
+                    </div>
+
+                    {formDeliveryPartnerType !== "rapido" && (
+                      <div className="pt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 items-center animate-fadeIn">
+                        <div>
+                          <label className="text-[10px] uppercase font-bold text-cyan-300 font-mono block mb-1">
+                            Google Maps Distance (Km) *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              placeholder="e.g. 10"
+                              value={formDeliveryDistanceKm}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFormDeliveryDistanceKm(val);
+                                const kmNum = parseFloat(val);
+                                const wk = activeWorkers.find((x) => x.id === formDeliveryPartnerType);
+                                const rate = wk?.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE;
+                                if (!isNaN(kmNum) && kmNum >= 0) {
+                                  const calc = Math.round(kmNum * rate);
+                                  setFormDeliveryCostTotal(String(calc));
+                                  setFormDeliveryRiderPayout(String(calc));
+                                } else {
+                                  setFormDeliveryCostTotal("");
+                                  setFormDeliveryRiderPayout("");
+                                }
+                              }}
+                              className="w-full bg-[#0a0a0a] border border-cyan-500/50 rounded-lg px-2.5 py-1.5 text-xs font-black font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                            />
+                            <span className="absolute right-2.5 top-1.5 text-[10px] font-mono text-slate-400">Km</span>
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-purple-950/35 border border-purple-500/30 text-[11px] font-mono">
+                          <span className="text-[9.5px] text-purple-300 block uppercase font-bold">
+                            Auto-Calculated Mileage Cost
+                          </span>
+                          <span className="text-sm font-black text-white">
+                            {parseFloat(formDeliveryDistanceKm) > 0
+                              ? `${parseFloat(formDeliveryDistanceKm)} Km × ₹${activeWorkers.find((x) => x.id === formDeliveryPartnerType)?.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE} = ₹${Math.round((parseFloat(formDeliveryDistanceKm) || 0) * (activeWorkers.find((x) => x.id === formDeliveryPartnerType)?.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE))}`
+                              : "Enter Google Maps Km"}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Financial Triad & Dynamic Delivery Split */}
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -9863,8 +10423,8 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle */}
-              {formType === "Gutted" && (
+              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Only applicable up to Mohd Amin cutoff 2026-12-18) */}
+              {formType === "Gutted" && formDate <= MOHD_AMIN_CUTOFF_DATE && (
                 <div
                   onClick={() => setFormSelfCleaned(!formSelfCleaned)}
                   className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
@@ -10882,7 +11442,7 @@ export default function VendingCenterLoggerPage() {
                     type="text"
                     value={formLoggedBy}
                     onChange={(e) => setFormLoggedBy(e.target.value)}
-                    placeholder="e.g. Mohd Amin"
+                    placeholder="e.g. Worker A or Worker B"
                     className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400 mb-1.5"
                   />
                   {/* Quick Staff Selection Chips */}
@@ -10898,7 +11458,7 @@ export default function VendingCenterLoggerPage() {
                             : "bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white border border-[#333333]"
                         }`}
                       >
-                        {sName === "Suhail" ? "👑 Suhail" : sName === "Mohd Amin" ? "👤 Mohd Amin" : `👤 ${sName}`}
+                        {sName === "Suhail" ? "👑 Suhail" : `👤 ${sName}`}
                       </button>
                     ))}
                   </div>
@@ -11095,9 +11655,24 @@ export default function VendingCenterLoggerPage() {
       )}
 
       {/* ══════════════════════════════════════════════════════════
-          MODAL 3: STAFF INCENTIVE PAYOUTS & DISBURSEMENT LEDGER
+          MODAL 3: WORKER DELIVERY MILEAGE / ARCHIVED GUTTING PAYOUTS
           ══════════════════════════════════════════════════════════ */}
-      {isAdmin && payoutModalOpen && (
+      {isAdmin && payoutModalOpen && (() => {
+        const isMileageMode = payoutModalCategory === "delivery_mileage";
+        const activeMileageStat = workersDeliveryStats.find((s) => s.worker.id === mileagePayoutTarget) || workersDeliveryStats[0];
+        const modalPayoutList = payouts.filter((p) =>
+          isMileageMode
+            ? p.category === "delivery_mileage" &&
+              doesRecordBelongToWorker(
+                { worker_id: p.worker_id, recipient_name: p.recipient_name },
+                mileagePayoutTarget,
+                activeMileageStat?.worker.name
+              )
+            : !p.category || p.category === "gutting_incentive"
+        );
+        const autoFillDue = isMileageMode ? (activeMileageStat?.balanceDue || 0) : incentiveStats.balanceRemaining;
+
+        return (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setPayoutModalOpen(false);
@@ -11108,17 +11683,25 @@ export default function VendingCenterLoggerPage() {
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-[#222222] pb-3.5">
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-purple-400 text-xl">volunteer_activism</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="material-symbols-outlined text-purple-400 text-xl">
+                    {isMileageMode ? "two_wheeler" : "volunteer_activism"}
+                  </span>
                   <h3 className="text-base sm:text-lg font-black text-white font-['Space_Grotesk']">
-                    Staff Gutted Trout Incentive Tracker
+                    {isMileageMode
+                      ? "Worker Delivery Mileage Payouts"
+                      : "Mohd Amin Gutted Incentive (Archive)"}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px] font-bold">
-                    ₹5.00 / Kg
+                    {isMileageMode
+                      ? `₹${activeMileageStat?.worker.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE} / Km`
+                      : "₹5.00 / Kg (Till Dec 18)"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Automated incentive calculation for gutted trout sales &amp; payout disbursement ledger.
+                  {isMileageMode
+                    ? "Reimburse Worker A / Worker B for home deliveries calculated by Google Maps distance."
+                    : "Historical gutting incentive ledger preserved through Mohd Amin's cutoff date."}
                 </p>
               </div>
               <button
@@ -11130,7 +11713,73 @@ export default function VendingCenterLoggerPage() {
               </button>
             </div>
 
+            {isMileageMode && (
+              <div className="flex items-center gap-2">
+                {activeWorkers.map((wk) => {
+                  const isSel = mileagePayoutTarget === wk.id;
+                  const stat = workersDeliveryStats.find((s) => s.worker.id === wk.id);
+                  return (
+                    <button
+                      key={wk.id}
+                      type="button"
+                      onClick={() => {
+                        setMileagePayoutTarget(wk.id);
+                        setPayoutFormRecipient(wk.name);
+                        setPayoutFormAmount(stat && stat.balanceDue > 0 ? String(stat.balanceDue) : "");
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 ${
+                        isSel
+                          ? "bg-purple-500/25 border-purple-400 text-purple-100"
+                          : "bg-black border-[#2a2a2a] text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      <span>🛵 {wk.name}</span>
+                      <span className={stat && stat.balanceDue > 0 ? "text-amber-300" : "text-emerald-400"}>
+                        Due: ₹{(stat?.balanceDue || 0).toLocaleString("en-IN")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Top Metric Summary Cards */}
+            {isMileageMode && activeMileageStat ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-3 rounded-2xl bg-black border border-[#222222]">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Distance Driven</span>
+                  <div className="mt-1 text-base sm:text-lg font-black text-white">
+                    {activeMileageStat.allTimeKm.toFixed(1)} <span className="text-xs text-purple-400 font-normal">Km</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">{activeMileageStat.allTimeTrips} trips all-time</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-black border border-purple-500/20">
+                  <span className="text-[10px] text-purple-300 uppercase tracking-wider block">Mileage Earned</span>
+                  <div className="mt-1 text-base sm:text-lg font-black text-purple-300">
+                    ₹{activeMileageStat.allTimeEarned.toLocaleString("en-IN")}
+                  </div>
+                  <span className="text-[10px] text-slate-500 block mt-0.5">Today: ₹{activeMileageStat.todayEarned}</span>
+                </div>
+                <div className="p-3 rounded-2xl bg-black border border-[#222222]">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Total Paid Out</span>
+                  <div className="mt-1 text-base sm:text-lg font-black text-cyan-300">
+                    ₹{activeMileageStat.allTimePaid.toLocaleString("en-IN")}
+                  </div>
+                  <span className="text-[10px] text-slate-500 block mt-0.5">{modalPayoutList.length} payouts</span>
+                </div>
+                <div className={`p-3 rounded-2xl border ${activeMileageStat.balanceDue > 0 ? "bg-amber-950/20 border-amber-500/40" : "bg-emerald-950/20 border-emerald-500/40"}`}>
+                  <span className={`text-[10px] uppercase tracking-wider block ${activeMileageStat.balanceDue > 0 ? "text-amber-300 font-bold" : "text-emerald-300"}`}>
+                    Balance Due
+                  </span>
+                  <div className={`mt-1 text-base sm:text-lg font-black ${activeMileageStat.balanceDue > 0 ? "text-amber-300" : "text-emerald-400"}`}>
+                    ₹{activeMileageStat.balanceDue.toLocaleString("en-IN")}
+                  </div>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    {activeMileageStat.balanceDue > 0 ? "Payable to worker" : "Settled ✓"}
+                  </span>
+                </div>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="p-3 rounded-2xl bg-black border border-[#222222]">
                 <span className="text-[10px] text-slate-400 uppercase tracking-wider block">
@@ -11170,7 +11819,7 @@ export default function VendingCenterLoggerPage() {
                   ₹{incentiveStats.totalPaid.toLocaleString("en-IN")}
                 </div>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
-                  {payouts.length} disbursements
+                  {modalPayoutList.length} disbursements
                 </span>
               </div>
 
@@ -11218,21 +11867,24 @@ export default function VendingCenterLoggerPage() {
                 </span>
               </div>
             </div>
+            )}
 
             {/* Form to Log New Payment */}
             <div className="p-4 rounded-2xl bg-black/90 border border-purple-500/30 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs uppercase tracking-wider font-bold text-purple-300 flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-sm">payments</span>
-                  Record Payout to Staff
+                  {isMileageMode
+                    ? `Record Mileage Payout to ${activeMileageStat?.worker.name || "Worker"}`
+                    : "Record Archive Payout to Mohd Amin"}
                 </span>
-                {incentiveStats.balanceRemaining > 0 && (
+                {autoFillDue > 0 && (
                   <button
                     type="button"
-                    onClick={() => setPayoutFormAmount(String(incentiveStats.balanceRemaining))}
+                    onClick={() => setPayoutFormAmount(String(autoFillDue))}
                     className="text-[10px] text-purple-300 hover:text-white underline cursor-pointer"
                   >
-                    Auto-fill balance: ₹{incentiveStats.balanceRemaining}
+                    Auto-fill due: ₹{autoFillDue}
                   </button>
                 )}
               </div>
@@ -11341,15 +11993,15 @@ export default function VendingCenterLoggerPage() {
             {/* Payouts Ledger Table */}
             <div className="space-y-2">
               <span className="text-xs uppercase tracking-wider font-bold text-slate-400 block">
-                Disbursement History Ledger ({payouts.length})
+                Disbursement History Ledger ({modalPayoutList.length})
               </span>
 
-              {payouts.length === 0 ? (
+              {modalPayoutList.length === 0 ? (
                 <div className="text-center py-6 border border-dashed border-[#222222] rounded-2xl text-xs text-slate-500">
                   <span className="material-symbols-outlined text-2xl text-slate-600 block mb-1">
                     receipt_long
                   </span>
-                  No payments logged yet. Record a payout above when you disburse incentive money to your staff.
+                  No payments logged yet for this ledger.
                 </div>
               ) : (
                 <div className="border border-[#222222] rounded-2xl overflow-hidden max-h-56 overflow-y-auto">
@@ -11365,7 +12017,7 @@ export default function VendingCenterLoggerPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#222222]/60 font-mono">
-                      {payouts.map((p) => (
+                      {modalPayoutList.map((p) => (
                         <tr key={p.id} className="hover:bg-slate-800/40 transition-colors">
                           <td className="py-2 px-3 whitespace-nowrap text-slate-300">
                             {p.payout_date}{" "}
@@ -11425,12 +12077,25 @@ export default function VendingCenterLoggerPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ══════════════════════════════════════════════════════════
-          MODAL 3B: WORKER SALARY MANAGEMENT (MOHD AMIN)
+          MODAL 3B: WORKER SALARY MANAGEMENT (MULTI-WORKER + ARCHIVE)
           ══════════════════════════════════════════════════════════ */}
-      {isAdmin && salaryModalOpen && (
+      {isAdmin && salaryModalOpen && (() => {
+        const modalWorkerName = selectedSalaryWorkerProfile
+          ? selectedSalaryWorkerProfile.name
+          : (salaryConfig.worker_name || "Mohd Amin");
+        const modalFullBase = selectedSalaryWorkerProfile
+          ? selectedSalaryWorkerProfile.base_monthly_salary
+          : (salaryConfig.base_monthly_salary || 10500);
+        const modalWorkerPayments = salaryPayments.filter((p) =>
+          doesRecordBelongToWorker(p, selectedSalaryWorkerId, modalWorkerName)
+        );
+        const modalWorkerAllTimePaid = modalWorkerPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
+        return (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setSalaryModalOpen(false);
@@ -11441,17 +12106,17 @@ export default function VendingCenterLoggerPage() {
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-[#222222] pb-3.5">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="material-symbols-outlined text-sky-400 text-xl">badge</span>
                   <h3 className="text-base sm:text-lg font-black text-white font-['Space_Grotesk']">
                     Vending Center Worker Salary Manager
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold">
-                    {salaryConfig.worker_name || "Mohd Amin"}
+                    {modalWorkerName}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Manage monthly wage disbursements, salary records, and base wage configuration for worker Mohd Amin.
+                  Manage monthly wages, Dec 19–31 pro-rata salary, and exact-day off-day deductions per worker.
                 </p>
               </div>
               <button
@@ -11463,12 +12128,47 @@ export default function VendingCenterLoggerPage() {
               </button>
             </div>
 
+            {/* Worker Tabs */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {activeWorkers.map((wk) => (
+                <button
+                  key={wk.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSalaryWorkerId(wk.id);
+                    setBaseSalaryInput(String(wk.base_monthly_salary));
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    selectedSalaryWorkerId === wk.id
+                      ? "bg-sky-500/25 border-sky-400 text-sky-100"
+                      : "bg-black border-[#2a2a2a] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  👤 {wk.name}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSalaryWorkerId("mohd_amin");
+                  setBaseSalaryInput(String(salaryConfig.base_monthly_salary || 10500));
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  selectedSalaryWorkerId === "mohd_amin"
+                    ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                    : "bg-black border-[#2a2a2a] text-slate-500 hover:text-slate-300"
+                }`}
+              >
+                📦 {salaryConfig.worker_name || "Mohd Amin"} (Archive)
+              </button>
+            </div>
+
             {/* Top Summary Metrics */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="p-3 rounded-2xl bg-black border border-[#222222]">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] text-slate-400 uppercase tracking-wider block">
-                    Base Monthly Salary
+                    Effective Base ({selectedFormMonthLabel})
                   </span>
                   <button
                     type="button"
@@ -11479,11 +12179,15 @@ export default function VendingCenterLoggerPage() {
                   </button>
                 </div>
                 <div className="mt-1 text-base sm:text-lg font-black text-white">
-                  ₹{salaryStats.baseMonthly.toLocaleString("en-IN")}
-                  <span className="text-xs text-sky-400 font-normal"> / mo</span>
+                  ₹{selectedFormEffectiveBase.toLocaleString("en-IN")}
+                  <span className="text-[10px] text-sky-400 font-normal ml-1">/ ₹{modalFullBase.toLocaleString("en-IN")} mo</span>
                 </div>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Worker: {salaryConfig.worker_name}
+                <span className="text-[10px] text-slate-400 block mt-0.5">
+                  {selectedFormWorkerAttendance?.isJoinMonth
+                    ? `Pro-rata ${selectedFormWorkerAttendance.activeDays}/${selectedFormWorkerAttendance.daysInMonth}d = ₹${selectedFormWorkerAttendance.proRatedBase}`
+                    : selectedFormWorkerAttendance && selectedFormWorkerAttendance.excessOffDays > 0
+                    ? `-${selectedFormWorkerAttendance.excessOffDays} excess day(s) (-₹${selectedFormWorkerAttendance.deductionAmount})`
+                    : `Worker: ${modalWorkerName}`}
                 </span>
               </div>
 
@@ -11495,7 +12199,7 @@ export default function VendingCenterLoggerPage() {
                   ₹{selectedFormMonthPaid.toLocaleString("en-IN")}
                 </div>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
-                  All-time: ₹{salaryStats.allTimePaid.toLocaleString("en-IN")}
+                  All-time: ₹{modalWorkerAllTimePaid.toLocaleString("en-IN")}
                 </span>
               </div>
 
@@ -11511,7 +12215,7 @@ export default function VendingCenterLoggerPage() {
                     selectedFormMonthDue > 0 ? "text-amber-300 font-bold" : "text-emerald-300"
                   }`}
                 >
-                  Balance Due for {selectedFormMonthLabel}
+                  Balance Due ({selectedFormMonthLabel})
                 </span>
                 <div
                   className={`mt-1 text-base sm:text-lg font-black ${
@@ -11531,14 +12235,14 @@ export default function VendingCenterLoggerPage() {
               <form onSubmit={handleUpdateBaseSalary} className="p-3 rounded-2xl bg-black border border-sky-500/40 flex items-center gap-3">
                 <div className="flex-1">
                   <label className="text-[10px] text-slate-400 uppercase block mb-1">
-                    Set Monthly Base Wage for {salaryConfig.worker_name} (₹)
+                    Set Monthly Base Wage for {modalWorkerName} (₹)
                   </label>
                   <input
                     type="number"
                     value={baseSalaryInput}
                     onChange={(e) => setBaseSalaryInput(e.target.value)}
                     className="w-full px-3 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-xl text-xs text-white focus:outline-none focus:border-sky-400 font-bold"
-                    placeholder="10500"
+                    placeholder="11500"
                     required
                   />
                 </div>
@@ -11556,15 +12260,15 @@ export default function VendingCenterLoggerPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs uppercase tracking-wider font-bold text-sky-300 flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-sm">payments</span>
-                  Record Salary Payment to {salaryConfig.worker_name}
+                  Record Salary Payment to {modalWorkerName}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setSalaryFormAmount(String(salaryConfig.base_monthly_salary || 10500))}
+                    onClick={() => setSalaryFormAmount(String(selectedFormEffectiveBase))}
                     className="text-[10px] px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-200 border border-sky-500/30 hover:bg-sky-500/30 cursor-pointer font-mono"
                   >
-                    Fill Base (₹{salaryConfig.base_monthly_salary || 10500})
+                    Fill Effective Base (₹{selectedFormEffectiveBase})
                   </button>
                   {selectedFormMonthDue > 0 && (
                     <button
@@ -11572,7 +12276,7 @@ export default function VendingCenterLoggerPage() {
                       onClick={() => setSalaryFormAmount(String(selectedFormMonthDue))}
                       className="text-[10px] px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-500/30 hover:bg-amber-500/30 cursor-pointer font-mono"
                     >
-                      Fill Due for {selectedFormMonthLabel} (₹{selectedFormMonthDue})
+                      Fill Due (₹{selectedFormMonthDue})
                     </button>
                   )}
                 </div>
@@ -11701,15 +12405,15 @@ export default function VendingCenterLoggerPage() {
             {/* Salary History Ledger */}
             <div className="space-y-2">
               <span className="text-xs uppercase tracking-wider font-bold text-slate-400 block">
-                Salary Payment History ({salaryPayments.length})
+                {modalWorkerName} Salary Payment History ({modalWorkerPayments.length})
               </span>
 
-              {salaryPayments.length === 0 ? (
+              {modalWorkerPayments.length === 0 ? (
                 <div className="text-center py-6 border border-dashed border-[#222222] rounded-2xl text-xs text-slate-500">
                   <span className="material-symbols-outlined text-2xl text-slate-600 block mb-1">
                     receipt_long
                   </span>
-                  No salary payments logged yet. Record a payment above when you disburse salary to Mohd Amin.
+                  No salary payments logged yet for {modalWorkerName}.
                 </div>
               ) : (
                 <div className="border border-[#222222] rounded-2xl overflow-hidden max-h-56 overflow-y-auto">
@@ -11725,7 +12429,7 @@ export default function VendingCenterLoggerPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#222222]/60 font-mono">
-                      {salaryPayments.map((p) => (
+                      {modalWorkerPayments.map((p) => (
                         <tr key={p.id} className="hover:bg-slate-800/40 transition-colors">
                           <td className="py-2 px-3 whitespace-nowrap text-slate-300">
                             {p.payment_date}{" "}
@@ -11785,18 +12489,22 @@ export default function VendingCenterLoggerPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ══════════════════════════════════════════════════════════
-          MODAL 4B: SICK LEAVE & SALARY DEDUCTION SYSTEM (MOHD AMIN)
+          MODAL 4B: WORKER OFF-DAYS & DEDUCTIONS SYSTEM
           ══════════════════════════════════════════════════════════ */}
       {isAdmin && (
         <StaffLeaveModal
           isOpen={leaveModalOpen}
           onClose={() => setLeaveModalOpen(false)}
-          workerName={salaryConfig.worker_name || "Mohd Amin"}
-          baseMonthlySalary={salaryConfig.base_monthly_salary || 10500}
+          workers={activeWorkers}
+          initialWorkerId={leaveModalWorkerId}
+          legacyWorkerName={salaryConfig.worker_name || "Mohd Amin"}
+          legacyBaseMonthlySalary={salaryConfig.base_monthly_salary || 10500}
           deductions={deductions}
+          activeMonthKey={salaryStats.activeMonthKey}
           activeMonthLabel={salaryStats.currentMonthLabel}
           onDeductionRecorded={() => {
             fetchSalaryPayments();
@@ -11887,7 +12595,7 @@ export default function VendingCenterLoggerPage() {
                         <th className="py-2.5 px-3 text-right text-emerald-400 font-bold">Supplier Rebate</th>
                         <th className="py-2.5 px-3 text-right">Fish Gross Profit</th>
                         <th className="py-2.5 px-3 text-right">Expenses</th>
-                        <th className="py-2.5 px-3 text-right">Mohd Amin Wages</th>
+                        <th className="py-2.5 px-3 text-right">Worker Wages</th>
                         <th className="py-2.5 px-3 text-right text-rose-400">Mortality Loss</th>
                         <th className="py-2.5 px-3.5 text-right font-black text-emerald-400">Final Net Profit</th>
                         <th className="py-2.5 px-3 text-center">Margin</th>
@@ -12522,7 +13230,7 @@ export default function VendingCenterLoggerPage() {
                     value={mortalityFormLoggedBy}
                     onChange={(e) => setMortalityFormLoggedBy(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0a0a0a] border border-[#333333] rounded-xl text-xs text-white focus:outline-none focus:border-rose-400"
-                    placeholder="Mohd Amin"
+                    placeholder="e.g. Worker A or Worker B"
                   />
                 </div>
                 <div className="space-y-1">

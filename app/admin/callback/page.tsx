@@ -118,7 +118,7 @@ export default function AdminAuthCallback() {
 
       if (isAuthorized) {
         // Resolve friendly display name for staff
-        let staffName = cleanEmail === "sofisuhail007@gmail.com" ? "Suhail" : "Mohd Amin";
+        let staffName = cleanEmail === "sofisuhail007@gmail.com" ? "Suhail" : "Office Laptop (Vending Center)";
         try {
           const { data: staffRow } = await supabase.from("app_settings").select("value").eq("key", "staff_permissions").single();
           if (staffRow?.value) {

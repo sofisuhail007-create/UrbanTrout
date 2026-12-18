@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireSuperAdminAuth } from "@/lib/adminAuth";
+import {
+  ActiveWorkerProfile,
+  MultiWorkerSalaryConfig,
+  computeWorkerMonthAttendance,
+  getExactDailyDeductionRate,
+  normalizeWorkerMonthKey,
+  normalizeWorkerSalaryConfig,
+} from "@/lib/vendingWorkers";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,8 +19,9 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 export interface WorkerSalaryPayment {
   id: string;
-  worker_name: string; // Default: "Mohd Amin"
-  salary_month: string; // e.g. "September 2026"
+  worker_id?: string; // "worker_a" | "worker_b" | "mohd_amin"
+  worker_name: string;
+  salary_month: string; // e.g. "December 2026"
   payment_date: string; // YYYY-MM-DD
   payment_time?: string; // e.g. "05:00 PM"
   amount: number;
@@ -23,30 +32,24 @@ export interface WorkerSalaryPayment {
 
 export interface WorkerSalaryDeduction {
   id: string;
-  worker_name: string; // Default: "Mohd Amin"
-  salary_month: string; // e.g. "October 2026"
+  worker_id?: string; // "worker_a" | "worker_b" | "mohd_amin"
+  worker_name: string;
+  salary_month: string; // e.g. "December 2026"
   date: string; // YYYY-MM-DD
-  reason: string; // "Sick Leave" | "Personal Leave" | "Friday Deal Pact (Incentive Only)" | "Unannounced Absence" | string
+  reason: string;
   days_count: number; // e.g. 1 or 0.5
-  daily_rate: number; // e.g. 350
-  amount: number; // e.g. 350
+  daily_rate: number; // Exact days-in-month rate (e.g. 371 in Dec, 411 in Feb)
+  amount: number; // ₹0 if within 4 paid offs/month; exact excess deduction otherwise
+  is_paid_off?: boolean;
   notes?: string;
   created_at: string;
 }
 
-export interface WorkerSalarySettings {
-  worker_name: string;
-  base_monthly_salary: number; // e.g. 10500
-}
+export type WorkerSalarySettings = MultiWorkerSalaryConfig;
 
 const SETTINGS_KEY = "worker_salary_ledger";
 const CONFIG_KEY = "worker_salary_config";
 const DEDUCTIONS_KEY = "worker_salary_deductions";
-
-const DEFAULT_CONFIG: WorkerSalarySettings = {
-  worker_name: "Mohd Amin",
-  base_monthly_salary: 10500,
-};
 
 async function getStoredSalaryPayments(): Promise<WorkerSalaryPayment[]> {
   try {
@@ -133,12 +136,12 @@ async function getSalaryConfig(): Promise<WorkerSalarySettings> {
       .maybeSingle();
 
     if (data?.value) {
-      return { ...DEFAULT_CONFIG, ...JSON.parse(data.value) };
+      return normalizeWorkerSalaryConfig(JSON.parse(data.value));
     }
   } catch (err) {
     console.warn("Error reading salary config:", err);
   }
-  return DEFAULT_CONFIG;
+  return normalizeWorkerSalaryConfig(null);
 }
 
 async function saveSalaryConfig(cfg: WorkerSalarySettings): Promise<boolean> {
@@ -214,17 +217,12 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
 
-    // 1. Action: Record Leave / Sick Day Deduction
+    // 1. Action: Record Off Day / Leave Deduction
     if (body.action === "record_deduction") {
-      const { worker_name, salary_month, date, reason, days_count, daily_rate, notes } = body;
+      const { worker_id, worker_name, salary_month, date, reason, days_count, daily_rate, notes } = body;
 
       const numDays = parseFloat(days_count) || 1;
       const config = await getSalaryConfig();
-      // Default daily rate: Base salary / 30 (e.g. 10500 / 30 = 350)
-      const defaultDailyRate = Math.round((config.base_monthly_salary || 10500) / 30);
-      const targetDailyRate = parseFloat(daily_rate) || defaultDailyRate;
-      const deductionAmount = Math.round(numDays * targetDailyRate);
-
       const now = new Date();
       const currentMonthLabel = now.toLocaleDateString("en-IN", {
         month: "long",
@@ -238,20 +236,64 @@ export async function POST(request: Request) {
         day: "2-digit",
       }).format(now);
 
-      const newDeduction: WorkerSalaryDeduction = {
-        id: crypto.randomUUID(),
-        worker_name: (worker_name || config.worker_name || "Mohd Amin").trim(),
-        salary_month: (salary_month || currentMonthLabel).trim(),
-        date: date || defaultDate,
-        reason: (reason || "Sick Leave").trim(),
-        days_count: numDays,
-        daily_rate: targetDailyRate,
-        amount: deductionAmount,
-        notes: (notes || "").trim(),
-        created_at: now.toISOString(),
-      };
+      const effMonthLabel = (salary_month || currentMonthLabel).trim();
+      const effDate = date || defaultDate;
+      const monthKey = normalizeWorkerMonthKey(effMonthLabel, effDate) || effDate.slice(0, 7);
+
+      const activeWorker = config.workers.find(
+        (w) =>
+          (worker_id && w.id === worker_id) ||
+          (worker_name && w.name.trim().toLowerCase() === String(worker_name).trim().toLowerCase())
+      );
 
       const currentDeductions = await getStoredDeductions();
+      let newDeduction: WorkerSalaryDeduction;
+
+      if (activeWorker) {
+        const beforeSummary = computeWorkerMonthAttendance(activeWorker, monthKey, currentDeductions);
+        const exactDailyRate = getExactDailyDeductionRate(activeWorker.base_monthly_salary, monthKey);
+        const draftRow: WorkerSalaryDeduction = {
+          id: crypto.randomUUID(),
+          worker_id: activeWorker.id,
+          worker_name: activeWorker.name,
+          salary_month: effMonthLabel,
+          date: effDate,
+          reason: (reason || "Monthly Off Day").trim(),
+          days_count: numDays,
+          daily_rate: exactDailyRate,
+          amount: 0,
+          is_paid_off: true,
+          notes: (notes || "").trim(),
+          created_at: now.toISOString(),
+        };
+        const afterSummary = computeWorkerMonthAttendance(activeWorker, monthKey, [draftRow, ...currentDeductions]);
+        const incrementalDeduction = Math.max(0, afterSummary.deductionAmount - beforeSummary.deductionAmount);
+        newDeduction = {
+          ...draftRow,
+          amount: incrementalDeduction,
+          is_paid_off: incrementalDeduction === 0,
+        };
+      } else {
+        const targetWorkerId = worker_id === "mohd_amin" || !worker_id ? "mohd_amin" : String(worker_id);
+        const defaultDailyRate = Math.round((config.base_monthly_salary || 10500) / 30);
+        const targetDailyRate = parseFloat(daily_rate) || defaultDailyRate;
+        const deductionAmount = Math.round(numDays * targetDailyRate);
+        newDeduction = {
+          id: crypto.randomUUID(),
+          worker_id: targetWorkerId,
+          worker_name: (worker_name || config.worker_name || "Mohd Amin").trim(),
+          salary_month: effMonthLabel,
+          date: effDate,
+          reason: (reason || "Sick Leave").trim(),
+          days_count: numDays,
+          daily_rate: targetDailyRate,
+          amount: deductionAmount,
+          is_paid_off: false,
+          notes: (notes || "").trim(),
+          created_at: now.toISOString(),
+        };
+      }
+
       const updatedDeductions = [newDeduction, ...currentDeductions];
       await saveStoredDeductions(updatedDeductions);
 
@@ -264,7 +306,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Action: Standard Salary Payment Disbursement
-    const { worker_name, salary_month, payment_date, payment_time, amount, payment_mode, notes } = body;
+    const { worker_id, worker_name, salary_month, payment_date, payment_time, amount, payment_mode, notes } = body;
 
     const numAmount = parseFloat(amount);
     if (!numAmount || isNaN(numAmount) || numAmount <= 0) {
@@ -293,8 +335,13 @@ export async function POST(request: Request) {
       timeZone: "Asia/Kolkata",
     });
 
+    const resolvedWorkerId =
+      worker_id ||
+      (String(worker_name || "").trim().toLowerCase().includes("amin") ? "mohd_amin" : undefined);
+
     const newPayment: WorkerSalaryPayment = {
       id: crypto.randomUUID(),
+      ...(resolvedWorkerId ? { worker_id: resolvedWorkerId } : {}),
       worker_name: (worker_name || "Mohd Amin").trim(),
       salary_month: (salary_month || currentMonthLabel).trim(),
       payment_date: payment_date || defaultDate,
@@ -322,22 +369,54 @@ export async function POST(request: Request) {
   }
 }
 
-// ─── PATCH: Update base salary configuration ────────────────────────────────
+// ─── PATCH: Update base salary or active worker roster configuration ──────
 export async function PATCH(request: Request) {
   const authError = await requireSuperAdminAuth(request);
   if (authError) return authError;
 
   try {
     const body = await request.json();
-    const { base_monthly_salary, worker_name } = body;
+    const { base_monthly_salary, worker_name, workers, update_worker } = body;
 
     const current = await getSalaryConfig();
+    let nextWorkers: ActiveWorkerProfile[] = [...current.workers];
+
+    if (Array.isArray(workers)) {
+      nextWorkers = normalizeWorkerSalaryConfig({ ...current, workers }).workers;
+    } else if (update_worker && update_worker.id) {
+      nextWorkers = current.workers.map((w) => {
+        if (w.id !== update_worker.id) return w;
+        return {
+          ...w,
+          name: update_worker.name ? String(update_worker.name).trim() || w.name : w.name,
+          base_monthly_salary:
+            typeof update_worker.base_monthly_salary === "number" && update_worker.base_monthly_salary >= 0
+              ? update_worker.base_monthly_salary
+              : w.base_monthly_salary,
+          free_off_days_per_month:
+            typeof update_worker.free_off_days_per_month === "number" && update_worker.free_off_days_per_month >= 0
+              ? update_worker.free_off_days_per_month
+              : w.free_off_days_per_month,
+          per_km_delivery_rate:
+            typeof update_worker.per_km_delivery_rate === "number" && update_worker.per_km_delivery_rate >= 0
+              ? update_worker.per_km_delivery_rate
+              : w.per_km_delivery_rate,
+          join_date:
+            update_worker.join_date && /^\d{4}-\d{2}-\d{2}$/.test(String(update_worker.join_date))
+              ? String(update_worker.join_date)
+              : w.join_date,
+        };
+      });
+    }
+
     const updated: WorkerSalarySettings = {
+      ...current,
       worker_name: worker_name ? String(worker_name).trim() : current.worker_name,
       base_monthly_salary:
         typeof base_monthly_salary === "number" && base_monthly_salary >= 0
           ? base_monthly_salary
           : current.base_monthly_salary,
+      workers: nextWorkers,
     };
 
     await saveSalaryConfig(updated);

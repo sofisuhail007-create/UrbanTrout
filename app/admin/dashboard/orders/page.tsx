@@ -289,7 +289,7 @@ export default function OrdersPage() {
           "admin@urbantrout.in",
         ].includes(localEmail);
         setIsOwner(owner);
-        setStaffName(localName || (owner ? "Suhail" : "Mohd Amin"));
+        setStaffName(localName || (owner ? "Suhail" : "Office Laptop (Vending Center)"));
       }
     } catch (_) {}
 
@@ -313,7 +313,7 @@ export default function OrdersPage() {
         setStaffName(
           session?.user?.user_metadata?.full_name ||
           localStorage.getItem("ut_admin_name") ||
-          (owner ? "Suhail" : "Mohd Amin")
+          (owner ? "Suhail" : "Office Laptop (Vending Center)")
         );
       }
     });
@@ -1015,7 +1015,7 @@ export default function OrdersPage() {
             <span>
               {isOwner
                 ? "Solo Operator Radar • Live ticking timers, harvest status & 1-tap route actions"
-                : `Open & Completed Orders Dispatch Radar • ${staffName || "Mohd Amin"}`}
+                : `Open & Completed Orders Dispatch Radar • ${staffName || "Office Laptop (Vending Center)"}`}
             </span>
             {!isOwner && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">

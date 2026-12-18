@@ -91,7 +91,7 @@ const DEFAULT_STAFF: StaffMember[] = [
   },
   {
     email: "work.suhail007@gmail.com",
-    name: "Mohd Amin",
+    name: "Office Laptop (Vending Center)",
     role: "sales_staff",
     permissions: {
       billing: true,
@@ -2118,7 +2118,7 @@ export default function AdminSettingsPage() {
                                   value={editingStaffName}
                                   onChange={(e) => setEditingStaffName(e.target.value)}
                                   className="bg-slate-900 border border-cyan-500 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:outline-none"
-                                  placeholder="Staff Name (e.g. Mohd Amin)"
+                                  placeholder="Staff Name (e.g. Office Laptop)"
                                   autoFocus
                                 />
                                 <button

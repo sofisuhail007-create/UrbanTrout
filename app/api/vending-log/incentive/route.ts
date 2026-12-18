@@ -15,7 +15,9 @@ export interface StaffIncentivePayout {
   payout_time?: string; // e.g. "04:30 PM"
   amount: number;
   payment_mode: string; // "Cash" | "UPI" | "Bank Transfer" | string
-  recipient_name: string; // e.g. "Mohd Amin"
+  recipient_name: string; // e.g. "Worker A", "Worker B", or archived "Mohd Amin"
+  worker_id?: string; // "worker_a" | "worker_b" | "mohd_amin"
+  category?: "gutting_incentive" | "delivery_mileage";
   notes?: string;
   created_at: string;
 }
@@ -120,7 +122,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { payout_date, payout_time, amount, payment_mode, recipient_name, notes } = body;
+    const { payout_date, payout_time, amount, payment_mode, recipient_name, worker_id, category, notes } = body;
 
     const numAmount = parseFloat(amount);
     if (!numAmount || isNaN(numAmount) || numAmount <= 0) {
@@ -129,6 +131,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const resolvedCategory: "gutting_incentive" | "delivery_mileage" =
+      category === "delivery_mileage" ? "delivery_mileage" : "gutting_incentive";
 
     const now = new Date();
     const newPayout: StaffIncentivePayout = {
@@ -145,6 +150,8 @@ export async function POST(request: Request) {
       amount: Math.round(numAmount * 100) / 100,
       payment_mode: payment_mode || "Cash",
       recipient_name: (recipient_name || "Mohd Amin").trim(),
+      ...(worker_id ? { worker_id: String(worker_id) } : {}),
+      category: resolvedCategory,
       notes: (notes || "").trim(),
       created_at: now.toISOString(),
     };
