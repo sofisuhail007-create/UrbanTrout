@@ -201,17 +201,18 @@ export function parseOrderAddressMetadata(rawAddress?: string | null): ParsedOrd
 
   const cleaned = text
     .replace(/\|?\s*📍?\s*Exact GPS:\s*\S+/gi, "")
+    .replace(/\|?\s*\[SCHEDULED DELIVERY:[^\]]*\]/gi, "")
+    .replace(/\|?\s*\[SCHEDULED DELIVERY:[^|\n]*/gi, "")
+    .replace(/\|?\s*\[CATCH-WEIGHT SLIP GENERATED[^\]]*\]/gi, "")
     .replace(/\|\s*Slot:\s*[^|\n]+/gi, "")
     .replace(/\|\s*Notes:\s*[^|\n]+/gi, "")
     .replace(/\(Email:\s*[^)]+\)/gi, "")
     .replace(/\(Cashfree:\s*[^)]+\)/gi, "")
-    .replace(/\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
-    .replace(/\[CATCH-WEIGHT SLIP GENERATED[^\]]*\]/gi, "")
     .replace(/\(Ref:\s*[^)]+\)/gi, "")
     .replace(/https?:\/\/(?:(?:www\.|maps\.)?google\.[a-z.]+|maps\.app\.goo\.gl|app\.goo\.gl|goo\.gl\/maps)\S*/gi, "")
     .replace(/\b(?:maps\.app\.goo\.gl|goo\.gl\/maps)\/\S+/gi, "")
-    .replace(/\s*\|\s*$/, "")
-    .replace(/^\s*\|\s*/, "")
+    .replace(/\s*\|\s*$/g, "")
+    .replace(/^\s*\|\s*/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 

@@ -21,6 +21,58 @@ function getOrderRefLabel(order: any): string {
   return `#UT-WA-${order?.order_number || ""}`;
 }
 
+function isOrderPaid(order: any): boolean {
+  if (!order) return false;
+  const primaryItem = (order.items?.[0] as any) || {};
+  const total = Number(order.total) || 0;
+  const rawPaidAmt =
+    order.paid_amount !== undefined
+      ? Number(order.paid_amount)
+      : primaryItem.paidAmount !== undefined
+      ? Number(primaryItem.paidAmount)
+      : undefined;
+
+  if (rawPaidAmt !== undefined && Number.isFinite(rawPaidAmt)) {
+    if (rawPaidAmt <= 0 && primaryItem.paymentMode === "cod" && order.status !== "delivered") {
+      return false;
+    }
+    if (total > 0 && rawPaidAmt >= total) return true;
+  }
+
+  if (order.payment_status === "PAID") return true;
+  if (
+    order.status === "confirmed" ||
+    order.status === "processing" ||
+    order.status === "out_for_delivery" ||
+    order.status === "delivered"
+  ) {
+    return true;
+  }
+
+  if (primaryItem.paymentMode === "cod") return false;
+
+  const addr = String(order.customer_address || "");
+  if (/(?:Cash on Delivery|COD\s*\/\s*COLLECT|Pay on Delivery)/i.test(addr)) return false;
+
+  return /(?:HDFC SmartHub:|HDFC-SMARTHUB-|Manual UPI:|MANUAL-PAY-|Cashfree:\s*[A-Za-z0-9_-]{4,}|Razorpay:\s*pay_|J&K Bank|JKBMERC|STQU178760132267|Verified UPI|\[PAID)/i.test(
+    addr
+  );
+}
+
+function getOrderDueAmount(order: any): number {
+  const total = Number(order?.total || 0);
+  const primaryItem = (order?.items?.[0] as any) || {};
+  const paidAmt =
+    order?.paid_amount !== undefined
+      ? Number(order.paid_amount)
+      : primaryItem.paidAmount !== undefined
+      ? Number(primaryItem.paidAmount)
+      : isOrderPaid(order)
+      ? total
+      : 0;
+  return Math.max(0, total - (Number.isFinite(paidAmt) ? paidAmt : 0));
+}
+
 function orderToSlipData(order: Order, upi: string, allOrders: Order[] = []): InvoiceSlipData {
   let totalOrderedWeight = 0;
   let totalActualWeight = 0;
@@ -45,10 +97,7 @@ function orderToSlipData(order: Order, upi: string, allOrders: Order[] = []): In
       })
     : [];
 
-  const isPaid =
-    order.status === "processing" ||
-    order.status === "out_for_delivery" ||
-    order.status === "delivered";
+  const isPaid = isOrderPaid(order);
 
   const paidAmount: number =
     (order as any).paid_amount !== undefined
@@ -607,14 +656,7 @@ export default function OrdersPage() {
       .trim();
     const mapsUrl = resolveLatestCustomerMapsUrl(order, orders)?.url || getOrderMapsUrl(order);
     const sched = getScheduledInfo(order);
-    const isPaid =
-      (order as any).payment_status === "PAID" ||
-      order.status === "processing" ||
-      order.status === "out_for_delivery" ||
-      order.status === "delivered" ||
-      Number((order as any).paid_amount || 0) >= Number(order.total || 0);
-    const paidAmt = Number((order as any).paid_amount || (isPaid ? order.total : 0));
-    const dueAmt = Math.max(0, Number(order.total || 0) - paidAmt);
+    const dueAmt = getOrderDueAmount(order);
 
     const lines: string[] = [];
     const prefix = index !== undefined ? `*${index + 1}. ` : "*";
@@ -646,15 +688,7 @@ export default function OrdersPage() {
         : 0;
       return sum + w;
     }, 0);
-    const totalCod = targetList.reduce((sum, o) => {
-      const isPaid =
-        (o as any).payment_status === "PAID" ||
-        o.status === "processing" ||
-        o.status === "out_for_delivery" ||
-        o.status === "delivered";
-      const paidAmt = Number((o as any).paid_amount || (isPaid ? o.total : 0));
-      return sum + Math.max(0, Number(o.total || 0) - paidAmt);
-    }, 0);
+    const totalCod = targetList.reduce((sum, o) => sum + getOrderDueAmount(o), 0);
 
     const header = [
       `🛵 *URBAN TROUT — DELIVERY DISPATCH SHEET (${targetList.length} ${targetList.length === 1 ? "Order" : "Orders"})*`,
@@ -785,7 +819,7 @@ export default function OrdersPage() {
   };
 
   const openScaleModal = (order: Order) => {
-    const isPaid = order.status === "processing" || order.status === "out_for_delivery" || order.status === "delivered";
+    const isPaid = isOrderPaid(order);
     const primaryItem = (order.items?.[0] as any) || { quantity: 1, price: 580 };
     const currentActWeight = primaryItem.actualWeight || primaryItem.weightKg || primaryItem.quantity || 1.0;
     const currentPaid = (order as any).paid_amount !== undefined
@@ -869,7 +903,7 @@ export default function OrdersPage() {
   };
 
   const handleOpenOrderQr = (order: Order, overrideAmount?: number) => {
-    const isPaid = order.status === "processing" || order.status === "out_for_delivery" || order.status === "delivered";
+    const isPaid = isOrderPaid(order);
     const primaryItem = (order.items?.[0] as any) || {};
     const paidAmt = (order as any).paid_amount !== undefined
       ? Number((order as any).paid_amount)
@@ -1446,12 +1480,7 @@ export default function OrdersPage() {
                 const scaleWt = primaryItem.actualWeight || primaryItem.weightKg || orderedWt;
                 const mapsUrl = getOrderMapsUrl(order);
                 const cleanPhone = String(order.customer_phone || "").replace(/\D/g, "").slice(-10);
-                const isCardPaid =
-                  (order as any).payment_status === "PAID" ||
-                  order.status === "processing" ||
-                  order.status === "out_for_delivery" ||
-                  order.status === "delivered" ||
-                  Number((order as any).paid_amount || 0) >= Number(order.total || 0);
+                const isCardPaid = isOrderPaid(order);
 
                 return (
                   <div
@@ -1554,8 +1583,14 @@ export default function OrdersPage() {
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-mono font-bold text-cyan-400">{getOrderRefLabel(order)}</span>
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border ${statusStyle(order.status)}`}>
-                              {statusLabel(order.status)}
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border ${
+                                order.status === "pending" && isCardPaid
+                                  ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/70"
+                                  : statusStyle(order.status)
+                              }`}
+                            >
+                              {order.status === "pending" && isCardPaid ? "Paid · Queued" : statusLabel(order.status)}
                             </span>
                             {countdown.isScheduled && (
                               <button
@@ -1626,9 +1661,9 @@ export default function OrdersPage() {
                           <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-0.5">
                             <span className="material-symbols-outlined text-xs text-cyan-400">location_on</span>
                             <span className="text-zinc-300 font-medium">{order.customer_locality || "Srinagar Locality"}</span>
-                            {order.customer_address && (
+                            {parseOrderAddressMetadata(order.customer_address).cleanAddress && (
                               <span className="text-zinc-500 truncate max-w-[200px]" title={order.customer_address}>
-                                • {order.customer_address.replace(/\[SCHEDULED DELIVERY:[^\]]+\]/i, "").trim()}
+                                • {parseOrderAddressMetadata(order.customer_address).cleanAddress}
                               </span>
                             )}
                           </div>
@@ -1641,12 +1676,12 @@ export default function OrdersPage() {
                           </span>
                           <span
                             className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded font-bold inline-block mt-0.5 ${
-                              (order as any).payment_status === "PAID" || order.status === "processing" || order.status === "out_for_delivery"
+                              isCardPaid
                                 ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                                 : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
                             }`}
                           >
-                            {(order as any).payment_status === "PAID" || order.status === "processing" || order.status === "out_for_delivery" ? "✓ PAID" : "COD / COLLECT"}
+                            {isCardPaid ? "✓ PAID" : "COD / COLLECT"}
                           </span>
                         </div>
                       </div>
