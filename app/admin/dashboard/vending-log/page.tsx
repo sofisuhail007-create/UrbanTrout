@@ -7511,7 +7511,7 @@ export default function VendingCenterLoggerPage() {
                 <div className="flex items-center gap-2 font-mono">
                   <span className="material-symbols-outlined text-slate-400 text-base">inventory_2</span>
                   <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                    Mohd Amin — Archived Historical Ledger (Till {MOHD_AMIN_CUTOFF_DATE})
+                    Previous Mohd Amin — Archived Ledger (Till {MOHD_AMIN_CUTOFF_DATE})
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[10px]">
                     Preserved for Profit &amp; P&amp;L History
@@ -12350,7 +12350,7 @@ export default function VendingCenterLoggerPage() {
                     : "bg-black border-[#2a2a2a] text-slate-500 hover:text-slate-300"
                 }`}
               >
-                📦 {salaryConfig.worker_name || "Mohd Amin"} (Archive)
+                📦 Previous {salaryConfig.worker_name || "Mohd Amin"} (Archive)
               </button>
             </div>
 

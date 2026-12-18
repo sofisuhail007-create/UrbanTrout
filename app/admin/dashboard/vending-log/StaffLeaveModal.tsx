@@ -240,7 +240,7 @@ export default function StaffLeaveModal({
                   : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300"
               }`}
             >
-              🗄️ {legacyWorkerName} (Archived)
+              🗄️ Previous {legacyWorkerName} (Archive · Till Dec 18)
             </button>
           </div>
 

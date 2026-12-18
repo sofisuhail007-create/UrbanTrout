@@ -240,11 +240,14 @@ export async function POST(request: Request) {
       const effDate = date || defaultDate;
       const monthKey = normalizeWorkerMonthKey(effMonthLabel, effDate) || effDate.slice(0, 7);
 
-      const activeWorker = config.workers.find(
-        (w) =>
-          (worker_id && w.id === worker_id) ||
-          (worker_name && w.name.trim().toLowerCase() === String(worker_name).trim().toLowerCase())
-      );
+      const activeWorker =
+        worker_id === "mohd_amin"
+          ? undefined
+          : config.workers.find(
+              (w) =>
+                (worker_id && w.id === worker_id) ||
+                (!worker_id && worker_name && w.name.trim().toLowerCase() === String(worker_name).trim().toLowerCase())
+            );
 
       const currentDeductions = await getStoredDeductions();
       let newDeduction: WorkerSalaryDeduction;
@@ -335,9 +338,20 @@ export async function POST(request: Request) {
       timeZone: "Asia/Kolkata",
     });
 
+    const configForLookup = await getSalaryConfig();
+    const rawNameLower = String(worker_name || "").trim().toLowerCase();
+    const matchedActiveWorker =
+      worker_id === "mohd_amin"
+        ? undefined
+        : configForLookup.workers.find(
+            (w) =>
+              (worker_id && w.id === worker_id) ||
+              (!worker_id && rawNameLower && w.name.trim().toLowerCase() === rawNameLower)
+          );
     const resolvedWorkerId =
       worker_id ||
-      (String(worker_name || "").trim().toLowerCase().includes("amin") ? "mohd_amin" : undefined);
+      matchedActiveWorker?.id ||
+      (rawNameLower === "mohd amin" || rawNameLower === "amin" ? "mohd_amin" : undefined);
 
     const newPayment: WorkerSalaryPayment = {
       id: crypto.randomUUID(),
