@@ -2150,20 +2150,20 @@ export default function VendingCenterLoggerPage() {
       const isDel = Boolean(cf.is_delivery || cf.order_channel === "delivery");
       if (isDel) {
         totalDeliveryOrdersCount += 1;
+        const w = Number(e.weight_kg) || 0;
+        const rev = Number(e.amount_paid) || 0;
         const cost = Number(cf.delivery_cost_total) || 0;
-        const custShare = Number(cf.delivery_customer_share) || 0;
-        const farmShare = Number(cf.delivery_farm_share) !== undefined && cf.delivery_farm_share !== null
-          ? Number(cf.delivery_farm_share)
-          : Math.max(0, cost - custShare);
+        const rawCustShare = Number(cf.delivery_customer_share) || 0;
+        // Only count customer delivery fees actually collected (rev > 0); unpaid Credit/Khata orders have ₹0 collected
+        const custShare = rev > 0 ? Math.min(rev, rawCustShare) : 0;
         const payout = Number(cf.delivery_rider_payout) || cost;
+        const farmShare = Math.max(0, payout - custShare);
 
         totalDeliveryCostIncurred += cost;
         totalCustomerDeliveryCollected += custShare;
         totalFarmDeliverySubsidy += farmShare;
         totalDeliveryRiderPayout += payout;
 
-        const w = Number(e.weight_kg) || 0;
-        const rev = Number(e.amount_paid) || 0;
         const isGut =
           (e.product_type || "").toLowerCase().includes("gutted") &&
           !(e.product_type || "").toLowerCase().includes("non");
@@ -2171,9 +2171,14 @@ export default function VendingCenterLoggerPage() {
           if (isGut) guttedDeliveryRiderPayout += payout;
           else nonGuttedDeliveryRiderPayout += payout;
         }
+        const isCreditOrder =
+          (e.payment_mode || "").toLowerCase().includes("credit") ||
+          (e.payment_mode || "").toLowerCase().includes("khata") ||
+          cf.balance_status === "pending" ||
+          Number(cf.balance_amount || 0) > 0;
         const isSelf = Boolean(cf.self_cleaned || (e as any).self_cleaned);
         const sInfo = surplusInfoMap.get(e.id) || { regularKg: w, surplusKg: 0, isSurplus: false };
-        const procCost = sInfo.regularKg * procurementAvgCost;
+        const procCost = (rev <= 0 && isCreditOrder) ? 0 : (sInfo.regularKg * procurementAvgCost);
         const laborCost = (isGut && !isSelf) ? w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by) : 0;
 
         totalDeliveryBiomassKg = Math.round((totalDeliveryBiomassKg + w) * 1000) / 1000;
@@ -2216,8 +2221,9 @@ export default function VendingCenterLoggerPage() {
     const avgProfitPerKg = realizedKg > 0 ? Math.round(totalSoldProfit / realizedKg) : 0;
     const pureAvgProfitPerKg = realizedKg > 0 ? Math.round(pureSoldProfit / realizedKg) : 0;
     const avgSellRate = realizedKg > 0 ? Math.round(totalRevenue / realizedKg) : 0;
-    // Final Net Realized Sell Rate (after delivery rider payouts AND Mohd Amin's gutting incentives)
-    const netFinalFishRevenue = Math.max(0, totalRevenue - totalDeliveryRiderPayout - periodWorkerLaborCost);
+    // Final Net Realized Sell Rate (after delivery rider payouts on paid orders AND any historical gutting incentives)
+    const realizedDeliveryRiderPayout = guttedDeliveryRiderPayout + nonGuttedDeliveryRiderPayout;
+    const netFinalFishRevenue = Math.max(0, totalRevenue - realizedDeliveryRiderPayout - periodWorkerLaborCost);
     const netFinalGuttedRevenue = Math.max(0, guttedRevenue - guttedDeliveryRiderPayout - periodWorkerLaborCost);
     const netFinalNonGuttedRevenue = Math.max(0, nonGuttedRevenue - nonGuttedDeliveryRiderPayout);
     const pureAvgSellRate = realizedKg > 0 ? Math.round(netFinalFishRevenue / realizedKg) : 0;
@@ -2966,6 +2972,14 @@ export default function VendingCenterLoggerPage() {
       monthMap[mKey].surplusKg = Math.round((monthMap[mKey].surplusKg + sInfo.surplusKg) * 1000) / 1000;
 
       const cf = e.custom_fields || {};
+      const modeStr = (e.payment_mode || "").toLowerCase().trim();
+      const bal = Number(cf.balance_amount || 0);
+      const isCredit =
+        modeStr.includes("credit") ||
+        modeStr.includes("khata") ||
+        cf.balance_status === "pending" ||
+        bal > 0;
+      const skipProcCost = rev <= 0 && isCredit;
       const isDel = Boolean(cf.is_delivery || cf.order_channel === "delivery");
       if (isDel) {
         const payout = Number(cf.delivery_rider_payout) || Number(cf.delivery_cost_total) || 0;
@@ -2974,14 +2988,18 @@ export default function VendingCenterLoggerPage() {
 
       if (isGutted) {
         monthMap[mKey].guttedKg = Math.round((monthMap[mKey].guttedKg + w) * 1000) / 1000;
-        monthMap[mKey].regularGuttedKg = Math.round((monthMap[mKey].regularGuttedKg + sInfo.regularKg) * 1000) / 1000;
+        if (!skipProcCost) {
+          monthMap[mKey].regularGuttedKg = Math.round((monthMap[mKey].regularGuttedKg + sInfo.regularKg) * 1000) / 1000;
+        }
         if (!isSelfCleaned) {
           const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
           monthMap[mKey].guttingLaborCost += w * rate;
         }
       } else {
         monthMap[mKey].nonGuttedKg = Math.round((monthMap[mKey].nonGuttedKg + w) * 1000) / 1000;
-        monthMap[mKey].regularNonGuttedKg = Math.round((monthMap[mKey].regularNonGuttedKg + sInfo.regularKg) * 1000) / 1000;
+        if (!skipProcCost) {
+          monthMap[mKey].regularNonGuttedKg = Math.round((monthMap[mKey].regularNonGuttedKg + sInfo.regularKg) * 1000) / 1000;
+        }
       }
     });
 
@@ -6065,15 +6083,15 @@ export default function VendingCenterLoggerPage() {
               >
                 <span className="material-symbols-outlined text-sm text-purple-400">badge</span>
                 <span>Staff Wages</span>
-                {incentiveStats.balanceRemaining > 0 ? (
+                {totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue > 0 ? (
                   <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-[10px] text-amber-300 font-mono border border-amber-500/30">
-                    ₹{incentiveStats.balanceRemaining} Due
+                    ₹{(totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue).toLocaleString("en-IN")} Due
                   </span>
-                ) : incentiveStats.surplusCredit > 0 ? (
-                  <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-[10px] text-cyan-300 font-mono border border-cyan-500/30">
-                    -₹{incentiveStats.surplusCredit} Adv
+                ) : (
+                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-[10px] text-emerald-300 font-mono border border-emerald-500/30">
+                    Settled ✓
                   </span>
-                ) : null}
+                )}
               </button>
 
               <button
@@ -6324,10 +6342,12 @@ export default function VendingCenterLoggerPage() {
                   <div className="flex items-center justify-between text-[10.5px] text-slate-500">
                     <span>Proc: {stockLoading && stockEntries.length === 0 ? "..." : `₹${kpis.procurementAvgCost}/Kg`}</span>
                     <span
-                      className="text-amber-300/90 font-medium"
-                      title="Mohd Amin's ₹5/Kg gutting incentive deducted from gutted profit"
+                      className={kpis.periodWorkerLaborCost > 0 ? "text-amber-300/90 font-medium" : "text-slate-500"}
+                      title={kpis.periodWorkerLaborCost > 0 ? "Historical ₹5/Kg gutting incentive deducted from gutted profit" : "Worker A & Worker B are on fixed monthly salary (₹0/Kg gutting incentive)"}
                     >
-                      Worker: -₹{kpis.periodWorkerLaborCost.toLocaleString("en-IN")} (₹5/Kg)
+                      {kpis.periodWorkerLaborCost > 0
+                        ? `Hist. Inc: -₹${kpis.periodWorkerLaborCost.toLocaleString("en-IN")}`
+                        : "Gutting Inc: ₹0 (Fixed Wage)"}
                     </span>
                   </div>
                 </div>
@@ -6519,7 +6539,7 @@ export default function VendingCenterLoggerPage() {
                     </span>
                   </div>
                   <div className="text-[10.5px] text-slate-500 truncate">
-                    After Deliv &amp; Mohd Amin Inc ÷ Kg
+                    After Delivery{kpis.periodWorkerLaborCost > 0 ? " & Hist. Inc" : ""} ÷ Kg
                   </div>
                 </div>
               </div>
@@ -6814,103 +6834,199 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Card 10: Final Profit (Realized Sold Profit minus Operational Expenses, Worker Salary & Mortality Loss) */}
-              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#0a0a0a] border border-[#222222] relative overflow-hidden flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between text-slate-400 text-xs font-mono">
-                    <span className="text-emerald-300 font-black tracking-wider flex items-center gap-1.5">
-                      <span>FINAL PROFIT</span>
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/30 text-[9px] text-emerald-200 border border-emerald-400/50 font-black uppercase">
-                        Net Net
-                      </span>
-                    </span>
-                    <span className="material-symbols-outlined text-emerald-400 text-lg">account_balance_wallet</span>
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-1 min-h-[32px]">
-                    {loading && entries.length === 0 ? (
-                      <div className="h-7 w-28 bg-emerald-500/10 rounded animate-pulse" />
-                    ) : (
-                      <>
-                        <span className={finalProfit >= 0 ? "text-emerald-400 font-bold text-lg" : "text-rose-400 font-bold text-lg"}>
-                          {finalProfit >= 0 ? "₹" : "-₹"}
+              {/* Card 10: Final Profit with Step-by-Step Deduction Waterfall */}
+              {(() => {
+                const netDeliv = (kpis.totalCustomerDeliveryCollected || 0) - (kpis.totalDeliveryRiderPayout || 0);
+                const afterFish = Math.round(kpis.pureSoldProfit);
+                const afterDelivery = Math.round(afterFish + netDeliv);
+                const afterRebate = Math.round(afterDelivery + periodSupplierRebate);
+                const afterExpenses = Math.round(afterRebate - periodExpensesTotal);
+                const afterSalary = Math.round(afterExpenses - periodSalaryTotal);
+                const afterMortality = Math.round(afterSalary - periodMortalityCost);
+                const afterWallet = Math.round(afterMortality - (ownerPersonalSpentMonth || 0));
+                const fishTotalProcCost = kpis.guttedProcurementCost + kpis.nonGuttedCost;
+                const isSingleDayView = period === "today" || period === "yesterday" || period === "date";
+
+                return (
+                  <div className="sm:col-span-2 lg:col-span-2 xl:col-span-2 p-4 sm:p-5 rounded-2xl bg-[#0a0a0a] border border-emerald-500/35 relative overflow-hidden flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between text-slate-400 text-xs font-mono">
+                        <span className="text-emerald-300 font-black tracking-wider flex items-center gap-1.5">
+                          <span>FINAL PROFIT · STEP-BY-STEP P&amp;L</span>
+                          <span className="px-1.5 py-0.2 rounded bg-emerald-500/30 text-[9px] text-emerald-200 border border-emerald-400/50 font-black uppercase">
+                            Net Net
+                          </span>
                         </span>
-                        <span
-                          className={`text-2xl sm:text-3xl font-semibold font-mono tabular-nums ${finalProfit >= 0 ? "text-white" : "text-rose-300"}`}
-                          style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+                        <span className="material-symbols-outlined text-emerald-400 text-lg">account_balance_wallet</span>
+                      </div>
+                      <div className="mt-2 flex items-baseline gap-1 min-h-[32px]">
+                        {loading && entries.length === 0 ? (
+                          <div className="h-7 w-28 bg-emerald-500/10 rounded animate-pulse" />
+                        ) : (
+                          <>
+                            <span className={finalProfit >= 0 ? "text-emerald-400 font-bold text-lg" : "text-rose-400 font-bold text-lg"}>
+                              {finalProfit >= 0 ? "₹" : "-₹"}
+                            </span>
+                            <span
+                              className={`text-2xl sm:text-3xl font-semibold font-mono tabular-nums ${finalProfit >= 0 ? "text-white" : "text-rose-300"}`}
+                              style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+                            >
+                              {Math.abs(finalProfit).toLocaleString("en-IN")}
+                            </span>
+                            <span className={`text-[11px] font-bold font-mono ml-1 ${finalProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                              {finalProfitMargin}% Margin
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Step-by-Step Running Balance Waterfall */}
+                    <div className="mt-3 border-t border-[#222222]/90 pt-2.5 font-mono text-[10.5px] sm:text-[11px]">
+                      <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-[9.5px] uppercase tracking-wider text-slate-500 pb-1 border-b border-[#1c1c1c]">
+                        <span>P&amp;L Step</span>
+                        <span className="text-right">Add / Deduct</span>
+                        <span className="text-right">Balance After</span>
+                      </div>
+
+                      <div className="divide-y divide-[#181818]">
+                        {/* Step 1: Fish Sold Gross Profit */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                          <div className="min-w-0">
+                            <span className="text-teal-300 font-bold block">1. Pure Fish Sold Profit</span>
+                            <span className="text-[9.5px] text-slate-500 block truncate">
+                              Fish Rev ₹{kpis.pureFishRevenue.toLocaleString("en-IN")} − Stock ₹{fishTotalProcCost.toLocaleString("en-IN")}
+                              {kpis.periodWorkerLaborCost > 0 ? ` − Hist. Inc ₹${kpis.periodWorkerLaborCost.toLocaleString("en-IN")}` : ""}
+                            </span>
+                          </div>
+                          <span className="text-teal-300 font-bold text-right tabular-nums">
+                            {afterFish >= 0 ? `+₹${afterFish.toLocaleString("en-IN")}` : `-₹${Math.abs(afterFish).toLocaleString("en-IN")}`}
+                          </span>
+                          <span className="text-white font-bold text-right tabular-nums min-w-[74px]">
+                            {afterFish >= 0 ? `₹${afterFish.toLocaleString("en-IN")}` : `-₹${Math.abs(afterFish).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+
+                        {/* Step 2: Delivery Costs & Customer Fee Net */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                          <div className="min-w-0">
+                            <span className="text-blue-300 font-bold block">2. Delivery Cost &amp; Fee Net</span>
+                            <span className="text-[9.5px] text-slate-500 block truncate">
+                              Cust Paid +₹{kpis.totalCustomerDeliveryCollected.toLocaleString("en-IN")} − Riders/Staff ₹{kpis.totalDeliveryRiderPayout.toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                          <span className={`font-bold text-right tabular-nums ${netDeliv < 0 ? "text-rose-400" : netDeliv > 0 ? "text-emerald-400" : "text-slate-500"}`}>
+                            {netDeliv > 0 ? `+₹${netDeliv.toLocaleString("en-IN")}` : netDeliv < 0 ? `-₹${Math.abs(netDeliv).toLocaleString("en-IN")}` : "₹0"}
+                          </span>
+                          <span className="text-slate-200 font-bold text-right tabular-nums min-w-[74px]">
+                            {afterDelivery >= 0 ? `₹${afterDelivery.toLocaleString("en-IN")}` : `-₹${Math.abs(afterDelivery).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+
+                        {/* Step 3: Khyber Volume Rebate (only when > 0) */}
+                        {periodSupplierRebate > 0 && (
+                          <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                            <div className="min-w-0">
+                              <span className="text-emerald-300 font-bold block">3. Khyber Volume Rebate</span>
+                              <span className="text-[9.5px] text-slate-500 block truncate">Supplier monthly volume bonus</span>
+                            </div>
+                            <span className="text-emerald-400 font-bold text-right tabular-nums">
+                              +₹{periodSupplierRebate.toLocaleString("en-IN")}
+                            </span>
+                            <span className="text-slate-200 font-bold text-right tabular-nums min-w-[74px]">
+                              {afterRebate >= 0 ? `₹${afterRebate.toLocaleString("en-IN")}` : `-₹${Math.abs(afterRebate).toLocaleString("en-IN")}`}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Step 4: Operational Expenses */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                          <div className="min-w-0">
+                            <span className="text-rose-300 font-bold block">
+                              {periodSupplierRebate > 0 ? "4." : "3."} Center Operational Expenses
+                            </span>
+                            <span className="text-[9.5px] text-slate-500 block truncate">
+                              {filteredExpensesByPeriod.length} bills (Ice, Bags, Supplies, etc.)
+                            </span>
+                          </div>
+                          <span className={`font-bold text-right tabular-nums ${periodExpensesTotal > 0 ? "text-rose-400" : "text-slate-500"}`}>
+                            {periodExpensesTotal > 0 ? `-₹${periodExpensesTotal.toLocaleString("en-IN")}` : "₹0"}
+                          </span>
+                          <span className="text-slate-200 font-bold text-right tabular-nums min-w-[74px]">
+                            {afterExpenses >= 0 ? `₹${afterExpenses.toLocaleString("en-IN")}` : `-₹${Math.abs(afterExpenses).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+
+                        {/* Step 5: Team Salary / Wages */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                          <div className="min-w-0">
+                            <span className="text-sky-300 font-bold block">
+                              {periodSupplierRebate > 0 ? "5." : "4."} Team Wages / Salary Paid
+                            </span>
+                            <span className="text-[9.5px] text-slate-500 block truncate">
+                              {isSingleDayView ? "Deducted in Monthly/All P&L view" : "Worker A, Worker B & Archive accrued"}
+                            </span>
+                          </div>
+                          <span className={`font-bold text-right tabular-nums ${periodSalaryTotal > 0 ? "text-rose-400" : "text-slate-500"}`}>
+                            {periodSalaryTotal > 0 ? `-₹${periodSalaryTotal.toLocaleString("en-IN")}` : "₹0"}
+                          </span>
+                          <span className="text-slate-200 font-bold text-right tabular-nums min-w-[74px]">
+                            {afterSalary >= 0 ? `₹${afterSalary.toLocaleString("en-IN")}` : `-₹${Math.abs(afterSalary).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+
+                        {/* Step 6: Aquarium Mortality Loss */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 py-1.5 items-center">
+                          <div className="min-w-0">
+                            <span className="text-rose-300 font-bold block">
+                              {periodSupplierRebate > 0 ? "6." : "5."} Aquarium Mortality Loss
+                            </span>
+                            <span className="text-[9.5px] text-slate-500 block truncate">
+                              {periodMortalityKg > 0 ? `${formatKg(periodMortalityKg)} Kg @ ₹${procurementAvgCost}/Kg` : "Zero dead fish loss"}
+                            </span>
+                          </div>
+                          <span className={`font-bold text-right tabular-nums ${periodMortalityCost > 0 ? "text-rose-400" : "text-slate-500"}`}>
+                            {periodMortalityCost > 0 ? `-₹${periodMortalityCost.toLocaleString("en-IN")}` : "₹0"}
+                          </span>
+                          <span className={`font-black text-right tabular-nums min-w-[74px] ${afterMortality >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                            {afterMortality >= 0 ? `₹${afterMortality.toLocaleString("en-IN")}` : `-₹${Math.abs(afterMortality).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+
+                        {/* Final Net Operating Profit Row */}
+                        <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 pt-2 pb-1 items-center border-t-2 border-emerald-500/40 bg-emerald-950/20 px-1.5 rounded-lg mt-1">
+                          <span className="text-emerald-300 font-black uppercase tracking-wider text-[10px]">
+                            = Final Operating Net Profit
+                          </span>
+                          <span className="text-[10px] text-emerald-400 font-bold text-right">
+                            {finalProfitMargin}%
+                          </span>
+                          <span className={`text-sm font-black text-right tabular-nums min-w-[74px] ${afterMortality >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                            {afterMortality >= 0 ? `₹${afterMortality.toLocaleString("en-IN")}` : `-₹${Math.abs(afterMortality).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+                      </div>
+
+                      {ownerPersonalSpentMonth > 0 && (
+                        <div
+                          onClick={() => setKpiCategory("wallet")}
+                          className="grid grid-cols-[1fr_auto_auto] gap-x-3 text-purple-300 font-bold text-[10.5px] bg-purple-950/40 hover:bg-purple-900/50 px-2 py-1.5 rounded-lg border border-purple-500/30 cursor-pointer transition-all mt-2 items-center"
+                          title="Click to open Owner Personal Wallet & Drawings"
                         >
-                          {Math.abs(finalProfit).toLocaleString("en-IN")}
-                        </span>
-                        <span className={`text-[11px] font-bold font-mono ml-1 ${finalProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                          {finalProfitMargin}%
-                        </span>
-                      </>
-                    )}
+                          <span className="flex items-center gap-1 min-w-0 truncate">
+                            <span className="material-symbols-outlined text-[13px] text-purple-400">account_balance_wallet</span>
+                            <span>Less: Owner Wallet Drawings</span>
+                          </span>
+                          <span className="text-rose-300 text-right tabular-nums">-₹{ownerPersonalSpentMonth.toLocaleString("en-IN")}</span>
+                          <span className="text-white text-right tabular-nums min-w-[74px]">
+                            {afterWallet >= 0 ? `₹${afterWallet.toLocaleString("en-IN")}` : `-₹${Math.abs(afterWallet).toLocaleString("en-IN")}`}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="mt-3 text-[11px] text-slate-400 font-mono border-t border-[#222222]/80 pt-2.5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-teal-300 font-bold" title="Pure Trout Sold Profit">
-                      Fish Sold: ₹{kpis.pureSoldProfit.toLocaleString("en-IN")}
-                    </span>
-                    <span className="text-rose-300 font-bold" title="Center Overheads Deducted">
-                      Exp: -₹{periodExpensesTotal.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  {kpis.totalFarmDeliverySubsidy > 0 ? (
-                    <div className="flex items-center justify-between text-blue-300 font-bold text-[10.5px]">
-                      <span>Delivery Farm Subsidy (Loss):</span>
-                      <span className="text-rose-400 font-mono">-₹{kpis.totalFarmDeliverySubsidy.toLocaleString("en-IN")}</span>
-                    </div>
-                  ) : kpis.totalDeliveryGain > 0 ? (
-                    <div className="flex items-center justify-between text-emerald-400 font-bold text-[10.5px]">
-                      <span>Delivery Gain:</span>
-                      <span className="text-emerald-300 font-mono">+₹{kpis.totalDeliveryGain.toLocaleString("en-IN")}</span>
-                    </div>
-                  ) : null}
-                  {periodSalaryTotal > 0 && (
-                    <div className="flex items-center justify-between text-sky-300 font-bold text-[10.5px]">
-                      <span>Wages ({salaryConfig.worker_name}):</span>
-                      <span>-₹{periodSalaryTotal.toLocaleString("en-IN")}</span>
-                    </div>
-                  )}
-                  {periodSupplierRebate > 0 && (
-                    <div className="flex items-center justify-between text-emerald-400 font-bold text-[10.5px] bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-500/30">
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[12px]">verified</span>
-                        Khyber Volume Rebate:
-                      </span>
-                      <span>+₹{periodSupplierRebate.toLocaleString("en-IN")}</span>
-                    </div>
-                  )}
-                  {periodMortalityCost > 0 && (
-                    <div className="flex items-center justify-between text-rose-400 font-bold text-[10.5px] bg-rose-950/30 px-1.5 py-0.5 rounded border border-rose-500/30">
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[12px]">skull</span>
-                        Mortality Loss:
-                      </span>
-                      <span>-₹{periodMortalityCost.toLocaleString("en-IN")}</span>
-                    </div>
-                  )}
-                  {ownerPersonalSpentMonth > 0 && (
-                    <div
-                      onClick={() => setKpiCategory("wallet")}
-                      className="flex items-center justify-between text-purple-300 font-bold text-[10.5px] bg-purple-950/40 hover:bg-purple-900/50 px-2 py-1 rounded-lg border border-purple-500/30 cursor-pointer transition-all mt-1 mb-1"
-                      title="Click to open Owner Personal Wallet & Drawings"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[13px] text-purple-400">account_balance_wallet</span>
-                        <span>In-Pocket Retained:</span>
-                      </span>
-                      <span className="text-white font-mono">
-                        ₹{(finalProfit - ownerPersonalSpentMonth).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  )}
-                  <div className="text-[10px] text-slate-500 truncate">
-                    Sold Profit minus Overheads {periodSalaryTotal > 0 ? ", Wages" : ""} {periodMortalityCost > 0 ? "& Mortality" : ""}
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
 
             {/* Mode of Payment EOD Audit Breakdown (Cash, HDFC, JK Bank, Cashfree, Split, Credit) */}
