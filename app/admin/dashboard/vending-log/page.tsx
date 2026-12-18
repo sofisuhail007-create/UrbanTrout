@@ -717,11 +717,11 @@ export default function VendingCenterLoggerPage() {
   const [payoutFormDate, setPayoutFormDate] = useState(getTodayDate());
   const [payoutFormTime, setPayoutFormTime] = useState(getCurrentTime());
   const [payoutFormMode, setPayoutFormMode] = useState("Cash");
-  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Worker A");
+  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Tariq");
   const [payoutFormNotes, setPayoutFormNotes] = useState("");
   const [deletePayoutConfirmId, setDeletePayoutConfirmId] = useState<string | null>(null);
 
-  // ─── Multi-Worker Salary Management State (Worker A, Worker B + Archived Mohd Amin) ───
+  // ─── Multi-Worker Salary Management State (Tariq, Mohd. Amin + Archived Mohd Amin) ───
   const [salaryPayments, setSalaryPayments] = useState<WorkerSalaryPayment[]>([]);
   const [deductions, setDeductions] = useState<WorkerSalaryDeduction[]>([]);
   const [salaryConfig, setSalaryConfig] = useState<MultiWorkerSalaryConfig>(DEFAULT_MULTI_WORKER_CONFIG);
@@ -732,8 +732,8 @@ export default function VendingCenterLoggerPage() {
     worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
     worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
   }>({
-    worker_a: { name: "Worker A", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
-    worker_b: { name: "Worker B", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
+    worker_a: { name: "Tariq", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
+    worker_b: { name: "Mohd. Amin", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
   });
   const [savingWorkerNames, setSavingWorkerNames] = useState(false);
   const [aminArchiveOpen, setAminArchiveOpen] = useState(false);
@@ -794,8 +794,8 @@ export default function VendingCenterLoggerPage() {
   const [formOnlineChannel, setFormOnlineChannel] = useState<"HDFC Bank" | "JK Bank" | "Cashfree">("HDFC Bank");
   const [formCustomFields, setFormCustomFields] = useState<Record<string, any>>({});
   const [formNotes, setFormNotes] = useState("");
-    const [formLoggedBy, setFormLoggedBy] = useState("Worker A");
-  const [staffListNames, setStaffListNames] = useState<string[]>(["Worker A", "Worker B", "Suhail"]);
+    const [formLoggedBy, setFormLoggedBy] = useState("Tariq");
+  const [staffListNames, setStaffListNames] = useState<string[]>(["Tariq", "Mohd. Amin", "Suhail"]);
 
   // ─── Delivery Order & Logistics State (Home Delivery Dispatches) ───
   const [formOrderChannel, setFormOrderChannel] = useState<"counter" | "delivery">("counter");
@@ -1003,7 +1003,7 @@ export default function VendingCenterLoggerPage() {
   const [mortalityFormCount, setMortalityFormCount] = useState("1");
   const [mortalityFormReason, setMortalityFormReason] = useState("Natural Mortality");
   const [mortalityFormNotes, setMortalityFormNotes] = useState("");
-  const [mortalityFormLoggedBy, setMortalityFormLoggedBy] = useState("Worker A");
+  const [mortalityFormLoggedBy, setMortalityFormLoggedBy] = useState("Tariq");
 
   // ─── End-of-Day (EOD) Telegram Report State ───
   const [eodModalOpen, setEodModalOpen] = useState(false);
@@ -6147,7 +6147,7 @@ export default function VendingCenterLoggerPage() {
             <div className="text-[11px] font-mono text-slate-500 pr-2 hidden lg:block">
               {kpiCategory === "sales" && "Showing counter sales, revenue & cash flow"}
               {kpiCategory === "aquarium" && "Showing live aquarium biomass, stock & mortality"}
-              {kpiCategory === "staff" && "Showing active team (Worker A & B), ₹9/Km delivery mileage & archived history"}
+              {kpiCategory === "staff" && `Showing active team (${activeWorkers.map((w) => w.name).join(" & ")}), ₹9/Km delivery mileage & archived history`}
               {kpiCategory === "expenses" && "Showing Vending Center operational overheads, ice, packaging & maintenance"}
               {kpiCategory === "all" && "Showing all sections"}
             </div>
@@ -6811,7 +6811,7 @@ export default function VendingCenterLoggerPage() {
                       {(totalWorkersSalaryBalanceDue + totalWorkersDeliveryBalanceDue).toLocaleString("en-IN")}
                     </span>
                     <span className="text-[11px] font-mono text-slate-400 ml-1">
-                      Worker A &amp; B
+                      {activeWorkers.map((w) => w.name).join(" & ")}
                     </span>
                   </div>
                 </div>
@@ -11633,7 +11633,7 @@ export default function VendingCenterLoggerPage() {
                     type="text"
                     value={formLoggedBy}
                     onChange={(e) => setFormLoggedBy(e.target.value)}
-                    placeholder="e.g. Worker A or Worker B"
+                    placeholder="e.g. Tariq or Mohd. Amin"
                     className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400 mb-1.5"
                   />
                   {/* Quick Staff Selection Chips */}
@@ -13421,7 +13421,7 @@ export default function VendingCenterLoggerPage() {
                     value={mortalityFormLoggedBy}
                     onChange={(e) => setMortalityFormLoggedBy(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0a0a0a] border border-[#333333] rounded-xl text-xs text-white focus:outline-none focus:border-rose-400"
-                    placeholder="e.g. Worker A or Worker B"
+                    placeholder="e.g. Tariq or Mohd. Amin"
                   />
                 </div>
                 <div className="space-y-1">

@@ -33,7 +33,7 @@ export interface MultiWorkerSalaryConfig {
 export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
   {
     id: "worker_a",
-    name: "Worker A",
+    name: "Tariq",
     base_monthly_salary: DEFAULT_WORKER_BASE_SALARY,
     free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
     per_km_delivery_rate: DEFAULT_DELIVERY_PER_KM_RATE,
@@ -42,7 +42,7 @@ export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
   },
   {
     id: "worker_b",
-    name: "Worker B",
+    name: "Mohd. Amin",
     base_monthly_salary: DEFAULT_WORKER_BASE_SALARY,
     free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
     per_km_delivery_rate: DEFAULT_DELIVERY_PER_KM_RATE,
@@ -208,13 +208,19 @@ export function doesRecordBelongToWorker(
     return rec.worker_id === workerId;
   }
   const rawName = (rec.worker_name || rec.recipient_name || "").trim().toLowerCase();
+  const isLegacyAminRecord =
+    !rawName || rawName === "mohd amin" || rawName === "mohd. amin" || rawName === "amin";
   if (workerId === "mohd_amin") {
-    return !rawName || rawName === "mohd amin" || rawName === "amin";
+    return isLegacyAminRecord;
+  }
+  // Legacy records without worker_id for Mohd Amin belong strictly to the archived ledger, never Worker B ("Mohd. Amin")
+  if (isLegacyAminRecord) {
+    return false;
   }
   if (workerName && rawName === workerName.trim().toLowerCase()) {
     return true;
   }
-  if (workerId === "worker_a") return rawName === "worker a";
+  if (workerId === "worker_a") return rawName === "worker a" || rawName === "tariq";
   if (workerId === "worker_b") return rawName === "worker b";
   return false;
 }
