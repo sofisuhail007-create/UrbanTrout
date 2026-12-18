@@ -4,7 +4,6 @@ import { notifyCashfreePayment } from "@/lib/telegram";
 import { sendPaymentLinkConfirmationEmail } from "@/lib/email";
 import { enqueueWhatsAppDispatch } from "@/lib/whatsappDispatch";
 import { autoSettleKhataPayment } from "@/lib/khataAutoSettle";
-import { logOrderToVendingSales } from "@/lib/aquariumStock";
 import {
   getCashfreeCredentials,
   resolveCashfreeLinkPayment,
@@ -195,24 +194,8 @@ async function autoPoolOrderToSupabase(params: {
       return null;
     }
 
-    // Run slow inventory/lead/customer updates after Telegram has already been dispatched cleanly
+    // Run lead/customer updates cleanly after Telegram alert (Vending Log stays strictly manual)
     const finalizeSideEffects = async () => {
-      await logOrderToVendingSales(
-        {
-          id: insertedOrder.id,
-          order_number: insertedOrder.order_number,
-          customer_name: params.customerName || "Valued Customer",
-          customer_phone: cleanPhone,
-          items,
-          total: Number(params.amount || 0),
-          subtotal,
-          is_scheduled: Boolean(params.isScheduled),
-          scheduled_date: params.scheduledDate || undefined,
-          scheduled_slot: params.scheduledSlot || undefined,
-        },
-        params.paymentId,
-        supabase
-      ).catch(() => {});
 
       if (cleanPhone.length === 10) {
         await Promise.allSettled([

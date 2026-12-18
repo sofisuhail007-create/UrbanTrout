@@ -182,7 +182,7 @@ export interface DispatchCountdown {
   formatted: string;
   elapsedMins: number;
   percent: number;
-  urgency: "overdue" | "critical" | "expedite" | "ontrack" | "delivered";
+  urgency: "overdue" | "critical" | "expedite" | "ontrack" | "scheduled" | "delivered";
 }
 
 function getDispatchCountdown(order: any, currentNow: number): DispatchCountdown {
@@ -190,6 +190,36 @@ function getDispatchCountdown(order: any, currentNow: number): DispatchCountdown
   const createdMs = new Date(order.created_at).getTime();
   const deadlineMs = createdMs + 120 * 60 * 1000; // 2 hour promise
   const diffMs = deadlineMs - currentNow;
+  const elapsedMs = Math.max(0, currentNow - createdMs);
+  const elapsedMins = Math.floor(elapsedMs / (60 * 1000));
+
+  if (order.status === "delivered") {
+    return {
+      isScheduled: sched.isScheduled,
+      schedText: sched.text,
+      diffMs: 0,
+      isOverdue: false,
+      formatted: "00:00:00",
+      elapsedMins,
+      percent: 100,
+      urgency: "delivered",
+    };
+  }
+
+  // Prior / Scheduled orders do NOT falsely trigger the 2-hour overdue alarm
+  if (sched.isScheduled && order.status !== "out_for_delivery") {
+    return {
+      isScheduled: true,
+      schedText: sched.text || "Scheduled",
+      diffMs,
+      isOverdue: false,
+      formatted: sched.text || "Scheduled",
+      elapsedMins,
+      percent: 0,
+      urgency: "scheduled",
+    };
+  }
+
   const isOverdue = diffMs < 0;
   const absMs = Math.abs(diffMs);
   const hours = Math.floor(absMs / (1000 * 60 * 60));
@@ -197,13 +227,10 @@ function getDispatchCountdown(order: any, currentNow: number): DispatchCountdown
   const secs = Math.floor((absMs % (1000 * 60)) / 1000);
   const formatted = `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 
-  const elapsedMs = Math.max(0, currentNow - createdMs);
-  const elapsedMins = Math.floor(elapsedMs / (60 * 1000));
   const percent = Math.min(100, Math.round((elapsedMs / (120 * 60 * 1000)) * 100));
 
-  let urgency: "overdue" | "critical" | "expedite" | "ontrack" | "delivered" = "ontrack";
-  if (order.status === "delivered") urgency = "delivered";
-  else if (isOverdue) urgency = "overdue";
+  let urgency: DispatchCountdown["urgency"] = "ontrack";
+  if (isOverdue) urgency = "overdue";
   else if (diffMs <= 30 * 60 * 1000) urgency = "critical";
   else if (diffMs <= 60 * 60 * 1000) urgency = "expedite";
   else urgency = "ontrack";
@@ -265,6 +292,15 @@ export default function OrdersPage() {
 
   // Copy Alert Text feedback state (no popup / tab)
   const [copiedAlertKey, setCopiedAlertKey] = useState<string | null>(null);
+
+  // Schedule Delivery Modal State (for Prior / Advance Open Orders)
+  const [scheduleModalOrder, setScheduleModalOrder] = useState<Order | null>(null);
+  const [scheduleDateInput, setScheduleDateInput] = useState<string>(() => {
+    const tmr = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return tmr.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  });
+  const [scheduleSlotInput, setScheduleSlotInput] = useState<string>("Morning (9:00 AM – 11:00 AM)");
+  const [savingSchedule, setSavingSchedule] = useState<boolean>(false);
 
   // Inline Contact Renaming State (Mohd Amin, Suhail, or staff)
   const [editingCustomerOrderId, setEditingCustomerOrderId] = useState<string | null>(null);
@@ -423,7 +459,12 @@ export default function OrdersPage() {
 
         return false;
       })
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+      .sort((a, b) => {
+        const aSched = getScheduledInfo(a).isScheduled ? 1 : 0;
+        const bSched = getScheduledInfo(b).isScheduled ? 1 : 0;
+        if (aSched !== bSched) return aSched - bSched;
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      });
   }, [orders, includeDeliveredToday]);
 
   const activeQueueCount = useMemo(() => {
@@ -435,6 +476,10 @@ export default function OrdersPage() {
         (o.status as any) === "confirmed"
     ).length;
   }, [orders]);
+
+  const scheduledQueueCount = useMemo(() => {
+    return activeDispatchOrders.filter((o) => o.status !== "delivered" && getDispatchCountdown(o, now).urgency === "scheduled").length;
+  }, [activeDispatchOrders, now]);
 
   const overdueCount = useMemo(() => {
     return activeDispatchOrders.filter((o) => o.status !== "delivered" && getDispatchCountdown(o, now).urgency === "overdue").length;
@@ -470,6 +515,155 @@ export default function OrdersPage() {
       ? `https://api.whatsapp.com/send?phone=91${cleanPhone}&text=${encoded}`
       : `https://web.whatsapp.com/send?phone=91${cleanPhone}&text=${encoded}`;
     window.open(url, "_blank");
+  };
+
+  // Launch WhatsApp composer without fixed phone (for sending dispatch details to Tariq / Mohd. Amin / Rider / Group)
+  const launchWhatsAppText = (text: string) => {
+    const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const encoded = encodeURIComponent(text);
+    const url = isMobile
+      ? `https://api.whatsapp.com/send?text=${encoded}`
+      : `https://web.whatsapp.com/send?text=${encoded}`;
+    window.open(url, "_blank");
+  };
+
+  const openScheduleModal = (order: Order) => {
+    const existing = getScheduledInfo(order);
+    const tomorrowIst = new Date(Date.now() + 24 * 60 * 60 * 1000).toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+    const parsedDate = existing.date && /^\d{4}-\d{2}-\d{2}$/.test(existing.date) ? existing.date : tomorrowIst;
+    setScheduleDateInput(parsedDate);
+    setScheduleSlotInput(existing.slot || "Morning (9:00 AM – 11:00 AM)");
+    setScheduleModalOrder(order);
+  };
+
+  const saveOrderSchedule = async (clearSchedule: boolean = false) => {
+    if (!scheduleModalOrder || savingSchedule) return;
+    setSavingSchedule(true);
+    try {
+      const baseAddress = String(scheduleModalOrder.customer_address || "")
+        .replace(/\|\s*\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
+        .replace(/\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
+        .replace(/\|\s*$/g, "")
+        .trim();
+
+      const updatedAddress = clearSchedule
+        ? baseAddress
+        : `${baseAddress ? `${baseAddress} | ` : ""}[SCHEDULED DELIVERY: ${scheduleDateInput} | Slot: ${scheduleSlotInput.trim() || "Morning"}]`;
+      const updatedZone = clearSchedule ? "express_delivery" : "scheduled_delivery";
+
+      const res = await adminFetch("/api/order-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: scheduleModalOrder.id,
+          customer_address: updatedAddress,
+          delivery_zone: updatedZone,
+          notifyCustomer: false,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || "Failed to update delivery schedule");
+      }
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === scheduleModalOrder.id
+            ? {
+                ...o,
+                customer_address: updatedAddress,
+                delivery_zone: updatedZone,
+                ...(clearSchedule ? { is_scheduled: false, scheduled_date: undefined, scheduled_slot: undefined } : {}),
+              }
+            : o
+        )
+      );
+      setScheduleModalOrder(null);
+    } catch (err: any) {
+      alert(`Could not save schedule: ${err?.message || err}`);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const formatCustomerDispatchBlock = (order: Order, index?: number): string => {
+    const primaryItem = (order.items?.[0] as any) || {};
+    const actWt = primaryItem.actualWeight || primaryItem.weightKg || primaryItem.orderedWeight || primaryItem.quantity || 1;
+    const itemsSummary = Array.isArray(order.items) && order.items.length > 0
+      ? order.items
+          .map((it: any) => {
+            const w = it.actualWeight || it.weightKg || it.orderedWeight || it.quantity || 1;
+            return `${Number(w).toFixed(2)} Kg ${it.name || "Rainbow Trout"}`;
+          })
+          .join(" + ")
+      : `${Number(actWt).toFixed(2)} Kg Fresh Trout`;
+
+    const cleanPhone = String(order.customer_phone || "").replace(/\D/g, "").slice(-10);
+    const parsedAddr = parseOrderAddressMetadata(order.customer_address);
+    const cleanAddr = String(parsedAddr.cleanAddress || "")
+      .replace(/\[SCHEDULED DELIVERY:[^\]]+\]/gi, "")
+      .trim();
+    const mapsUrl = resolveLatestCustomerMapsUrl(order, orders)?.url || getOrderMapsUrl(order);
+    const sched = getScheduledInfo(order);
+    const isPaid =
+      (order as any).payment_status === "PAID" ||
+      order.status === "processing" ||
+      order.status === "out_for_delivery" ||
+      order.status === "delivered" ||
+      Number((order as any).paid_amount || 0) >= Number(order.total || 0);
+    const paidAmt = Number((order as any).paid_amount || (isPaid ? order.total : 0));
+    const dueAmt = Math.max(0, Number(order.total || 0) - paidAmt);
+
+    const lines: string[] = [];
+    const prefix = index !== undefined ? `*${index + 1}. ` : "*";
+    lines.push(`${prefix}${order.customer_name || "Customer"}* (${getOrderRefLabel(order)})${sched.isScheduled ? ` · 📅 ${sched.text}` : " · ⚡ Express"}`);
+    if (cleanPhone) lines.push(`📞 +91 ${cleanPhone}`);
+    lines.push(`📍 *Area:* ${order.customer_locality || "Srinagar"}${cleanAddr && cleanAddr.toLowerCase() !== (order.customer_locality || "").toLowerCase() ? ` — ${cleanAddr}` : ""}`);
+    if (mapsUrl) lines.push(`🗺️ *Location Pin:* ${mapsUrl}`);
+    lines.push(`🐟 *Order:* ${itemsSummary}`);
+    lines.push(
+      dueAmt > 0
+        ? `💵 *Payment:* COLLECT COD *₹${dueAmt.toLocaleString("en-IN")}* (Total ₹${Number(order.total || 0).toLocaleString("en-IN")})`
+        : `✅ *Payment:* PAID (₹${Number(order.total || 0).toLocaleString("en-IN")})`
+    );
+    return lines.join("\n");
+  };
+
+  const buildAllOpenDeliveriesWhatsAppText = (targetList: Order[]): string => {
+    const nowIst = new Date().toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+    const totalKg = targetList.reduce((sum, o) => {
+      const w = Array.isArray(o.items)
+        ? o.items.reduce((s: number, it: any) => s + (Number(it.actualWeight || it.weightKg || it.orderedWeight || it.quantity) || 0), 0)
+        : 0;
+      return sum + w;
+    }, 0);
+    const totalCod = targetList.reduce((sum, o) => {
+      const isPaid =
+        (o as any).payment_status === "PAID" ||
+        o.status === "processing" ||
+        o.status === "out_for_delivery" ||
+        o.status === "delivered";
+      const paidAmt = Number((o as any).paid_amount || (isPaid ? o.total : 0));
+      return sum + Math.max(0, Number(o.total || 0) - paidAmt);
+    }, 0);
+
+    const header = [
+      `🛵 *URBAN TROUT — DELIVERY DISPATCH SHEET (${targetList.length} ${targetList.length === 1 ? "Order" : "Orders"})*`,
+      `🕒 ${nowIst} · *Total Catch:* ${totalKg.toFixed(2)} Kg${totalCod > 0 ? ` · *Total COD:* ₹${totalCod.toLocaleString("en-IN")}` : " · All Prepaid ✓"}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+    ].join("\n");
+
+    const body = targetList.map((o, i) => formatCustomerDispatchBlock(o, i)).join("\n\n");
+    return `${header}\n\n${body}`;
   };
 
   // Professional Zomato/Blinkit-style 1-Tap WhatsApp alerts & Stage transitions
@@ -1074,6 +1268,59 @@ export default function OrdersPage() {
             )}
           </div>
 
+          {/* 1-Click Send All Active Deliveries to WhatsApp (For Rider / Delivery Process) */}
+          {(() => {
+            const openForDispatch = orders.filter(
+              (o) =>
+                o.status === "processing" ||
+                o.status === "out_for_delivery" ||
+                o.status === "pending" ||
+                (o.status as any) === "confirmed"
+            );
+            const targetList =
+              selectedOrderIds.size > 0
+                ? orders.filter((o) => selectedOrderIds.has(o.id))
+                : openForDispatch;
+
+            return (
+              <div className="flex items-stretch rounded-lg overflow-hidden border border-emerald-500/50 bg-emerald-500/15">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (targetList.length === 0) {
+                      alert("No open/selected delivery orders to send right now.");
+                      return;
+                    }
+                    launchWhatsAppText(buildAllOpenDeliveriesWhatsAppText(targetList));
+                  }}
+                  className="px-3 py-1.5 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Send all open customer delivery details (Address, Pin, Phone, Weight, Paid/COD) to WhatsApp for dispatch"
+                >
+                  <span>📲</span>
+                  <span>
+                    {selectedOrderIds.size > 0
+                      ? `Send Selected (${selectedOrderIds.size}) to WA`
+                      : `Send All Deliveries (${openForDispatch.length}) to WA`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    if (targetList.length === 0) {
+                      alert("No open/selected delivery orders to copy.");
+                      return;
+                    }
+                    copyAlertText(e, buildAllOpenDeliveriesWhatsAppText(targetList), "all-dispatch-wa");
+                  }}
+                  className="px-2.5 border-l border-emerald-500/40 hover:bg-emerald-500/25 text-emerald-200 text-xs cursor-pointer flex items-center justify-center"
+                  title="Copy all open delivery details to clipboard"
+                >
+                  {copiedAlertKey === "all-dispatch-wa" ? "✓" : "📋"}
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Quick Active Deliveries 2-Up button */}
           <button
             type="button"
@@ -1130,7 +1377,9 @@ export default function OrdersPage() {
               <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider block">Active in Queue</span>
               <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-bold font-mono text-white">{activeQueueCount}</span>
-                <span className="text-xs text-zinc-500 font-mono">pending</span>
+                <span className="text-xs text-zinc-500 font-mono">
+                  pending{scheduledQueueCount > 0 ? ` (${scheduledQueueCount} sched.)` : ""}
+                </span>
               </div>
             </div>
 
@@ -1210,6 +1459,8 @@ export default function OrdersPage() {
                     className={`rounded-2xl border transition-all overflow-hidden flex flex-col justify-between ${
                       countdown.urgency === "delivered"
                         ? "bg-gradient-to-b from-emerald-950/20 via-[#0a0a0a] to-[#0a0a0a] border-emerald-500/50 shadow-sm"
+                        : countdown.urgency === "scheduled"
+                        ? "bg-gradient-to-b from-purple-950/25 via-[#0a0a0a] to-[#0a0a0a] border-purple-500/55 shadow-sm"
                         : countdown.urgency === "overdue"
                         ? "bg-gradient-to-b from-rose-950/30 via-[#0a0a0a] to-[#0a0a0a] border-rose-500/80 shadow-[0_0_25px_rgba(244,63,94,0.18)]"
                         : countdown.urgency === "critical"
@@ -1224,6 +1475,8 @@ export default function OrdersPage() {
                       className={`px-4 py-2.5 flex items-center justify-between border-b ${
                         countdown.urgency === "delivered"
                           ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                          : countdown.urgency === "scheduled"
+                          ? "bg-purple-500/15 border-purple-500/30 text-purple-200"
                           : countdown.urgency === "overdue"
                           ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
                           : countdown.urgency === "critical"
@@ -1239,6 +1492,13 @@ export default function OrdersPage() {
                             <span className="material-symbols-outlined text-sm text-emerald-400">check_circle</span>
                             <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-300">
                               DELIVERED &amp; COMPLETED
+                            </span>
+                          </>
+                        ) : countdown.urgency === "scheduled" ? (
+                          <>
+                            <span className="material-symbols-outlined text-sm text-purple-300">event</span>
+                            <span className="text-xs font-mono font-bold uppercase tracking-wider text-purple-200">
+                              📅 SCHEDULED: {countdown.schedText}
                             </span>
                           </>
                         ) : (
@@ -1261,6 +1521,8 @@ export default function OrdersPage() {
                       <span className="text-[11px] font-mono opacity-80">
                         {countdown.urgency === "delivered"
                           ? `Completed in ${countdown.elapsedMins}m`
+                          : countdown.urgency === "scheduled"
+                          ? "Advance / Prior Order"
                           : `${countdown.elapsedMins}m / 120m elapsed`}
                       </span>
                     </div>
@@ -1271,6 +1533,8 @@ export default function OrdersPage() {
                         className={`h-full transition-all duration-1000 ${
                           countdown.urgency === "delivered"
                             ? "bg-emerald-400"
+                            : countdown.urgency === "scheduled"
+                            ? "bg-purple-400"
                             : countdown.urgency === "overdue"
                             ? "bg-rose-500"
                             : countdown.urgency === "critical"
@@ -1279,7 +1543,7 @@ export default function OrdersPage() {
                             ? "bg-yellow-400"
                             : "bg-emerald-400"
                         }`}
-                        style={{ width: countdown.urgency === "delivered" ? "100%" : `${countdown.percent}%` }}
+                        style={{ width: countdown.urgency === "delivered" ? "100%" : countdown.urgency === "scheduled" ? "100%" : `${countdown.percent}%` }}
                       />
                     </div>
 
@@ -1294,9 +1558,14 @@ export default function OrdersPage() {
                               {statusLabel(order.status)}
                             </span>
                             {countdown.isScheduled && (
-                              <span className="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-mono font-bold">
+                              <button
+                                type="button"
+                                onClick={() => openScheduleModal(order)}
+                                className="px-2 py-0.5 rounded-md bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/40 text-[10px] font-mono font-bold cursor-pointer transition-colors"
+                                title="Edit scheduled delivery date & time slot"
+                              >
                                 📅 {countdown.schedText}
-                              </span>
+                              </button>
                             )}
                           </div>
                           {editingCustomerOrderId === order.id ? (
@@ -1643,6 +1912,40 @@ export default function OrdersPage() {
                             <span>Locked QR</span>
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => openScheduleModal(order)}
+                          className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 transition-all cursor-pointer ${
+                            countdown.isScheduled
+                              ? "bg-purple-500/25 border-purple-400/70 text-purple-200 font-bold"
+                              : "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700"
+                          }`}
+                          title="Schedule delivery date & time window for prior/advance order"
+                        >
+                          <span>📅</span>
+                          <span>{countdown.isScheduled ? "Reschedule" : "Schedule"}</span>
+                        </button>
+
+                        <div className="flex items-stretch rounded-lg overflow-hidden border border-cyan-500/40 bg-cyan-500/15">
+                          <button
+                            type="button"
+                            onClick={() => launchWhatsAppText(formatCustomerDispatchBlock(order))}
+                            className="px-2.5 py-1.5 hover:bg-cyan-500/25 text-cyan-200 flex items-center gap-1.5 transition-all cursor-pointer font-semibold"
+                            title="Send this customer's full delivery details (Address, Pin, Phone, Weight, Paid/COD) to Rider / Delivery WhatsApp"
+                          >
+                            <span>🛵</span>
+                            <span>Send Dispatch WA</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => copyAlertText(e, formatCustomerDispatchBlock(order), `dispatch-${order.id}`)}
+                            className="px-2 border-l border-cyan-500/35 hover:bg-cyan-500/25 text-cyan-200 cursor-pointer"
+                            title="Copy delivery dispatch details"
+                          >
+                            {copiedAlertKey === `dispatch-${order.id}` ? "✓" : "📋"}
+                          </button>
+                        </div>
 
                         <button
                           type="button"
@@ -2944,6 +3247,130 @@ export default function OrdersPage() {
                   </button>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════
+          SCHEDULE DELIVERY MODAL (For Advance / Prior Open Orders)
+          ══════════════════════════════════════════════════════════ */}
+      {scheduleModalOrder && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setScheduleModalOrder(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md"
+        >
+          <div className="w-full max-w-md bg-[#0a0a0a] border border-purple-500/50 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl font-mono text-slate-200">
+            <div className="flex items-start justify-between border-b border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-base font-black text-white flex items-center gap-2 font-['Space_Grotesk']">
+                  <span>📅</span>
+                  <span>Schedule Delivery Window</span>
+                </h3>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  {getOrderRefLabel(scheduleModalOrder)} · {scheduleModalOrder.customer_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScheduleModalOrder(null)}
+                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-base">close</span>
+              </button>
+            </div>
+
+            {/* Delivery Date */}
+            <div className="space-y-2">
+              <label className="text-[10px] uppercase font-bold text-purple-300 block">
+                Scheduled Delivery Date
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[0, 1, 2].map((offset) => {
+                  const dStr = new Date(Date.now() + offset * 86400000).toLocaleDateString("en-CA", {
+                    timeZone: "Asia/Kolkata",
+                  });
+                  const label = offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : "+2 Days";
+                  return (
+                    <button
+                      key={offset}
+                      type="button"
+                      onClick={() => setScheduleDateInput(dStr)}
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                        scheduleDateInput === dStr
+                          ? "bg-purple-500/30 border-purple-400 text-purple-100"
+                          : "bg-black border-zinc-800 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="date"
+                value={scheduleDateInput}
+                onChange={(e) => setScheduleDateInput(e.target.value)}
+                className="w-full px-3 py-2 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-purple-400"
+              />
+            </div>
+
+            {/* Delivery Time Slot */}
+            <div className="space-y-2">
+              <label className="text-[10px] uppercase font-bold text-purple-300 block">
+                Delivery Time Slot
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  "Morning (9:00 AM – 11:00 AM)",
+                  "Midday (11:00 AM – 2:00 PM)",
+                  "Afternoon (2:00 PM – 4:00 PM)",
+                  "Evening (4:00 PM – 7:00 PM)",
+                ].map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setScheduleSlotInput(slot)}
+                    className={`py-1.5 px-2 rounded-xl text-[10px] font-bold border text-left cursor-pointer transition-all ${
+                      scheduleSlotInput === slot
+                        ? "bg-purple-500/30 border-purple-400 text-purple-100"
+                        : "bg-black border-zinc-800 text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={scheduleSlotInput}
+                onChange={(e) => setScheduleSlotInput(e.target.value)}
+                placeholder="e.g. Saturday 10:30 AM sharp"
+                className="w-full px-3 py-2 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-purple-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              {getScheduledInfo(scheduleModalOrder).isScheduled && (
+                <button
+                  type="button"
+                  disabled={savingSchedule}
+                  onClick={() => saveOrderSchedule(true)}
+                  className="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer transition-all"
+                >
+                  Clear Schedule
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingSchedule}
+                onClick={() => saveOrderSchedule(false)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg transition-all disabled:opacity-50"
+              >
+                {savingSchedule ? "Saving…" : "Save Scheduled Slot"}
+              </button>
             </div>
           </div>
         </div>

@@ -545,7 +545,7 @@ export async function checkAndTriggerLowStockAlert(
  * and deducts biomass from the Live Aquarium Stock ledger (both table and app_settings).
  */
 export async function logOrderToVendingSales(
-  order: {
+  _order: {
     id?: string;
     order_number?: any;
     customer_name?: string;
@@ -557,147 +557,12 @@ export async function logOrderToVendingSales(
     scheduled_date?: string;
     scheduled_slot?: string;
   },
-  gatewayPaymentId?: string,
-  customClient?: any
+  _gatewayPaymentId?: string,
+  _customClient?: any
 ) {
-  try {
-    const db = getAquariumDbClient(customClient);
-    if (!order || !Array.isArray(order.items) || order.items.length === 0) {
-      return { skipped: "no_items" };
-    }
-
-    const orderNum = String(order.order_number || "UT-" + Math.floor(1000 + Math.random() * 9000));
-    const customerName = String(order.customer_name || "Valued Customer").trim();
-    const customerPhone = String(order.customer_phone || "").replace(/\D/g, "").slice(-10);
-    const istDate = getIstTodayDate();
-    const istTime = getIstTimeString();
-    const nowIso = new Date().toISOString();
-
-    const entriesToInsert: VendingSalesEntry[] = [];
-
-    for (const item of order.items) {
-      const weight = Number(item.quantity);
-      if (isNaN(weight) || weight <= 0) continue;
-
-      const itemName = String(item.name || "").toLowerCase();
-      const itemId = String(item.id || "").toLowerCase();
-      const isGutted = itemId === "gutted-trout" || (itemName.includes("gutted") && !itemName.includes("non"));
-      const productType = isGutted ? "Gutted" : "Non Gutted";
-      const rate = Number(item.price) || (isGutted ? 550 : 500);
-      const expected = Math.round(weight * rate);
-      const amountPaid = expected; // Website orders are pre-paid online via Cashfree
-
-      const entryId = crypto.randomUUID();
-      const entry: VendingSalesEntry = {
-        id: entryId,
-        entry_date: istDate,
-        entry_time: istTime,
-        weight_kg: weight,
-        product_type: productType,
-        rate_per_kg: rate,
-        expected_amount: expected,
-        amount_paid: amountPaid,
-        discount_amount: 0,
-        payment_mode: "Online Payment (Website)",
-        logged_by: "Website Online Order",
-        notes: `Website Online Order #${orderNum} (${customerName}) | Item: ${item.name || productType} | Cashfree: ${gatewayPaymentId || "Verified"}${order.is_scheduled ? ` | 📅 Scheduled: ${order.scheduled_date} (${order.scheduled_slot})` : ""}`,
-        custom_fields: {
-          source: "website_online_order",
-          order_number: orderNum,
-          order_id: String(order.id || ""),
-          cashfree_payment_id: gatewayPaymentId || "",
-          customer_name: customerName,
-          customer_phone: customerPhone,
-          item_id: item.id || "",
-          item_name: item.name || "",
-          expected_amount: expected,
-          discount_amount: 0,
-          is_scheduled: Boolean(order.is_scheduled),
-          scheduled_date: order.scheduled_date || null,
-          scheduled_slot: order.scheduled_slot || null,
-        },
-        created_at: nowIso,
-        updated_at: nowIso,
-      };
-
-      entriesToInsert.push(entry);
-    }
-
-    if (entriesToInsert.length === 0) {
-      return { skipped: "no_valid_kg_items" };
-    }
-
-    // 1. Insert into vending_sales_log table
-    for (const entry of entriesToInsert) {
-      try {
-        const { error: insertErr } = await db.from("vending_sales_log").insert([entry]);
-        if (insertErr) {
-          // Schema fallback if table doesn't have expected_amount / discount_amount columns
-          const sanitized = { ...entry };
-          delete sanitized.expected_amount;
-          delete sanitized.discount_amount;
-          await db.from("vending_sales_log").insert([sanitized]);
-        }
-      } catch (err) {
-        console.warn("[aquariumStock] Table insert exception for entry:", entry.id, err);
-      }
-    }
-
-    // 2. Insert into app_settings fallback (vending_log_data)
-    try {
-      const { data: settingRow } = await db
-        .from("app_settings")
-        .select("value")
-        .eq("key", "vending_log_data")
-        .maybeSingle();
-
-      let fallbackList: any[] = [];
-      if (settingRow?.value) {
-        try {
-          const parsed = JSON.parse(settingRow.value);
-          if (Array.isArray(parsed)) fallbackList = parsed;
-        } catch (_) {}
-      }
-
-      for (const entry of entriesToInsert) {
-        const existingIdx = fallbackList.findIndex(
-          (e: any) =>
-            e.id === entry.id ||
-            (e.custom_fields?.order_number === entry.custom_fields?.order_number &&
-              e.custom_fields?.item_id === entry.custom_fields?.item_id)
-        );
-        if (existingIdx >= 0) {
-          fallbackList[existingIdx] = entry;
-        } else {
-          fallbackList.unshift(entry);
-        }
-      }
-
-      await db.from("app_settings").upsert(
-        {
-          key: "vending_log_data",
-          value: JSON.stringify(fallbackList.slice(0, 1000)),
-          description: "Fallback JSON storage for vending center sales logs",
-          updated_at: nowIso,
-        },
-        { onConflict: "key" }
-      );
-    } catch (fallbackErr) {
-      console.warn("[aquariumStock] Fallback log storage exception:", fallbackErr);
-    }
-
-    // 3. Trigger low stock alert if aquarium biomass has reached or dropped below threshold
-    try {
-      await checkAndTriggerLowStockAlert(`Website Online Order #${orderNum}`, false, db);
-    } catch (alertErr) {
-      console.warn("[aquariumStock] Low stock alert check failed:", alertErr);
-    }
-
-    return { success: true, loggedEntries: entriesToInsert.length };
-  } catch (err) {
-    console.error("[aquariumStock] Failed to log order to vending sales:", err);
-    return { error: err };
-  }
+  // Vending Sales Log is maintained 100% manually by sales staff / Admin.
+  // Automated inserts from website orders & remote invoices are intentionally disabled.
+  return { skipped: "manual_vending_log_only" };
 }
 
 /**

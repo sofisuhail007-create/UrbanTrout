@@ -267,28 +267,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6b. Automatically log confirmed order to Vending Sales Log & deduct Live Aquarium Stock
-    try {
-      const { logOrderToVendingSales } = await import("@/lib/aquariumStock");
-      await logOrderToVendingSales(
-        {
-          id: insertedOrder.id,
-          order_number: insertedOrder.order_number,
-          customer_name: orderPayload.customer_name,
-          customer_phone: cleanPhone,
-          items: orderPayload.items,
-          total: orderPayload.total,
-          subtotal: orderPayload.subtotal,
-          is_scheduled: isScheduled,
-          scheduled_date: scheduledDate,
-          scheduled_slot: scheduledSlot,
-        },
-        verifiedPaymentId,
-        supabaseServer
-      );
-    } catch (vendErr) {
-      console.error("[orders/place] Error logging to vending sales log:", vendErr);
-    }
+    // 6b. Vending Center Sales Log is strictly manual (sales staff / Admin only).
+    // Never auto-insert website orders into vending_sales_log; Telegram alert runs in Step 9.
 
     // 7. Update Lead status to converted
     try {
