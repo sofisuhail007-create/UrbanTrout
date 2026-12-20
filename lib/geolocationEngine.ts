@@ -55,6 +55,11 @@ export function calculateHaversineDistance(lat1: number, lon1: number, lat2: num
     return aerial * 1.40;
   }
 
+  // 2b. North-West Anchar Lake / Shalteng-Bandipora corridor (Panzinara, Mujgund, Ranbirgarh): ~1.55x road detour factor.
+  if (destLat >= 34.125 && destLon <= 74.740) {
+    return aerial * 1.55;
+  }
+
   // 3. Central & South Srinagar across Jhelum bridges and city grid: ~1.38x factor.
   return aerial * 1.38;
 }
@@ -178,7 +183,7 @@ export const CORE_OUT_ZONE_AREAS: Array<{ pattern: RegExp; name: string }> = [
   { pattern: /\b(?:ganderbal|beehama|bihama|duderhama|dudurhama|saloora|salora|tullamulla|tulmulla|kangan|wayil|manigam|safapora|wussan)\b/i, name: "Ganderbal District" },
   { pattern: /\b(?:pampore)\b/i, name: "Pampore" },
   { pattern: /\b(?:chadoora|chadure)\b/i, name: "Chadoora" },
-  { pattern: /\b(?:lawaypora|lawapora|narbal)\b/i, name: "Lawaypora / Narbal" },
+  { pattern: /\b(?:lawaypora|lawapora|narbal|panzinara|panzenara|ranbir\s*garh|ranbirgarh|mujgund|muj\s*gund)\b/i, name: "Lawaypora / Panzinara / Narbal" },
   { pattern: /\b(?:budgam|ompora)\b/i, name: "Budgam" },
   { pattern: /\b(?:baramulla|anantnag|sopore|kupwara)\b/i, name: "Outside Srinagar District" }
 ];
@@ -279,7 +284,7 @@ export async function fetchLiveRoadDistance(lat: number, lng: number): Promise<n
   try {
     if (typeof window !== "undefined") {
       // Client-side: query internal API route
-      const res = await fetch(`/api/route-distance?lat=${lat}&lng=${lng}`, { signal: AbortSignal.timeout(2000) });
+      const res = await fetch(`/api/route-distance?lat=${lat}&lng=${lng}`, { signal: AbortSignal.timeout(4000) });
       if (res.ok) {
         const data = await res.json();
         if (typeof data.distanceKm === "number" && !isNaN(data.distanceKm)) {
@@ -292,7 +297,7 @@ export async function fetchLiveRoadDistance(lat: number, lng: number): Promise<n
       const url = `https://router.project-osrm.org/route/v1/driving/${FARM_LNG},${FARM_LAT};${lng},${lat}?overview=false`;
       const res = await fetch(url, {
         headers: { "User-Agent": "UrbanTroutBot/1.0" },
-        signal: AbortSignal.timeout(1500),
+        signal: AbortSignal.timeout(3500),
       });
       if (res.ok) {
         const json = await res.json();
