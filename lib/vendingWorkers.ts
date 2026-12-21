@@ -6,6 +6,7 @@ export const DEFAULT_WORKER_BASE_SALARY = 11500;
 export const DEFAULT_FREE_OFF_DAYS_PER_MONTH = 4;
 export const DEFAULT_DELIVERY_PER_KM_RATE = 9;
 export const DEFAULT_NEW_WORKERS_JOIN_DATE = "2026-12-19";
+export const DEFAULT_WORKER_B_JOIN_DATE = "2026-12-22";
 
 export type ActiveWorkerId = "worker_a" | "worker_b";
 export type AnyWorkerId = ActiveWorkerId | "mohd_amin";
@@ -46,7 +47,7 @@ export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
     base_monthly_salary: DEFAULT_WORKER_BASE_SALARY,
     free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
     per_km_delivery_rate: DEFAULT_DELIVERY_PER_KM_RATE,
-    join_date: DEFAULT_NEW_WORKERS_JOIN_DATE,
+    join_date: DEFAULT_WORKER_B_JOIN_DATE,
     active: true,
   },
 ];

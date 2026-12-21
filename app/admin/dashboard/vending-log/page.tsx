@@ -729,11 +729,11 @@ export default function VendingCenterLoggerPage() {
   const [selectedSalaryWorkerId, setSelectedSalaryWorkerId] = useState<AnyWorkerId>("worker_a");
   const [workerNamesOpen, setWorkerNamesOpen] = useState(false);
   const [workerNamesDraft, setWorkerNamesDraft] = useState<{
-    worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
-    worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string };
+    worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
+    worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
   }>({
-    worker_a: { name: "Tariq", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
-    worker_b: { name: "Mohd. Amin", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4" },
+    worker_a: { name: "Tariq", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-19" },
+    worker_b: { name: "Mohd. Amin", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-22" },
   });
   const [savingWorkerNames, setSavingWorkerNames] = useState(false);
   const [aminArchiveOpen, setAminArchiveOpen] = useState(false);
@@ -1441,12 +1441,14 @@ export default function VendingCenterLoggerPage() {
                   base_monthly_salary: String(wa.base_monthly_salary),
                   per_km_delivery_rate: String(wa.per_km_delivery_rate),
                   free_off_days_per_month: String(wa.free_off_days_per_month),
+                  join_date: wa.join_date || "2026-12-19",
                 },
                 worker_b: {
                   name: wb.name,
                   base_monthly_salary: String(wb.base_monthly_salary),
                   per_km_delivery_rate: String(wb.per_km_delivery_rate),
                   free_off_days_per_month: String(wb.free_off_days_per_month),
+                  join_date: wb.join_date || "2026-12-22",
                 },
               });
             }
@@ -4602,6 +4604,7 @@ export default function VendingCenterLoggerPage() {
           base_monthly_salary: !isNaN(baseSal) && baseSal >= 0 ? baseSal : w.base_monthly_salary,
           per_km_delivery_rate: !isNaN(perKm) && perKm >= 0 ? perKm : w.per_km_delivery_rate,
           free_off_days_per_month: !isNaN(freeOff) && freeOff >= 0 ? freeOff : w.free_off_days_per_month,
+          join_date: /^\d{4}-\d{2}-\d{2}$/.test(d.join_date) ? d.join_date : w.join_date,
         };
       });
 
@@ -7325,7 +7328,7 @@ export default function VendingCenterLoggerPage() {
                               className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
                             />
                           </div>
-                          <div className="col-span-2">
+                          <div>
                             <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Delivery Mileage Rate (₹/Km)</label>
                             <input
                               type="number"
@@ -7336,6 +7339,21 @@ export default function VendingCenterLoggerPage() {
                                 setWorkerNamesDraft((prev) => ({
                                   ...prev,
                                   [wKey]: { ...prev[wKey], per_km_delivery_rate: e.target.value },
+                                }))
+                              }
+                              required
+                              className="w-full px-2.5 py-1.5 bg-[#0a0a0a] border border-[#333333] rounded-lg text-xs text-white font-mono focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] text-slate-400 font-mono uppercase block mb-0.5">Join Date</label>
+                            <input
+                              type="date"
+                              value={draft.join_date}
+                              onChange={(e) =>
+                                setWorkerNamesDraft((prev) => ({
+                                  ...prev,
+                                  [wKey]: { ...prev[wKey], join_date: e.target.value },
                                 }))
                               }
                               required
@@ -7406,7 +7424,7 @@ export default function VendingCenterLoggerPage() {
                             className="px-2 py-0.5 rounded-full bg-purple-500/20 text-[10px] text-purple-200 border border-purple-500/30"
                             title={`Joined ${worker.join_date}: ${attendance.activeDays}/${attendance.daysInMonth} days`}
                           >
-                            Dec 19–31 Pro-Rata: ₹{attendance.proRatedBase.toLocaleString("en-IN")}
+                            {new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short" })} {Number((worker.join_date || "2026-12-19").slice(8, 10))}–{attendance.daysInMonth} Pro-Rata: ₹{attendance.proRatedBase.toLocaleString("en-IN")}
                           </span>
                         )}
                       </span>
@@ -7442,7 +7460,7 @@ export default function VendingCenterLoggerPage() {
                         }`}
                       >
                         {attendance.isPreJoinMonth
-                          ? "Starts Dec 19"
+                          ? `Starts ${new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
                           : monthBalanceDue > 0
                           ? `₹${monthBalanceDue.toLocaleString("en-IN")} Due`
                           : "Settled ✓"}
@@ -12307,7 +12325,7 @@ export default function VendingCenterLoggerPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Manage monthly wages, Dec 19–31 pro-rata salary, and exact-day off-day deductions per worker.
+                  Manage monthly wages, pro-rata joining salary, and exact-day off-day deductions per worker.
                 </p>
               </div>
               <button
