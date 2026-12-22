@@ -77,8 +77,8 @@ const FAQS = [
     a: "All visitors must step on the disinfectant foot mat upon entry, stay on designated walkways, never touch the water or put anything into the tanks, and ensure children are held by hand at all times.",
   },
   {
-    q: "Can I schedule a farm visit on Fridays?",
-    a: "No. Urban Trout is strictly closed on Fridays for scheduled Farm Maintenance, continuous RAS biological filter backwashing, and biosecurity sanitation. Farm visits can be scheduled Saturday through Thursday.",
+    q: "What days can I schedule a farm visit or visit the Live Vending Center?",
+    a: "Urban Trout is open 7 days a week (Monday through Sunday, including Fridays) from 9:00 AM to 8:00 PM IST. Farm visits and Live Vending Center pickups can be scheduled any day of the week.",
   },
 ];
 
@@ -89,10 +89,6 @@ export default function FarmVisitsPage() {
   const [visitDate, setVisitDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    // If tomorrow is Friday, default to Saturday (+2 days)
-    if (d.getDay() === 5) {
-      d.setDate(d.getDate() + 1);
-    }
     return d.toISOString().split("T")[0];
   });
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0].time);
@@ -131,14 +127,6 @@ export default function FarmVisitsPage() {
       .catch(() => {});
   }, []);
 
-  const isDateFriday = (dateStr: string) => {
-    if (!dateStr) return false;
-    const parts = dateStr.split("-").map(Number);
-    if (parts.length < 3) return false;
-    const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    return d.getDay() === 5;
-  };
-
   const setQuickDate = (daysAhead: number) => {
     const d = new Date();
     d.setDate(d.getDate() + daysAhead);
@@ -164,10 +152,6 @@ export default function FarmVisitsPage() {
     }
     if (!visitDate) {
       toast.error("Please select a date for your visit request.");
-      return;
-    }
-    if (isDateFriday(visitDate)) {
-      toast.error("Urban Trout is closed on Fridays for Farm Maintenance. Please select another day (Saturday to Thursday).");
       return;
     }
     if (!agreedToRules) {
@@ -518,21 +502,11 @@ export default function FarmVisitsPage() {
                       min={getTodayStr()}
                       value={visitDate}
                       onChange={(e) => setVisitDate(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border text-white text-sm focus:outline-none transition-colors font-mono ${
-                        isDateFriday(visitDate) ? "border-red-500/80 focus:border-red-400" : "border-slate-700/80 focus:border-cyan-400"
-                      }`}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-700/80 focus:border-cyan-400 text-white text-sm focus:outline-none transition-colors font-mono"
                     />
                     <p className="text-[11px] text-slate-400 mt-1.5 font-mono">
-                      📅 Visiting Schedule: Saturday to Thursday (Closed on Fridays for Farm Maintenance)
+                      📅 Visiting Schedule: Open Daily (Monday to Sunday, including Fridays)
                     </p>
-                    {isDateFriday(visitDate) && (
-                      <div className="mt-2.5 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
-                        <span className="material-symbols-outlined text-base text-red-400 flex-shrink-0">warning</span>
-                        <span>
-                          <strong>Closed for Friday Farm Maintenance:</strong> Visits cannot be scheduled on Fridays. Please select another date (Saturday through Thursday).
-                        </span>
-                      </div>
-                    )}
                   </div>
 
                   <div>
@@ -697,7 +671,7 @@ export default function FarmVisitsPage() {
                     )}
                   </button>
                   <p className="text-center text-[11px] text-slate-500 mt-2.5" style={{ fontFamily: '"Manrope", sans-serif' }}>
-                    🔒 Decisions are typically emailed within 1–2 hours during operational hours (8 AM – 7 PM).
+                    🔒 Decisions are typically emailed within 1–2 hours during operational hours (9 AM – 8 PM).
                   </p>
                 </div>
               </form>
@@ -800,7 +774,7 @@ export default function FarmVisitsPage() {
                 <p className="text-slate-500 text-[11px]">Landmark: Near R P School Girls Wing</p>
                 <div className="pt-2 flex items-center gap-2 text-cyan-400 font-mono text-xs">
                   <span className="material-symbols-outlined text-sm">schedule</span>
-                  <span>Operational Hours: 08:00 AM – 08:00 PM</span>
+                  <span>Operational Hours: 09:00 AM – 08:00 PM (Open Daily)</span>
                 </div>
               </div>
 

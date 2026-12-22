@@ -167,8 +167,7 @@ export default function AdminSettingsPage() {
   const [isTogglingStore, setIsTogglingStore] = useState(false);
   const [farmMaintenanceActive, setFarmMaintenanceActive] = useState(false);
   const [isTogglingFarmMaintenance, setIsTogglingFarmMaintenance] = useState(false);
-  const [allowFridayOrders, setAllowFridayOrders] = useState(false);
-  const [isTogglingFridayOrders, setIsTogglingFridayOrders] = useState(false);
+  const [allowFridayOrders, setAllowFridayOrders] = useState(true);
   const [forceStoreOpen, setForceStoreOpen] = useState(false);
   const [isTogglingForceOpen, setIsTogglingForceOpen] = useState(false);
   const [lowStockThreshold, setLowStockThreshold] = useState("15");
@@ -288,7 +287,7 @@ export default function AdminSettingsPage() {
             setFarmMaintenanceActive(map.farm_maintenance_active === "true");
           }
           if (map.allow_friday_orders !== undefined) {
-            setAllowFridayOrders(map.allow_friday_orders === "true");
+            setAllowFridayOrders(true);
           }
           if (map.force_store_open !== undefined) {
             setForceStoreOpen(map.force_store_open === "true");
@@ -703,32 +702,6 @@ export default function AdminSettingsPage() {
       console.warn("Farm maintenance toggle notice:", err);
     } finally {
       setIsTogglingFarmMaintenance(false);
-    }
-  };
-
-  // Toggle Friday Farm Operations (Open for Online Orders)
-  const handleToggleFridayOrders = async () => {
-    const newVal = !allowFridayOrders;
-    setAllowFridayOrders(newVal);
-    setIsTogglingFridayOrders(true);
-    try {
-      const item = {
-        key: "allow_friday_orders",
-        value: String(newVal),
-        description: "Allow online orders on Fridays (8:00 AM – 8:00 PM IST) when farm/vending center is open",
-      };
-      await adminFetch("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([item]),
-      });
-      await supabase.from("app_settings").upsert(item, { onConflict: "key" });
-      setSavedMsg(newVal ? "🟢 Friday Farm & Vending Center is OPEN — customers can place online orders on Fridays!" : "📅 Friday maintenance schedule restored — closed on Fridays.");
-      setTimeout(() => setSavedMsg(""), 4000);
-    } catch (err) {
-      console.warn("Friday orders toggle notice:", err);
-    } finally {
-      setIsTogglingFridayOrders(false);
     }
   };
 
@@ -1298,7 +1271,7 @@ export default function AdminSettingsPage() {
                             ? "⚠️ Closed for regular Friday maintenance. Toggle 'Friday Store Operations' below if your farm is open today!"
                             : liveStatus.closedReason === "manual"
                             ? "⚠️ Store manually closed by administrator. Toggle Emergency Pause below to resume."
-                            : `⏰ Standard schedule: 8:00 AM – 8:00 PM IST. Next opening: ${liveStatus.nextOpenLabel}.`}
+                            : `⏰ Standard schedule: Open Daily 9:00 AM – 8:00 PM IST. Next opening: ${liveStatus.nextOpenLabel}.`}
                         </p>
                       </div>
                     </div>
@@ -1375,57 +1348,33 @@ export default function AdminSettingsPage() {
                     </div>
                   </div>
 
-                  {/* CONTROL 2: FRIDAY STORE OPERATIONS */}
-                  <div
-                    className={`p-5 rounded-2xl border transition-all duration-300 flex flex-col justify-between ${
-                      allowFridayOrders
-                        ? "bg-emerald-950/40 border-emerald-500/50 shadow-lg shadow-emerald-950/30"
-                        : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
+                  {/* CONTROL 2: 7-DAY OPERATIONS (FRIDAYS ONBOARD) */}
+                  <div className="p-5 rounded-2xl border transition-all duration-300 flex flex-col justify-between bg-emerald-950/40 border-emerald-500/50 shadow-lg shadow-emerald-950/30">
                     <div>
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 text-lg">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-lg">
                           📅
                         </div>
-                        <span
-                          className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                            allowFridayOrders
-                              ? "bg-emerald-500/25 border-emerald-500/40 text-emerald-300"
-                              : "bg-slate-800 border-slate-700 text-slate-400"
-                          }`}
-                        >
-                          {allowFridayOrders ? "Open on Fridays" : "Closed Fridays (Default)"}
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border bg-emerald-500/25 border-emerald-500/40 text-emerald-300">
+                          Open All 7 Days
                         </span>
                       </div>
 
                       <h3 className="font-bold text-white text-base font-['Space_Grotesk'] mb-1">
-                        Friday Store Operations
+                        7-Day Operations (incl. Fridays)
                       </h3>
                       <p className="text-xs text-slate-400 leading-relaxed font-['Manrope'] mb-4">
-                        By default, Fridays are reserved for weekly farm maintenance. Turn this ON whenever you keep the farm or vending center open on a Friday (7 AM – 10 PM IST) to accept orders.
+                        Urban Trout &amp; the Malabagh Live Vending Center are permanently open every day including Fridays (9:00 AM – 8:00 PM IST). Use Farm Maintenance or Emergency Store Pause if you ever need a temporary break.
                       </p>
                     </div>
 
                     <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-300">
-                        {isTogglingFridayOrders ? "Saving…" : allowFridayOrders ? "Friday Ordering Allowed" : "Friday Orders Blocked"}
+                      <span className="text-xs font-semibold text-emerald-300">
+                        Fridays Permanently Active
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleToggleFridayOrders}
-                        disabled={isTogglingFridayOrders}
-                        className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                          allowFridayOrders ? "bg-emerald-500" : "bg-slate-700"
-                        }`}
-                        aria-label="Toggle Friday Operations"
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
-                            allowFridayOrders ? "translate-x-8" : "translate-x-1"
-                          }`}
-                        />
-                      </button>
+                      <span className="text-[11px] font-mono font-bold text-emerald-400">
+                        Mon – Sun
+                      </span>
                     </div>
                   </div>
 
@@ -1490,7 +1439,7 @@ export default function AdminSettingsPage() {
                   <div className="flex items-center gap-2">
                     <span className="material-symbols-outlined text-sm text-cyan-400">info</span>
                     <span>
-                      Standard Operating Schedule: <strong>Sat – Thu: 8:00 AM – 8:00 PM IST</strong> (Closed Fridays unless toggled above).
+                      Standard Operating Schedule: <strong>Open Daily (Mon – Sun, incl. Fridays): 9:00 AM – 8:00 PM IST</strong>.
                     </span>
                   </div>
 

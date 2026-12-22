@@ -93,7 +93,7 @@ const faqs = [
   },
   {
     q: "What are your operating hours and are you open every day?",
-    a: "We are open for fresh live harvesting, farm pickups, and express delivery Saturday through Thursday from 8:00 AM to 8:00 PM IST. We are closed on Fridays for scheduled Farm Maintenance, water filtration bio-security sanitization, and RAS system upkeep (scheduled pre-orders for Saturday delivery are accepted 24/7 online).",
+    a: "Yes! We are open 7 days a week (Monday through Sunday, including Fridays) for fresh live harvesting, Live Vending Center pickups, and express delivery from 9:00 AM to 8:00 PM IST. Scheduled next-day pre-orders are also accepted 24/7 online.",
   },
   {
     q: "Is Rainbow Trout skin edible and how is it traditionally cooked in Kashmir?",
@@ -101,7 +101,7 @@ const faqs = [
   },
   {
     q: "Is fresh trout available year-round in Srinagar or only during seasonal fishing months?",
-    a: "Fresh Rainbow Trout at Urban Trout is available year-round across all four seasons. While natural Himalayan river angling and wild stream fisheries in Kashmir are subject to winter freeze closures and monsoon breeding bans, our advanced deep borewell RAS setup and dedicated Vending Center maintain a pristine, constant 10°C–12°C temperature throughout all seasons, guaranteeing uninterrupted fresh harvest Saturday through Thursday even during the coldest winter months.",
+    a: "Fresh Rainbow Trout at Urban Trout is available year-round across all four seasons. While natural Himalayan river angling and wild stream fisheries in Kashmir are subject to winter freeze closures and monsoon breeding bans, our advanced deep borewell RAS setup and dedicated Vending Center maintain a pristine, constant 10°C–12°C temperature throughout all seasons, guaranteeing uninterrupted fresh harvest all 7 days of the week even during the coldest winter months.",
   },
   {
     q: "What do your trout eat and are any antibiotics or chemicals used?",
@@ -776,7 +776,7 @@ export default async function HomePage() {
                 </svg>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.35rem", fontWeight: 700, color: C.onSurface, margin: "0 0 0.75rem" }}>Year-Round Consistent Supply</h3>
                 <p style={{ fontFamily: '"Manrope", sans-serif', color: C.onSurfaceVariant, fontSize: "0.9rem", lineHeight: 1.75, margin: 0 }}>
-                  Unlike natural river streams that freeze in sub-zero winter or shut down for seasonal breeding bans, our advanced RAS setup and live Vending Center maintain optimal conditions for fresh trout supply throughout all four seasons, Saturday through Thursday.
+                  Unlike natural river streams that freeze in sub-zero winter or shut down for seasonal breeding bans, our advanced RAS setup and live Vending Center maintain optimal conditions for fresh trout supply throughout all four seasons, all 7 days of the week.
                 </p>
               </div>
             </div>

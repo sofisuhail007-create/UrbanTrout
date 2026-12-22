@@ -31,7 +31,7 @@ const sections = [
   },
   {
     title: "2. Harvest-to-Order & Delivery Timelines",
-    body: "• Farm-Fresh Quality: Every order is freshly harvested live from our pure cold-water aquaculture tanks upon order confirmation to ensure maximum freshness and taste.\n• Rapid Delivery Timeframe: Orders within our 16km perimeter are freshly harvested to order, cleaned/gutted if requested, packed in 100% food-grade biodegradable polythene (two polythenes, 0% ice), and dispatched fresh to your shared GPS location within 90–120 minutes.\n• Operating Delivery Hours: Saturday to Thursday between 8:00 AM and 8:00 PM IST (Closed on Fridays for scheduled Farm Maintenance).",
+    body: "• Farm-Fresh Quality: Every order is freshly harvested live from our pure cold-water aquaculture tanks upon order confirmation to ensure maximum freshness and taste.\n• Rapid Delivery Timeframe: Orders within our 16km perimeter are freshly harvested to order, cleaned/gutted if requested, packed in 100% food-grade biodegradable polythene (two polythenes, 0% ice), and dispatched fresh to your shared GPS location within 90–120 minutes.\n• Operating Delivery Hours: Open Daily (Monday to Sunday, including Fridays) between 9:00 AM and 8:00 PM IST.",
   },
   {
     title: "3. Express Delivery Tiers, 2 kg Minimum MOQ & Rush Hours",

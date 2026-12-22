@@ -1,8 +1,7 @@
 /**
  * Business Hours Utility — Urban Trout
- * Operating schedule: Saturday to Thursday, 8:00 AM – 8:00 PM IST (Asia/Kolkata, UTC+5:30)
- * Closed on Fridays for scheduled Farm Maintenance & Bio-Security protocols,
- * unless overridden via Admin Panel settings (e.g. allow_friday_orders).
+ * Operating schedule: Open Daily (Monday to Sunday, including Fridays), 9:00 AM – 8:00 PM IST (Asia/Kolkata, UTC+5:30).
+ * Supports manual closure, active farm maintenance, and force-open overrides via Admin Panel settings.
  */
 
 export interface StoreSettingsOverrides {
@@ -10,7 +9,7 @@ export interface StoreSettingsOverrides {
   storeManuallyClosed?: boolean;
   /** If true, the farm/vending center is put into active maintenance mode on any day */
   farmMaintenanceActive?: boolean;
-  /** If true, bypasses the automatic Friday closure and allows online orders on Friday (8 AM - 8 PM IST) */
+  /** Retained for backwards compatibility — Urban Trout is now open 7 days a week including Fridays */
   allowFridayOrders?: boolean;
   /** If true, forces the store to appear open 24/7 (for testing or emergency override) */
   forceStoreOpen?: boolean;
@@ -18,15 +17,15 @@ export interface StoreSettingsOverrides {
 
 export interface BusinessHoursInfo {
   isOpen: boolean;
-  /** True when the store is closed specifically for Friday weekly farm maintenance */
+  /** Legacy flag retained for compatibility (always false under 7-day operations) */
   isFridayMaintenance: boolean;
   /** True when the store is closed for manual or active farm maintenance */
   isFarmMaintenance?: boolean;
-  /** True when Friday ordering is permitted via admin toggle */
+  /** True when Friday ordering is permitted (always true under 7-day operations) */
   allowFridayOrders?: boolean;
   /** Reason for closure: friday_maintenance | farm_maintenance | outside_hours | manual | undefined */
   closedReason?: "friday_maintenance" | "farm_maintenance" | "outside_hours" | "manual";
-  /** Human-readable next open time, e.g. "today at 8:00 AM", "tomorrow at 8:00 AM", or "Saturday at 8:00 AM" */
+  /** Human-readable next open time, e.g. "today at 9:00 AM" or "tomorrow at 9:00 AM" */
   nextOpenLabel: string;
   /** ISO string of exact next open timestamp */
   nextOpenISO: string;
@@ -38,13 +37,13 @@ export interface BusinessHoursInfo {
   currentISTDay: number;
 }
 
-const OPEN_HOUR = 8;   // 8:00 AM
-const CLOSE_HOUR = 20; // 8:00 PM (Winter Operating Hours)
+const OPEN_HOUR = 9;   // 9:00 AM
+const CLOSE_HOUR = 20; // 8:00 PM
 
 /**
  * Returns current IST date (UTC + 5h30m) info.
- * Enforces closure on Fridays for farm maintenance unless allowFridayOrders is enabled.
- * Also supports active farm maintenance, manual closure, and force-open overrides.
+ * Open 7 days a week (Mon–Sun, 9:00 AM – 8:00 PM IST) with support for
+ * active farm maintenance, manual closure, and force-open overrides.
  * Works server-side (Node.js) and client-side.
  */
 export function getBusinessHoursInfo(
@@ -61,18 +60,13 @@ export function getBusinessHoursInfo(
   const currentISTHour = istDate.getUTCHours();
   const currentISTMinute = istDate.getUTCMinutes();
 
-  const isFriday = currentISTDay === 5;
-  const allowFridayOrders = overrides?.allowFridayOrders !== undefined
-    ? Boolean(overrides?.allowFridayOrders)
-    : false;
+  // Permanently open 7 days a week including Fridays
+  const allowFridayOrders = true;
   const farmMaintenanceActive = Boolean(overrides?.farmMaintenanceActive);
   const storeManuallyClosed = Boolean(overrides?.storeManuallyClosed);
   const forceStoreOpen = Boolean(overrides?.forceStoreOpen);
 
-  // Friday is closed for maintenance by default, UNLESS allowFridayOrders is enabled or forceStoreOpen is active
-  // On Thursday night after 8 PM IST, the store closes for the night and enters Friday Maintenance mode
-  const isThursdayNightBeforeFriday = currentISTDay === 4 && currentISTHour >= CLOSE_HOUR && !allowFridayOrders && !forceStoreOpen;
-  const isFridayMaintenance = (isFriday || isThursdayNightBeforeFriday) && !allowFridayOrders && !forceStoreOpen;
+  const isFridayMaintenance = false;
   const isWithinOperatingHours = currentISTHour >= OPEN_HOUR && currentISTHour < CLOSE_HOUR;
 
   let isOpen = false;
@@ -95,51 +89,26 @@ export function getBusinessHoursInfo(
     closedReason = "farm_maintenance";
     nextOpenISO = "";
     nextOpenLabel = "when maintenance completes";
-  } else if (isFridayMaintenance) {
-    isOpen = false;
-    closedReason = "friday_maintenance";
-    if (isFriday) {
-      // During Friday (12 AM - 11:59 PM)
-      const nextOpen = new Date(istMs);
-      nextOpen.setUTCDate(nextOpen.getUTCDate() + 1); // Saturday
-      nextOpen.setUTCHours(OPEN_HOUR, 0, 0, 0);
-      nextOpenISO = new Date(nextOpen.getTime() - istOffsetMs).toISOString();
-      nextOpenLabel = "tomorrow (Saturday) at 8:00 AM";
-    } else {
-      // Thursday night after 8 PM
-      const nextOpen = new Date(istMs);
-      nextOpen.setUTCDate(nextOpen.getUTCDate() + 2); // Saturday
-      nextOpen.setUTCHours(OPEN_HOUR, 0, 0, 0);
-      nextOpenISO = new Date(nextOpen.getTime() - istOffsetMs).toISOString();
-      nextOpenLabel = "Saturday at 8:00 AM";
-    }
   } else if (!isWithinOperatingHours) {
     isOpen = false;
     closedReason = "outside_hours";
 
-    if (currentISTDay === 4 && currentISTHour >= CLOSE_HOUR) {
-      // Thursday after 8 PM IST when Friday is OPEN
-      const nextOpen = new Date(istMs);
-      nextOpen.setUTCDate(nextOpen.getUTCDate() + 1); // Friday
-      nextOpen.setUTCHours(OPEN_HOUR, 0, 0, 0);
-      nextOpenISO = new Date(nextOpen.getTime() - istOffsetMs).toISOString();
-      nextOpenLabel = "tomorrow (Friday) at 8:00 AM";
-    } else if (currentISTHour < OPEN_HOUR) {
-      // Before 8 AM on an operating day -> opens today at 8:00 AM IST
+    if (currentISTHour < OPEN_HOUR) {
+      // Before 9 AM on any day -> opens today at 9:00 AM IST
       const nextOpen = new Date(istMs);
       nextOpen.setUTCHours(OPEN_HOUR, 0, 0, 0);
       nextOpenISO = new Date(nextOpen.getTime() - istOffsetMs).toISOString();
-      nextOpenLabel = "today at 8:00 AM";
+      nextOpenLabel = "today at 9:00 AM";
     } else {
-      // After 8 PM on operating day
+      // After 8 PM -> opens tomorrow at 9:00 AM IST
       const nextOpen = new Date(istMs);
       nextOpen.setUTCDate(nextOpen.getUTCDate() + 1);
       nextOpen.setUTCHours(OPEN_HOUR, 0, 0, 0);
       nextOpenISO = new Date(nextOpen.getTime() - istOffsetMs).toISOString();
-      nextOpenLabel = "tomorrow at 8:00 AM";
+      nextOpenLabel = "tomorrow at 9:00 AM";
     }
   } else {
-    // Within operating hours, not Friday maintenance, not farm maintenance, not manually closed
+    // Within operating hours (9 AM - 8 PM IST), not farm maintenance, not manually closed
     isOpen = true;
     closedReason = undefined;
     nextOpenISO = "";

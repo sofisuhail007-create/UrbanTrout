@@ -246,10 +246,10 @@ export default function Footer() {
             <div style={{ marginTop: "6px", display: "flex", flexDirection: "column", gap: "2px" }}>
               <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "9px", letterSpacing: "0.15em", textTransform: "uppercase", color: C.onSurfVar }}>Operating Schedule</span>
               <span style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.82rem", color: C.onSurfVar }}>
-                Sat – Thu: <strong style={{ color: "#c4ebff" }}>8:00 AM – 8:00 PM</strong>
+                Open Daily: <strong style={{ color: "#c4ebff" }}>9:00 AM – 8:00 PM</strong>
               </span>
-              <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "11px", color: "#f87171", fontWeight: 600 }}>
-                Closed Fridays (Farm Maintenance)
+              <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "11px", color: "#34d399", fontWeight: 600 }}>
+                All 7 Days (Including Fridays)
               </span>
             </div>
 

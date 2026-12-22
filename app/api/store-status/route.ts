@@ -15,7 +15,7 @@ export async function GET() {
     let overrides: StoreSettingsOverrides = {
       storeManuallyClosed: false,
       farmMaintenanceActive: false,
-      allowFridayOrders: false,
+      allowFridayOrders: true,
       forceStoreOpen: false,
     };
 
@@ -40,7 +40,7 @@ export async function GET() {
             } else if (row.key === "farm_maintenance_active") {
               overrides.farmMaintenanceActive = row.value === "true";
             } else if (row.key === "allow_friday_orders") {
-              overrides.allowFridayOrders = row.value === "true";
+              overrides.allowFridayOrders = true; // Open 7 days/week including Fridays
             } else if (row.key === "force_store_open") {
               overrides.forceStoreOpen = row.value === "true";
             }

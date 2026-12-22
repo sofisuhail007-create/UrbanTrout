@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const overrides: StoreSettingsOverrides = {
       storeManuallyClosed: settingsMap.store_manually_closed === "true",
       farmMaintenanceActive: settingsMap.farm_maintenance_active === "true",
-      allowFridayOrders: settingsMap.allow_friday_orders === "true",
+      allowFridayOrders: true,
       forceStoreOpen: settingsMap.force_store_open === "true",
     };
 
@@ -92,11 +92,9 @@ export async function POST(request: Request) {
 
       if (!canScheduleNow) {
         const msg =
-          hours.closedReason === "friday_maintenance"
-            ? "Store & deliveries are closed on Fridays for farm bio-security maintenance. Please select a Saturday pre-order slot."
-            : hours.closedReason === "farm_maintenance" || hours.closedReason === "manual"
+          hours.closedReason === "farm_maintenance" || hours.closedReason === "manual"
             ? "Our farm is temporarily closed for maintenance. Please check back when we reopen."
-            : `Deliveries operate 8:00 AM – 8:00 PM IST. Please select a valid scheduled date & slot (opens ${hours.nextOpenLabel || "at 8:00 AM"}).`;
+            : `Deliveries operate 9:00 AM – 8:00 PM IST daily. Please select a valid scheduled date & slot (opens ${hours.nextOpenLabel || "at 9:00 AM"}).`;
         return NextResponse.json({ error: msg }, { status: 400 });
       }
     }

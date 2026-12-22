@@ -330,7 +330,7 @@ export default function ProductCard({ p }: { p: Product }) {
                 Out of Stock for Today
               </p>
               <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.72rem", color: "#9fadb8", margin: 0 }}>
-                All live aquarium harvest sold out. Please come back tomorrow at 8:00 AM!
+                All live aquarium harvest sold out. Please come back tomorrow at 9:00 AM!
               </p>
             </div>
           </div>

@@ -100,7 +100,7 @@ export default function BulkSupplyPage() {
             <span className="text-2xl">⚡</span>
             <h2 className="text-base font-bold text-white font-['Space_Grotesk'] mt-3 mb-1">Pre-Dawn Harvest</h2>
             <p className="text-xs text-slate-400 font-sans leading-relaxed">
-              Harvested from Malabagh tanks at 6:00 AM and delivered to your kitchen door before 9:00 AM prep window (Sat – Thu · Closed Fridays for Maintenance).
+              Harvested fresh from Malabagh tanks and delivered to your kitchen door before your morning prep window (Open Daily, 7 Days a Week incl. Fridays).
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800">
@@ -139,8 +139,8 @@ export default function BulkSupplyPage() {
               <tbody className="divide-y divide-slate-800 text-slate-300 font-sans">
                 <tr>
                   <td className="p-4 font-bold text-white">Daily Restaurant Supply</td>
-                  <td className="p-4">5 Kg – 15 Kg (Sat – Thu)</td>
-                  <td className="p-4">8:00 AM – 10:00 AM <span className="block text-[11px] text-amber-400/90 font-mono">Closed Fridays (Maintenance)</span></td>
+                  <td className="p-4">5 Kg – 15 Kg (Daily)</td>
+                  <td className="p-4">9:00 AM – 11:00 AM <span className="block text-[11px] text-emerald-400/90 font-mono">Open All 7 Days (incl. Fridays)</span></td>
                   <td className="p-4 font-bold text-emerald-400">Competitive Contract Rates</td>
                 </tr>
                 <tr>

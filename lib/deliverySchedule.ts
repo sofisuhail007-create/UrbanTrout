@@ -1,11 +1,9 @@
 /**
  * Delivery Schedule Utility — Urban Trout
- * Operating schedule: Saturday to Thursday, 8:00 AM – 8:00 PM IST (Asia/Kolkata, UTC+5:30)
- * Closed on Fridays for Farm Maintenance.
+ * Operating schedule: Open Daily (Monday to Sunday, including Fridays), 9:00 AM – 8:00 PM IST (Asia/Kolkata, UTC+5:30).
  *
- * When store operations are paused (outside operating hours, Friday maintenance,
- * or temporary farm maintenance), customers can schedule an order for the next
- * operating day and choose their preferred delivery time slot.
+ * When store operations are paused (outside operating hours or temporary farm maintenance),
+ * customers can schedule an order for the next operating day and choose their preferred delivery time slot.
  */
 
 import { StoreSettingsOverrides, getBusinessHoursInfo } from "./businessHours";
@@ -23,7 +21,7 @@ export interface DeliveryDateOption {
 
 export interface DeliverySlotOption {
   id: string;
-  timeWindow: string; // e.g. "08:00 AM – 10:00 AM"
+  timeWindow: string; // e.g. "09:00 AM – 11:00 AM"
   label: string; // e.g. "Morning Fresh Catch"
   icon: string;
   isPopular?: boolean;
@@ -49,7 +47,7 @@ export interface DeliveryScheduleInfo {
 }
 
 export const STANDARD_DELIVERY_SLOTS: DeliverySlotOption[] = [
-  { id: "slot-08-10", timeWindow: "08:00 AM – 10:00 AM", label: "Morning Fresh Harvest & Dispatch", icon: "🌅" },
+  { id: "slot-09-11", timeWindow: "09:00 AM – 11:00 AM", label: "Morning Fresh Harvest & Dispatch", icon: "🌅" },
   { id: "slot-10-12", timeWindow: "10:00 AM – 12:00 PM", label: "Mid-Morning Delivery Slot", icon: "☀️", isPopular: true },
   { id: "slot-12-14", timeWindow: "12:00 PM – 02:00 PM", label: "Lunch Delivery Slot", icon: "🍽️" },
   { id: "slot-14-16", timeWindow: "02:00 PM – 04:00 PM", label: "Afternoon Delivery Slot", icon: "🕒" },
@@ -101,12 +99,7 @@ export function getDeliveryScheduleInfo(
   const istMs = utcMs + istOffsetMs;
   const istDate = new Date(istMs);
 
-  const currentISTDay = istDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
   const currentISTHour = istDate.getUTCHours();
-
-  const allowFridayOrders = Boolean(overrides?.allowFridayOrders);
-  const isFriday = currentISTDay === 5;
-  const isFridayMaintenance = isFriday && !allowFridayOrders && !Boolean(overrides?.forceStoreOpen);
 
   let closedReasonLabel = "Farm Operations Paused";
   let badgeLabel = "Pre-Order Available";
@@ -114,13 +107,7 @@ export function getDeliveryScheduleInfo(
   let message = "We are accepting scheduled pre-orders for fresh live harvest and delivery.";
   let nextOperatingDayName = "Tomorrow";
 
-  if (hoursInfo.closedReason === "friday_maintenance") {
-    closedReasonLabel = "Friday Weekly Farm Maintenance";
-    badgeLabel = "Friday Farm Maintenance";
-    headline = "Scheduled for Saturday Morning Live Harvest";
-    message = "Our Malabagh farm observes regular maintenance on Fridays. Live catch is harvested fresh and delivered Saturday.";
-    nextOperatingDayName = "Saturday";
-  } else if (hoursInfo.closedReason === "farm_maintenance") {
+  if (hoursInfo.closedReason === "farm_maintenance") {
     closedReasonLabel = "Scheduled Biosecurity Maintenance";
     badgeLabel = "Biosecurity Maintenance";
     headline = "Scheduled Pre-Orders Active";
@@ -133,14 +120,14 @@ export function getDeliveryScheduleInfo(
     message = "Store operations are temporarily paused. Choose your delivery slot and checkout securely.";
     nextOperatingDayName = "Next Available";
   } else if (hoursInfo.closedReason === "outside_hours") {
-    closedReasonLabel = "Non-Operating Hours (Opens 8:00 AM IST)";
-    badgeLabel = "Opens 8:00 AM IST";
+    closedReasonLabel = "Non-Operating Hours (Opens 9:00 AM IST)";
+    badgeLabel = "Opens 9:00 AM IST";
     headline = "Night Hours · Pre-Order for Fresh Morning Catch";
-    message = "We deliver live harvest daily between 8:00 AM – 8:00 PM IST. Pre-order now to secure your live morning catch.";
-    nextOperatingDayName = currentISTHour < 8 ? "Today" : "Tomorrow";
+    message = "We deliver live harvest daily between 9:00 AM – 8:00 PM IST. Pre-order now to secure your live morning catch.";
+    nextOperatingDayName = currentISTHour < 9 ? "Today" : "Tomorrow";
   }
 
-  // Calculate Available Next Operating Delivery Dates
+  // Calculate Available Next Operating Delivery Dates (Open 7 days a week including Fridays)
   const availableDates: DeliveryDateOption[] = [];
 
   const addDays = (numDays: number) => {
@@ -149,44 +136,14 @@ export function getDeliveryScheduleInfo(
     return d;
   };
 
-  if (isFridayMaintenance) {
-    // Today is Friday (maintenance). Next operating day is Saturday (+1 day) & Sunday (+2 days)
-    availableDates.push(buildDateOption(addDays(1), "Tomorrow", true));
-    availableDates.push(buildDateOption(addDays(2), "", false));
-  } else if (currentISTDay === 4 && currentISTHour >= 20) {
-    // Thursday after 8 PM. Tomorrow is Friday (maintenance unless allowed).
-    if (allowFridayOrders) {
-      availableDates.push(buildDateOption(addDays(1), "Tomorrow", true));
-      availableDates.push(buildDateOption(addDays(2), "", false));
-    } else {
-      availableDates.push(buildDateOption(addDays(2), "Saturday", true));
-      availableDates.push(buildDateOption(addDays(3), "Sunday", false));
-    }
-  } else if (currentISTHour < 8) {
-    // Early morning before 8 AM on an operating day (Sat-Thu)
-    // Customer can order for today (starting 8 AM slot) or tomorrow!
+  if (currentISTHour < 9) {
+    // Early morning before 9 AM -> customer can order for today (starting 9 AM slot) or tomorrow
     availableDates.push(buildDateOption(addDays(0), "Today", true));
     availableDates.push(buildDateOption(addDays(1), "Tomorrow", false));
   } else {
-    // Night after 8 PM (or middle of day if paused)
-    // Next day is Tomorrow (+1 day)
-    const tomorrowDate = addDays(1);
-    const tomorrowDay = tomorrowDate.getUTCDay();
-
-    if (tomorrowDay === 5 && !allowFridayOrders) {
-      // Tomorrow is Friday maintenance -> next operating day is Saturday (+2 days)
-      availableDates.push(buildDateOption(addDays(2), "Saturday", true));
-      availableDates.push(buildDateOption(addDays(3), "Sunday", false));
-    } else {
-      availableDates.push(buildDateOption(tomorrowDate, "Tomorrow", true));
-      const dayAfterTomorrow = addDays(2);
-      if (dayAfterTomorrow.getUTCDay() === 5 && !allowFridayOrders) {
-        // Skip Friday maintenance
-        availableDates.push(buildDateOption(addDays(3), "Saturday", false));
-      } else {
-        availableDates.push(buildDateOption(dayAfterTomorrow, "", false));
-      }
-    }
+    // Night after 8 PM (or middle of day if paused) -> Tomorrow (+1) and Day After (+2)
+    availableDates.push(buildDateOption(addDays(1), "Tomorrow", true));
+    availableDates.push(buildDateOption(addDays(2), "", false));
   }
 
   // Ensure at least one date option

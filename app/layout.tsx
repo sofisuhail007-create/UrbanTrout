@@ -198,10 +198,11 @@ const jsonLd = {
             "Tuesday",
             "Wednesday",
             "Thursday",
+            "Friday",
             "Saturday",
             "Sunday"
           ],
-          "opens": "08:00",
+          "opens": "09:00",
           "closes": "20:00"
         }
       ],

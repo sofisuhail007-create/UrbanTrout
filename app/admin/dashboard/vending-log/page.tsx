@@ -2239,21 +2239,37 @@ export default function VendingCenterLoggerPage() {
     // Extra pure profit from surplus (procurement cost saved that directly becomes 100% whole profit)
     const surplusProfitBonus = Math.round(periodTotalSurplusKg * procurementAvgCost);
 
-    // ─── Operating Days & Sales Pace (Excluding Fridays - Weekly Bio-security Closed Days) ───
+    // ─── Operating Days & Sales Pace (Fridays closed prior to 2026-12-22; open 7 days/week from 2026-12-22 onward) ───
+    const SEVEN_DAY_START_DATE = "2026-12-22";
+    const isOperatingCalendarDay = (dObj: Date) => {
+      const y = dObj.getFullYear();
+      const m = String(dObj.getMonth() + 1).padStart(2, "0");
+      const day = String(dObj.getDate()).padStart(2, "0");
+      const iso = `${y}-${m}-${day}`;
+      if (iso >= SEVEN_DAY_START_DATE) return true;
+      return dObj.getDay() !== 5;
+    };
+
     const todayStr = getTodayDate();
     const [ty, tm, td] = todayStr.split("-").map(Number);
     const currDate =
       ty && tm && td ? new Date(ty, tm - 1, td) : new Date();
 
     let operatingDaysCount = 1;
-    let monthTotalOperatingDays = 26; // Default standard non-Friday days in month
+    let monthTotalOperatingDays = 30;
     const uniqueSalesDaysCount = new Set(filteredEntriesByPeriod.map((e) => e.entry_date)).size;
 
     if (period === "today" || period === "yesterday" || period === "date") {
       operatingDaysCount = 1;
     } else if (period === "week") {
-      // Rolling 7 days in IST contains exactly 6 operating days (1 Friday closure)
-      operatingDaysCount = 6;
+      // Rolling 7 days up to today using actual operating schedule
+      let weekOpDays = 0;
+      for (let i = 0; i < 7; i++) {
+        const dObj = new Date(currDate);
+        dObj.setDate(dObj.getDate() - i);
+        if (isOperatingCalendarDay(dObj)) weekOpDays++;
+      }
+      operatingDaysCount = Math.max(1, weekOpDays);
     } else if (period === "month") {
       const targetMonth = selectedMonth || todayStr.slice(0, 7);
       const [my, mm] = targetMonth.split("-").map(Number);
@@ -2261,31 +2277,31 @@ export default function VendingCenterLoggerPage() {
       const isCurrentMonth = targetMonth === todayStr.slice(0, 7);
       const isPastMonth = targetMonth < todayStr.slice(0, 7);
 
-      // Total non-Friday days across the entire calendar month
-      let totalNonFridaysInMonth = 0;
+      // Total operating days across the entire calendar month
+      let totalOpDaysInMonth = 0;
       for (let day = 1; day <= daysInTargetMonth; day++) {
         const dObj = new Date(my, mm - 1, day);
-        if (dObj.getDay() !== 5) {
-          totalNonFridaysInMonth++;
+        if (isOperatingCalendarDay(dObj)) {
+          totalOpDaysInMonth++;
         }
       }
-      monthTotalOperatingDays = totalNonFridaysInMonth || 26;
+      monthTotalOperatingDays = totalOpDaysInMonth || daysInTargetMonth;
 
       if (isCurrentMonth) {
-        // Elapsed non-Friday operating days up to today
-        let elapsedNonFridays = 0;
+        // Elapsed operating days up to today
+        let elapsedOpDays = 0;
         const currentDayNum = Math.min(currDate.getDate(), daysInTargetMonth);
         for (let day = 1; day <= currentDayNum; day++) {
           const dObj = new Date(my, mm - 1, day);
-          if (dObj.getDay() !== 5) {
-            elapsedNonFridays++;
+          if (isOperatingCalendarDay(dObj)) {
+            elapsedOpDays++;
           }
         }
-        operatingDaysCount = Math.max(1, elapsedNonFridays);
+        operatingDaysCount = Math.max(1, elapsedOpDays);
       } else if (isPastMonth) {
-        operatingDaysCount = Math.max(1, totalNonFridaysInMonth);
+        operatingDaysCount = Math.max(1, totalOpDaysInMonth);
       } else {
-        operatingDaysCount = Math.max(1, totalNonFridaysInMonth);
+        operatingDaysCount = Math.max(1, totalOpDaysInMonth);
       }
     } else if (period === "custom") {
       if (customStartDate && customEndDate) {
@@ -2294,26 +2310,26 @@ export default function VendingCenterLoggerPage() {
         const startD = new Date(sy, sm - 1, sd);
         const endD = new Date(ey, em - 1, ed);
         const effectiveEnd = endD > currDate ? currDate : endD;
-        let countNonFridays = 0;
+        let countOpDays = 0;
         const cur = new Date(startD);
         while (cur <= effectiveEnd) {
-          if (cur.getDay() !== 5) {
-            countNonFridays++;
+          if (isOperatingCalendarDay(cur)) {
+            countOpDays++;
           }
           cur.setDate(cur.getDate() + 1);
         }
-        operatingDaysCount = Math.max(1, countNonFridays);
+        operatingDaysCount = Math.max(1, countOpDays);
       } else {
         operatingDaysCount = Math.max(1, uniqueSalesDaysCount);
       }
     } else {
       // period === "all"
       const uniqueDates = Array.from(new Set(filteredEntriesByPeriod.map((e) => e.entry_date)));
-      const nonFridayDates = uniqueDates.filter((dStr) => {
+      const opDates = uniqueDates.filter((dStr) => {
         const [dy, dm, dd] = dStr.split("-").map(Number);
-        return new Date(dy, dm - 1, dd).getDay() !== 5;
+        return isOperatingCalendarDay(new Date(dy, dm - 1, dd));
       });
-      operatingDaysCount = Math.max(1, nonFridayDates.length || uniqueSalesDaysCount);
+      operatingDaysCount = Math.max(1, opDates.length || uniqueSalesDaysCount);
     }
 
     // Daily pace vs Target of 20 Kg/day
@@ -2328,7 +2344,7 @@ export default function VendingCenterLoggerPage() {
         ? selectedMonth && selectedMonth < todayStr.slice(0, 7)
           ? Math.round(totalKg)
           : Math.round(avgKgPerDay * monthTotalOperatingDays)
-        : Math.round(avgKgPerDay * 26);
+        : Math.round(avgKgPerDay * 30);
 
     return {
       totalKg,

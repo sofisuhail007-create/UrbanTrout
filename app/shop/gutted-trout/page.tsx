@@ -440,7 +440,7 @@ export default async function GuttedTroutPage() {
                         : "Store Closed"}
                     </p>
                     <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.8rem", color: C.onSurfVar, margin: 0 }}>
-                      Opens {isManuallyClosedFlag ? "when we reopen" : effectiveHoursInfo.nextOpenLabel} · Sat – Thu: 8:00 AM – 8:00 PM
+                      Opens {isManuallyClosedFlag ? "when we reopen" : effectiveHoursInfo.nextOpenLabel} · Open Daily: 9:00 AM – 8:00 PM
                     </p>
                   </div>
                 </div>
@@ -464,7 +464,7 @@ export default async function GuttedTroutPage() {
                       Out of Stock for Today
                     </p>
                     <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.8rem", color: C.onSurfVar, margin: 0 }}>
-                      All available live aquarium stock has been sold out for today. Fresh harvest opens again {effectiveHoursInfo.nextOpenLabel || "tomorrow at 8:00 AM"}!
+                      All available live aquarium stock has been sold out for today. Fresh harvest opens again {effectiveHoursInfo.nextOpenLabel || "tomorrow at 9:00 AM"}!
                     </p>
                   </div>
                 </div>

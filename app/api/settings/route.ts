@@ -66,7 +66,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   google_place_id: "ChIJO-ZGTo2F4TgRNUoSlXrYcyY",
   store_manually_closed: "false",
   farm_maintenance_active: "false",
-  allow_friday_orders: "false",
+  allow_friday_orders: "true",
   force_store_open: "false",
 };
 
