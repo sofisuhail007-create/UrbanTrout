@@ -45,7 +45,7 @@ export default function Footer() {
 
   return (
     <footer
-      className="w-full mt-20"
+      className="w-full"
       style={{ background: "#020d14", borderTop: "1px solid rgba(61,74,83,0.35)" }}
       aria-label="Site footer"
     >
