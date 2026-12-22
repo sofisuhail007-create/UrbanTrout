@@ -16,6 +16,7 @@ import {
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 
 export default function DeliveryZoneChecker() {
   const router = useRouter();
@@ -152,6 +153,14 @@ export default function DeliveryZoneChecker() {
 
   return (
     <div className="max-w-4xl mx-auto mb-12">
+      <WeatherEffectOverlay
+        active={Boolean(
+          weatherPolicy.isBadWeather &&
+            checkResult &&
+            checkResult.distanceKm > weatherPolicy.maxRadiusKm
+        )}
+        condition={weatherPolicy.condition}
+      />
       {/* ── Outer Cyber-Aquatic Card ── */}
       <div className="p-5 sm:p-7 rounded-3xl bg-gradient-to-b from-[#061824] to-[#031018] border border-cyan-500/30 backdrop-blur-xl shadow-2xl shadow-cyan-950/40 relative overflow-hidden">
         {/* Glow corner accent */}

@@ -400,7 +400,9 @@ input[type="number"] {
   }
   .ut-reviews-marquee-track,
   .ut-float-card-a,
-  .ut-float-card-b {
+  .ut-float-card-b,
+  .ut-rain-drop,
+  .ut-snow-flake {
     animation: none !important;
   }
 }
@@ -438,4 +440,51 @@ input[type="number"] {
 @keyframes utFloatBobB {
   0%, 100% { transform: translateY(-4px); }
   50% { transform: translateY(3px); }
+}
+
+/* ─── Weather Hold Atmospheric Overlay (Rain & Snow) ─── */
+.ut-rain-drop {
+  position: absolute;
+  top: -32px;
+  width: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(125, 211, 252, 0) 0%, rgba(125, 211, 252, 0.85) 100%);
+  transform: rotate(12deg);
+  animation-name: utRainFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes utRainFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(12deg);
+  }
+  100% {
+    transform: translate3d(-12vw, 115vh, 0) rotate(12deg);
+  }
+}
+
+.ut-snow-flake {
+  position: absolute;
+  top: -16px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(186, 230, 253, 0.55) 70%, transparent 100%);
+  box-shadow: 0 0 6px rgba(186, 230, 253, 0.45);
+  animation-name: utSnowFall;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes utSnowFall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+  }
+  50% {
+    transform: translate3d(24px, 52vh, 0);
+  }
+  100% {
+    transform: translate3d(-18px, 112vh, 0);
+  }
 }

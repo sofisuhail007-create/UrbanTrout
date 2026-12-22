@@ -15,6 +15,7 @@ import {
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 
 // Farm Base Coordinates: Malabagh Farm Hub, Srinagar
 const FARM_LAT = 34.144709;
@@ -627,6 +628,10 @@ function CalculatorInner() {
 
   return (
     <div className="min-h-screen bg-[#031018] text-[#dfedf9] pt-24 pb-20 px-4 sm:px-6 lg:px-8 selection:bg-[#72ddfd]/30">
+      <WeatherEffectOverlay
+        active={Boolean(selectedPlace && isWeatherHoldOut)}
+        condition={weatherPolicy.condition}
+      />
       <div className="max-w-4xl mx-auto">
         {/* Header Breadcrumb & Notice */}
         <div className="flex items-center justify-between text-xs text-[#9fadb8] mb-4">

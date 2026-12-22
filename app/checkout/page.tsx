@@ -26,6 +26,7 @@ import { getDeliveryScheduleInfo, DeliveryScheduleInfo } from "@/lib/deliverySch
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import {
   SRINAGAR_LOCALITY_CATALOG,
   DELIVERY_ZONES,
@@ -2043,6 +2044,10 @@ export default function CheckoutPage() {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <WeatherEffectOverlay
+        active={Boolean(isWeatherHoldBlocked && deliveryMode !== "farm_pickup")}
+        condition={weatherPolicy.condition}
+      />
       {/* ─── Cashfree Checkout SDK v3 Script ─── */}
       <Script
         src="https://sdk.cashfree.com/js/v3/cashfree.js"
