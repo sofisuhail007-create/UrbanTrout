@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,7 @@ export async function GET() {
     const hoursInfo = getBusinessHoursInfo(new Date(), overrides);
     const { getDeliveryScheduleInfo } = await import("@/lib/deliverySchedule");
     const scheduleInfo = getDeliveryScheduleInfo(new Date(), overrides);
+    const weatherPolicy = await getEffectiveServerWeatherPolicy();
 
     return NextResponse.json(
       {
@@ -77,6 +79,7 @@ export async function GET() {
         serverTimeISO: new Date().toISOString(),
         canSchedule: !hoursInfo.isOpen,
         scheduleInfo: !hoursInfo.isOpen ? scheduleInfo : null,
+        weatherPolicy,
       },
       {
         headers: {

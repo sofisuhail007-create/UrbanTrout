@@ -5,6 +5,8 @@ import fs from "fs";
 import path from "path";
 import { requireAdminAuth, requireSuperAdminAuth } from "@/lib/adminAuth";
 import { invalidateShopCache } from "@/lib/shopCache";
+import { DEFAULT_WEATHER_POLICY } from "@/lib/weatherPolicy";
+import { invalidateWeatherPolicyCache } from "@/lib/weatherServer";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -68,6 +70,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   farm_maintenance_active: "false",
   allow_friday_orders: "true",
   force_store_open: "false",
+  weather_delivery_policy: JSON.stringify(DEFAULT_WEATHER_POLICY),
 };
 
 const CACHE_FILE = path.join(process.cwd(), ".app_settings_cache.json");
@@ -114,6 +117,7 @@ const PUBLIC_ALLOWED_SETTING_KEYS = new Set([
   "allow_friday_orders",
   "force_store_open",
   "out_of_stock_manual",
+  "weather_delivery_policy",
 ]);
 
 function isPublicSettingKey(key: string): boolean {
@@ -167,7 +171,7 @@ export async function GET(request: Request) {
         const { data, error } = await supabase
           .from("app_settings")
           .select("key, value")
-          .or("key.like.product_meta_%,key.in.(delivery_radius_km,farm_latitude,farm_longitude,farm_address_label,delivery_fee_outside_5km,allow_outside_radius_delivery,max_dispatch_mins,upi_id,primary_phone,alternate_phone,email,google_review_url,google_maps_url,google_reviews_count,google_rating,google_place_id,store_manually_closed,farm_maintenance_active,allow_friday_orders,force_store_open,out_of_stock_manual)");
+          .or("key.like.product_meta_%,key.in.(delivery_radius_km,farm_latitude,farm_longitude,farm_address_label,delivery_fee_outside_5km,allow_outside_radius_delivery,max_dispatch_mins,upi_id,primary_phone,alternate_phone,email,google_review_url,google_maps_url,google_reviews_count,google_rating,google_place_id,store_manually_closed,farm_maintenance_active,allow_friday_orders,force_store_open,out_of_stock_manual,weather_delivery_policy)");
         if (!error && Array.isArray(data)) {
           data.forEach((row: { key: string; value: string }) => {
             if (row.key && row.value !== undefined && isPublicSettingKey(row.key)) {
@@ -303,6 +307,9 @@ export async function POST(request: Request) {
 
     // Revalidate public pages so dynamic reviews and store settings take effect immediately
     try {
+      if (updates.some((u) => u.key === "weather_delivery_policy")) {
+        invalidateWeatherPolicyCache();
+      }
       invalidateShopCache();
       revalidatePath("/");
       revalidatePath("/shop");
@@ -310,6 +317,8 @@ export async function POST(request: Request) {
       revalidatePath("/shop/whole-trout");
       revalidatePath("/our-farm");
       revalidatePath("/contact");
+      revalidatePath("/checkout");
+      revalidatePath("/delivery-calculator");
     } catch (_) {}
 
     return NextResponse.json({

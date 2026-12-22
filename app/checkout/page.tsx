@@ -36,6 +36,11 @@ import {
   calculateDistance,
 } from "@/lib/deliveryZones";
 import { resolveLocationFromText } from "@/lib/geolocationEngine";
+import {
+  DEFAULT_WEATHER_POLICY,
+  parseWeatherPolicy,
+  WeatherDeliveryPolicy,
+} from "@/lib/weatherPolicy";
 
 // ─── Cashfree PG SDK v3 global type ─────────────────────────────
 declare global {
@@ -379,14 +384,18 @@ export default function CheckoutPage() {
   const [rememberDetails, setRememberDetails] = useState(true);
   const [showPrefillBanner, setShowPrefillBanner] = useState(false);
   const [storeStatus, setStoreStatus] = useState(() => getBusinessHoursInfo());
+  const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
   const [scheduleInfo, setScheduleInfo] = useState<DeliveryScheduleInfo>(() => getDeliveryScheduleInfo());
   const [selectedScheduledDate, setSelectedScheduledDate] = useState<string>(() => getDeliveryScheduleInfo().defaultDate);
   const [selectedScheduledSlot, setSelectedScheduledSlot] = useState<string>(() => getDeliveryScheduleInfo().defaultSlot);
 
   useEffect(() => {
-    fetch("/api/store-status")
+    fetch("/api/store-status", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
+        if (data?.weatherPolicy) {
+          setWeatherPolicy(parseWeatherPolicy(data.weatherPolicy));
+        }
         if (data && typeof data.isOpen === "boolean") {
           setStoreStatus({
             isOpen: data.isOpen,
@@ -483,20 +492,46 @@ export default function CheckoutPage() {
     return items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
   }, [items]);
 
+  const effectiveDeliveryRadiusKm = weatherPolicy.isBadWeather
+    ? Math.min(deliveryRadiusKm, weatherPolicy.maxRadiusKm)
+    : deliveryRadiusKm;
+  const isWeatherHoldBlocked = Boolean(
+    weatherPolicy.isBadWeather &&
+      calculatedDistance !== null &&
+      calculatedDistance > effectiveDeliveryRadiusKm
+  );
+
   const currentZoneEvaluation = useMemo(() => {
     return evaluateDeliveryZone({
       coords: detectedCoords,
       localityInput: formData.locality,
       weightKg: totalWeightKg,
+      maxRadiusKm: effectiveDeliveryRadiusKm,
     });
-  }, [detectedCoords, formData.locality, totalWeightKg]);
+  }, [detectedCoords, formData.locality, totalWeightKg, effectiveDeliveryRadiusKm]);
 
   const deliveryFee = useMemo(() => {
     if (deliveryMode === "farm_pickup") return 0;
     if (deliveryMode !== "under5") return 0;
-    if (!calculatedDistance || calculatedDistance > deliveryRadiusKm) return 0;
+    if (!calculatedDistance || calculatedDistance > effectiveDeliveryRadiusKm) return 0;
     return currentZoneEvaluation.deliveryFee;
-  }, [deliveryMode, calculatedDistance, deliveryRadiusKm, currentZoneEvaluation.deliveryFee]);
+  }, [deliveryMode, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.deliveryFee]);
+
+  useEffect(() => {
+    if (!detectedCoords || calculatedDistance === null) return;
+    if (deliveryMode !== "under5" && deliveryMode !== "unavailable") return;
+    const withinEffective = calculatedDistance <= effectiveDeliveryRadiusKm && currentZoneEvaluation.isDeliverable;
+    if (withinEffective && deliveryMode === "unavailable") {
+      setDeliveryMode("under5");
+    } else if (!withinEffective && deliveryMode === "under5") {
+      setDeliveryMode("unavailable");
+      setLocationMsg(
+        weatherPolicy.isBadWeather
+          ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+          : `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
+      );
+    }
+  }, [detectedCoords, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.isDeliverable, deliveryMode, weatherPolicy.isBadWeather, weatherPolicy.condition]);
 
   const grandTotal = total + deliveryFee;
 
@@ -799,6 +834,7 @@ export default function CheckoutPage() {
       const evalRes = evaluateDeliveryZone({
         coords: { lat: cleanLat, lng: cleanLng },
         weightKg: totalWeightKg,
+        maxRadiusKm: effectiveDeliveryRadiusKm,
       });
 
       const prefixLabel =
@@ -812,7 +848,7 @@ export default function CheckoutPage() {
           ? `Approximate GPS (±${Math.round(accuracyM || 0)}m)`
           : "Area Center Estimate";
 
-      if (dist <= deliveryRadiusKm) {
+      if (dist <= effectiveDeliveryRadiusKm && evalRes.isDeliverable) {
         setDeliveryMode("under5");
         setLocatingStep("locked");
         setLocationMsg(
@@ -832,21 +868,36 @@ export default function CheckoutPage() {
               const evalLive = evaluateDeliveryZone({
                 coords: { lat: cleanLat, lng: cleanLng },
                 weightKg: totalWeightKg,
+                maxRadiusKm: effectiveDeliveryRadiusKm,
               });
-              setLocationMsg(
-                `${prefixLabel} • ${roadD.toFixed(1)} km road • ${evalLive.zoneConfig.title} • ${
-                  evalLive.deliveryFee === 0
-                    ? "Express Delivery Included ✓"
-                    : `₹${evalLive.deliveryFee} Express Delivery (Included from ${evalLive.zoneConfig.minKgFree} kg)`
-                }`
-              );
+              if (roadD <= effectiveDeliveryRadiusKm && evalLive.isDeliverable) {
+                setDeliveryMode("under5");
+                setLocationMsg(
+                  `${prefixLabel} • ${roadD.toFixed(1)} km road • ${evalLive.zoneConfig.title} • ${
+                    evalLive.deliveryFee === 0
+                      ? "Express Delivery Included ✓"
+                      : `₹${evalLive.deliveryFee} Express Delivery (Included from ${evalLive.zoneConfig.minKgFree} kg)`
+                  }`
+                );
+              } else {
+                setDeliveryMode("unavailable");
+                setLocationMsg(
+                  weatherPolicy.isBadWeather
+                    ? `${roadD.toFixed(1)} km road • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+                    : `${roadD.toFixed(1)} km road • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
+                );
+              }
             }
           })
           .catch(() => {});
       } else {
         setDeliveryMode("unavailable");
         setLocatingStep("locked");
-        setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
+        setLocationMsg(
+          weatherPolicy.isBadWeather
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+            : `${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
+        );
       }
     },
     [farmLat, farmLng, deliveryRadiusKm, totalWeightKg, selectedZoneName]
@@ -1064,8 +1115,9 @@ export default function CheckoutPage() {
       const evalRes = evaluateDeliveryZone({
         coords: detectedCoords,
         weightKg: totalWeightKg,
+        maxRadiusKm: effectiveDeliveryRadiusKm,
       });
-      if (dist <= deliveryRadiusKm && evalRes.isDeliverable) {
+      if (dist <= effectiveDeliveryRadiusKm && evalRes.isDeliverable) {
         setDeliveryMode("under5");
         setLocatingStep("locked");
         setLocationMsg(
@@ -1078,7 +1130,11 @@ export default function CheckoutPage() {
       } else {
         setDeliveryMode("unavailable");
         setLocatingStep("locked");
-        setLocationMsg(`${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${deliveryRadiusKm}km live harvest delivery perimeter.`);
+        setLocationMsg(
+          weatherPolicy.isBadWeather
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+            : `${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
+        );
       }
     } else if (
       savedProfile?.verifiedLat &&
@@ -1168,13 +1224,17 @@ export default function CheckoutPage() {
       alert("Please auto-detect your delivery location using device GPS or select your Srinagar delivery area first.");
       return;
     }
-    if (deliveryMode === "unavailable" && !allowOutsideRadius) {
+    if (deliveryMode === "unavailable" && (!allowOutsideRadius || isWeatherHoldBlocked)) {
       phCapture("checkout_location_blocked", {
-        reason: "out_of_radius",
+        reason: isWeatherHoldBlocked ? "weather_hold_radius" : "out_of_radius",
         distance_km: calculatedDistance ? Number(calculatedDistance.toFixed(1)) : null,
         cart_total: grandTotal,
       });
-      alert(`We currently deliver fresh catch only within ${deliveryRadiusKm}km of Urban Trout Farm, Srinagar.`);
+      alert(
+        isWeatherHoldBlocked
+          ? `Due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond ${effectiveDeliveryRadiusKm} km. Please check back when weather clears or select Malabagh Farm Pickup.`
+          : `We currently deliver fresh catch only within ${effectiveDeliveryRadiusKm}km of Urban Trout Farm, Srinagar.`
+      );
       return;
     }
     if (needsExactPinConfirmation) {
@@ -2905,7 +2965,7 @@ export default function CheckoutPage() {
                           <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-2 bg-slate-950/80 rounded-xl border border-slate-800">
                             {SRINAGAR_LANDMARKS.map((lm) => {
                               const d = calculateDistance(farmLat, farmLng, lm.lat, lm.lng);
-                              const inZone = d <= deliveryRadiusKm;
+                              const inZone = d <= effectiveDeliveryRadiusKm;
                               return (
                                 <button
                                   key={lm.name}
@@ -3007,7 +3067,7 @@ export default function CheckoutPage() {
                         customerLng={detectedCoords.lng}
                         farmLat={farmLat}
                         farmLng={farmLng}
-                        deliveryRadiusKm={deliveryRadiusKm}
+                        deliveryRadiusKm={effectiveDeliveryRadiusKm}
                         distanceKm={calculatedDistance || undefined}
                         isInZone={deliveryMode === "under5"}
                         localityName={selectedZoneName}
@@ -3084,6 +3144,15 @@ export default function CheckoutPage() {
                               </div>
                             )}
 
+                            {weatherPolicy.isBadWeather && (
+                              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2 text-left">
+                                <span>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+                                <span>
+                                  <strong>Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Advisory:</strong> Express dispatch is active within 0–{effectiveDeliveryRadiusKm} km with an expected +15–20 min extra transit delay.
+                                </span>
+                              </div>
+                            )}
+
                             <p className="text-[11px] text-slate-400 text-center m-0">
                               Rider delivers directly to your map pin — please keep your phone reachable at handover.
                             </p>
@@ -3137,10 +3206,20 @@ export default function CheckoutPage() {
                       <div className="space-y-4 pt-2">
                         <div className="p-4 rounded-xl text-left text-xs bg-slate-950/80 border border-red-500/30 space-y-2">
                           <strong className="text-red-400 block font-semibold text-sm">
-                            🏪 Live Vending Center Self-Pickup Available:
+                            {isWeatherHoldBlocked
+                              ? `${weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond ${effectiveDeliveryRadiusKm} km — Self-Pickup Open:`
+                              : "🏪 Live Vending Center Self-Pickup Available:"}
                           </strong>
                           <p className="text-slate-300">
-                            Since live-harvested trout is packed purely in food-grade biodegradable polythene (0% ice) and dispatched within 90 minutes, express delivery is restricted to our {deliveryRadiusKm}km perimeter. You are always welcome to pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
+                            {isWeatherHoldBlocked ? (
+                              <>
+                                Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, rider dispatch is temporarily limited to 0–{effectiveDeliveryRadiusKm} km for safety. Please check back once weather clears, or pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
+                              </>
+                            ) : (
+                              <>
+                                Since live-harvested trout is packed purely in food-grade biodegradable polythene (0% ice) and dispatched within 90 minutes, express delivery is restricted to our {effectiveDeliveryRadiusKm}km perimeter. You are always welcome to pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
+                              </>
+                            )}
                           </p>
                           <span className="text-slate-200 block font-semibold pt-1">
                             📍 Malabagh, Srinagar — 190006 (Near R P School, Girls Wing)
@@ -3150,11 +3229,11 @@ export default function CheckoutPage() {
                         {/* Quick 1-tap in-zone selector if customer wants delivery to a friend/office in-zone */}
                         <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-left space-y-2">
                           <div className="text-[11px] font-semibold text-slate-300 flex items-center justify-between">
-                            <span>Delivering to an office, friend, or relative within 16km?</span>
+                            <span>Delivering to an office, friend, or relative within {effectiveDeliveryRadiusKm}km?</span>
                             <span className="text-[10px] text-emerald-400 font-mono">1-Tap Select</span>
                           </div>
                           <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                            {SRINAGAR_LANDMARKS.filter((lm) => calculateDistance(farmLat, farmLng, lm.lat, lm.lng) <= deliveryRadiusKm).map((lm) => {
+                            {SRINAGAR_LANDMARKS.filter((lm) => calculateDistance(farmLat, farmLng, lm.lat, lm.lng) <= effectiveDeliveryRadiusKm).map((lm) => {
                               const d = calculateDistance(farmLat, farmLng, lm.lat, lm.lng);
                               return (
                                 <button

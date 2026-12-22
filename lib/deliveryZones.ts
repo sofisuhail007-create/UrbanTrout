@@ -298,6 +298,8 @@ export interface DeliveryCheckResult {
   deliveryMessage: string;
   upgradeAdvice?: string;
   savingsAmount?: number;
+  maxRadiusKm?: number;
+  weatherHoldActive?: boolean;
 }
 
 /**
@@ -320,8 +322,13 @@ export function evaluateDeliveryZone(params: {
   coords?: { lat: number; lng: number } | null;
   weightKg?: number;
   now?: Date;
+  maxRadiusKm?: number;
 }): DeliveryCheckResult {
-  const { localityInput = "", coords, weightKg = 2, now } = params;
+  const { localityInput = "", coords, weightKg = 2, now, maxRadiusKm } = params;
+  const effectiveMaxRadius =
+    typeof maxRadiusKm === "number" && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
+      ? Math.min(16.0, maxRadiusKm)
+      : 16.0;
   let dist = 0;
   let matchedLoc: LocalityData | undefined;
   let isDeliverable = false;
@@ -353,9 +360,16 @@ export function evaluateDeliveryZone(params: {
     isDeliverable = false;
   }
 
-  // Determine tier based on exact distance AND resolved deliverability
+  // Determine tier based on exact distance AND resolved deliverability (tightened if weather hold active)
+  const weatherHoldActive = Boolean(
+    isDeliverable && effectiveMaxRadius < 16.0 && dist > effectiveMaxRadius
+  );
+  if (weatherHoldActive) {
+    isDeliverable = false;
+  }
+
   let tierId: "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone";
-  if (!isDeliverable) {
+  if (!isDeliverable || dist > effectiveMaxRadius) {
     tierId = "out_of_zone";
   } else if (dist <= 4.0) {
     tierId = "zone1";
@@ -504,6 +518,9 @@ export function evaluateDeliveryZone(params: {
     deliveryMessage = isRush && fee > 0
       ? `Deliverable within 2 hours to your shared GPS location. Included on 6 kg+, ₹69 flat on 5 kg, or ₹${fee} express delivery fee for ${effectiveKg} kg (includes ₹40 evening rush surcharge 3–8 PM).`
       : `Deliverable within 2 hours to your shared GPS location in food-grade biodegradable polythene (0% ice). Included on 6 kg+, ₹69 flat on 5 kg, or express delivery fee (₹139 for 4 kg / ₹169 for 3 kg / ₹189 for 2 kg minimum).`;
+  } else if (weatherHoldActive) {
+    statusHeadline = `🌧️ Weather Delivery Hold Beyond ${effectiveMaxRadius} km (~${dist.toFixed(1)} km)`;
+    deliveryMessage = `Due to active bad weather in Srinagar, express delivery is temporarily paused beyond ${effectiveMaxRadius} km (~${dist.toFixed(1)} km). Please check back once weather clears, or pick up fresh live catch directly from our Live Vending Center in Malabagh!`;
   } else {
     statusHeadline = `📍 Outside 16 km Express Delivery Perimeter (~${dist.toFixed(1)} km)`;
     deliveryMessage = `To preserve peak live-harvest freshness with 0% ice biodegradable packaging within 2 hours, express delivery is restricted to 16 km. You are warmly welcome to pick up fresh live catch directly from our Live Vending Center in Malabagh at direct farm gate pricing!`;
@@ -526,5 +543,7 @@ export function evaluateDeliveryZone(params: {
     deliveryMessage,
     upgradeAdvice,
     savingsAmount,
+    maxRadiusKm: effectiveMaxRadius,
+    weatherHoldActive,
   };
 }

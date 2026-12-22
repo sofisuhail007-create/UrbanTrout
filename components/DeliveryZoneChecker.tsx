@@ -11,6 +11,11 @@ import {
   DeliveryCheckResult,
   LocalityData,
 } from "@/lib/deliveryZones";
+import {
+  DEFAULT_WEATHER_POLICY,
+  parseWeatherPolicy,
+  WeatherDeliveryPolicy,
+} from "@/lib/weatherPolicy";
 
 export default function DeliveryZoneChecker() {
   const router = useRouter();
@@ -20,8 +25,31 @@ export default function DeliveryZoneChecker() {
   const [isNavigatingToShop, setIsNavigatingToShop] = useState(false);
   const [activeZoneTab, setActiveZoneTab] = useState<"all" | "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone">("all");
   const [checkResult, setCheckResult] = useState<DeliveryCheckResult | null>(null);
+  const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const lastCheckInputRef = useRef<{ localityInput?: string; coords?: { lat: number; lng: number } } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/store-status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.weatherPolicy) {
+          const parsed = parseWeatherPolicy(data.weatherPolicy);
+          setWeatherPolicy(parsed);
+          if (lastCheckInputRef.current) {
+            setCheckResult(
+              evaluateDeliveryZone({
+                ...lastCheckInputRef.current,
+                weightKg: 2,
+                maxRadiusKm: parsed.maxRadiusKm,
+              })
+            );
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Prefetch /shop for instant navigation & reset loading state on browser back/forward
   useEffect(() => {
@@ -67,7 +95,12 @@ export default function DeliveryZoneChecker() {
   const handleSelectLocality = (loc: LocalityData) => {
     setQuery(loc.name);
     setShowDropdown(false);
-    const res = evaluateDeliveryZone({ localityInput: loc.name, weightKg: 2 });
+    lastCheckInputRef.current = { localityInput: loc.name };
+    const res = evaluateDeliveryZone({
+      localityInput: loc.name,
+      weightKg: 2,
+      maxRadiusKm: weatherPolicy.maxRadiusKm,
+    });
     setCheckResult(res);
   };
 
@@ -78,7 +111,12 @@ export default function DeliveryZoneChecker() {
     setShowDropdown(false);
     setIsSearching(true);
     setTimeout(() => {
-      const res = evaluateDeliveryZone({ localityInput: query, weightKg: 2 });
+      lastCheckInputRef.current = { localityInput: query };
+      const res = evaluateDeliveryZone({
+        localityInput: query,
+        weightKg: 2,
+        maxRadiusKm: weatherPolicy.maxRadiusKm,
+      });
       setCheckResult(res);
       setIsSearching(false);
     }, 150);
@@ -95,9 +133,11 @@ export default function DeliveryZoneChecker() {
       (pos) => {
         setIsLocating(false);
         const { latitude, longitude } = pos.coords;
+        lastCheckInputRef.current = { coords: { lat: latitude, lng: longitude } };
         const res = evaluateDeliveryZone({
           coords: { lat: latitude, lng: longitude },
           weightKg: 2,
+          maxRadiusKm: weatherPolicy.maxRadiusKm,
         });
         setQuery(res.localityDisplayName);
         setCheckResult(res);
@@ -129,10 +169,17 @@ export default function DeliveryZoneChecker() {
                 <span className="text-[10px] font-mono uppercase tracking-widest font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded-full border border-cyan-500/30">
                   Live Harvest Cold-Chain
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                  Active Delivery Radius: Up to 16 km
-                </span>
+                {weatherPolicy.isBadWeather ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                    {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{weatherPolicy.maxRadiusKm} km Express (+15–20m)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    Active Delivery Radius: Up to 16 km
+                  </span>
+                )}
               </div>
               <h3 className="text-base sm:text-lg font-extrabold text-white mt-1 tracking-tight" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                 Check Express Cold-Chain Delivery for Your Srinagar Area
@@ -294,6 +341,15 @@ export default function DeliveryZoneChecker() {
                 <p className="text-xs text-slate-300 mt-1 leading-relaxed max-w-2xl">
                   {checkResult.deliveryMessage}
                 </p>
+
+                {weatherPolicy.isBadWeather && checkResult.isDeliverable && (
+                  <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200 font-semibold">
+                    <span>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+                    <span>
+                      Active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar — expect +15–20 min extra transit delay within 0–{weatherPolicy.maxRadiusKm} km.
+                    </span>
+                  </div>
+                )}
 
                 {checkResult.upgradeAdvice && (
                   <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-semibold">

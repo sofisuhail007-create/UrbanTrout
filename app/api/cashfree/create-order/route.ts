@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
 import { getLiveAquariumStock } from "@/lib/aquariumStock";
 import { evaluateDeliveryZone } from "@/lib/deliveryZones";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 import { cashfreeFetch, getCashfreeMode, normalizeIndianPhone } from "@/lib/cashfree";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
         "allow_friday_orders",
         "force_store_open",
         "out_of_stock_manual",
+        "weather_delivery_policy",
       ]);
 
     const settingsMap: Record<string, string> = {};
@@ -217,17 +219,28 @@ export async function POST(request: Request) {
         verifiedLng = lngNum;
       }
 
+      const weatherPolicy = await getEffectiveServerWeatherPolicy({
+        rawPolicyValue: settingsMap.weather_delivery_policy,
+      });
+
       const zone = evaluateDeliveryZone({
         localityInput: String(localityInput || ""),
         coords: verifiedLat !== null && verifiedLng !== null ? { lat: verifiedLat, lng: verifiedLng } : null,
         weightKg: totalWeightKg,
+        maxRadiusKm: weatherPolicy.maxRadiusKm,
       });
 
       if (!zone.isDeliverable) {
-        return NextResponse.json(
-          { error: "Selected address is outside our 16 km express delivery perimeter. Please select Malabagh Farm Pickup." },
-          { status: 400 }
-        );
+        const errorMsg = zone.weatherHoldActive
+          ? `Due to active ${
+              weatherPolicy.condition === "snow" ? "snowfall" : "rain"
+            } in Srinagar, express delivery is temporarily paused beyond ${
+              weatherPolicy.maxRadiusKm
+            } km (${zone.distanceKm.toFixed(
+              1
+            )} km). Please check back once weather clears, or select Malabagh Farm Pickup.`
+          : `Selected address is outside our ${weatherPolicy.maxRadiusKm} km express delivery perimeter. Please select Malabagh Farm Pickup.`;
+        return NextResponse.json({ error: errorMsg }, { status: 400 });
       }
       deliveryFee = zone.deliveryFee;
       if (zone.localityDisplayName) resolvedLocality = zone.localityDisplayName;

@@ -10,6 +10,11 @@ import {
 } from "@/lib/deliveryZones";
 import deliveryZoneDb from "@/lib/delivery_zone_db.json";
 import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
+import {
+  DEFAULT_WEATHER_POLICY,
+  parseWeatherPolicy,
+  WeatherDeliveryPolicy,
+} from "@/lib/weatherPolicy";
 
 // Farm Base Coordinates: Malabagh Farm Hub, Srinagar
 const FARM_LAT = 34.144709;
@@ -174,6 +179,18 @@ function CalculatorInner() {
   const [isUrlResolving, setIsUrlResolving] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
+
+  useEffect(() => {
+    fetch("/api/store-status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.weatherPolicy) {
+          setWeatherPolicy(parseWeatherPolicy(data.weatherPolicy));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Founder Mode State (Protected with PIN 4148)
   const [isFounderUnlocked, setIsFounderUnlocked] = useState(false);
@@ -437,7 +454,10 @@ function CalculatorInner() {
 
   // Active calculations
   const distance = selectedPlace?.distKm ?? 7.2;
-  const tier = selectedPlace?.tier ?? "zone3";
+  const effectiveMaxRadiusKm = weatherPolicy.maxRadiusKm;
+  const isWeatherHoldOut = weatherPolicy.isBadWeather && distance > effectiveMaxRadiusKm;
+  const rawTier = selectedPlace?.tier ?? "zone3";
+  const tier = isWeatherHoldOut ? "out_of_zone" : rawTier;
   const isOutOfZone = tier === "out_of_zone";
 
   const ratePerKg = PRICE_CLEANED;
@@ -487,7 +507,9 @@ function CalculatorInner() {
       border: "rgba(251, 146, 60, 0.3)",
     },
     out_of_zone: {
-      label: "Outside Express Zone (> 16 km)",
+      label: isWeatherHoldOut
+        ? `Weather Hold (> ${effectiveMaxRadiusKm} km)`
+        : "Outside Express Zone (> 16 km)",
       color: "#f87171",
       bg: "rgba(248, 113, 113, 0.12)",
       border: "rgba(248, 113, 113, 0.3)",
@@ -941,10 +963,28 @@ function CalculatorInner() {
               </div>
             )}
 
+            {/* Weather Delay Notice within active 7 km zone */}
+            {!isOutOfZone && weatherPolicy.isBadWeather && (
+              <div className="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+                <span>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+                <span>
+                  <strong>Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Advisory:</strong> Express dispatch is active within 0–{effectiveMaxRadiusKm} km with an expected +15–20 min extra transit time.
+                </span>
+              </div>
+            )}
+
             {/* Out of zone note */}
             {isOutOfZone && (
               <div className="mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm">
-                <strong>📍 Walk-In Counter Pickup at Malabagh Farm:</strong> This location is beyond our 16 km express delivery perimeter. You are warmly welcome to visit our Malabagh farm tanks to pick up live catch directly with ZERO delivery fee!
+                {isWeatherHoldOut ? (
+                  <>
+                    <strong>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond {effectiveMaxRadiusKm} km:</strong> Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond {effectiveMaxRadiusKm} km (~{distance.toFixed(1)} km). Please check back once weather clears, or visit our Malabagh Farm Live Vending Center for walk-in pickup with ZERO delivery fee!
+                  </>
+                ) : (
+                  <>
+                    <strong>📍 Walk-In Counter Pickup at Malabagh Farm:</strong> This location is beyond our 16 km express delivery perimeter. You are warmly welcome to visit our Malabagh farm tanks to pick up live catch directly with ZERO delivery fee!
+                  </>
+                )}
               </div>
             )}
           </div>
