@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
 import { getLiveAquariumStock } from "@/lib/aquariumStock";
 import { evaluateDeliveryZone } from "@/lib/deliveryZones";
+import { getEffectivePerimeterKm } from "@/lib/weatherPolicy";
 import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 import { cashfreeFetch, getCashfreeMode, normalizeIndianPhone } from "@/lib/cashfree";
 
@@ -222,24 +223,34 @@ export async function POST(request: Request) {
       const weatherPolicy = await getEffectiveServerWeatherPolicy({
         rawPolicyValue: settingsMap.weather_delivery_policy,
       });
+      const isScheduledAdvance = Boolean(!hours.isOpen || isScheduledOrder);
+      const perimeter = getEffectivePerimeterKm(weatherPolicy, new Date(), {
+        isScheduledAdvance,
+        storeIsOpen: hours.isOpen,
+      });
 
       const zone = evaluateDeliveryZone({
         localityInput: String(localityInput || ""),
         coords: verifiedLat !== null && verifiedLng !== null ? { lat: verifiedLat, lng: verifiedLng } : null,
         weightKg: totalWeightKg,
-        maxRadiusKm: weatherPolicy.maxRadiusKm,
+        maxRadiusKm: perimeter.maxRadiusKm,
+        cutoffReason: perimeter.reason,
       });
 
       if (!zone.isDeliverable) {
-        const errorMsg = zone.weatherHoldActive
+        const errorMsg = zone.eveningCutoffHoldActive
+          ? `After 5:00 PM IST, same-day express delivery is limited to 0–${perimeter.maxRadiusKm} km (${zone.distanceKm.toFixed(
+              1
+            )} km). Please select Malabagh Farm Pickup until 8:00 PM or order tomorrow morning from 9:00 AM.`
+          : zone.weatherHoldActive
           ? `Due to active ${
               weatherPolicy.condition === "snow" ? "snowfall" : "rain"
             } in Srinagar, express delivery is temporarily paused beyond ${
-              weatherPolicy.maxRadiusKm
+              perimeter.maxRadiusKm
             } km (${zone.distanceKm.toFixed(
               1
             )} km). Please check back once weather clears, or select Malabagh Farm Pickup.`
-          : `Selected address is outside our ${weatherPolicy.maxRadiusKm} km express delivery perimeter. Please select Malabagh Farm Pickup.`;
+          : `Selected address is outside our ${perimeter.maxRadiusKm} km express delivery perimeter. Please select Malabagh Farm Pickup.`;
         return NextResponse.json({ error: errorMsg }, { status: 400 });
       }
       deliveryFee = zone.deliveryFee;

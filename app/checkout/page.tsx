@@ -39,6 +39,7 @@ import {
 import { resolveLocationFromText } from "@/lib/geolocationEngine";
 import {
   DEFAULT_WEATHER_POLICY,
+  getEffectivePerimeterKm,
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
@@ -493,11 +494,24 @@ export default function CheckoutPage() {
     return items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
   }, [items]);
 
-  const effectiveDeliveryRadiusKm = weatherPolicy.isBadWeather
-    ? Math.min(deliveryRadiusKm, weatherPolicy.maxRadiusKm)
-    : deliveryRadiusKm;
+  const perimeter = useMemo(
+    () =>
+      getEffectivePerimeterKm(weatherPolicy, new Date(), {
+        isScheduledAdvance: !storeStatus.isOpen,
+        storeIsOpen: storeStatus.isOpen,
+      }),
+    [weatherPolicy, storeStatus.isOpen]
+  );
+
+  const effectiveDeliveryRadiusKm = Math.min(deliveryRadiusKm, perimeter.maxRadiusKm);
   const isWeatherHoldBlocked = Boolean(
     weatherPolicy.isBadWeather &&
+      calculatedDistance !== null &&
+      calculatedDistance > effectiveDeliveryRadiusKm
+  );
+  const isEveningCutoffBlocked = Boolean(
+    !weatherPolicy.isBadWeather &&
+      perimeter.eveningCutoffActive &&
       calculatedDistance !== null &&
       calculatedDistance > effectiveDeliveryRadiusKm
   );
@@ -508,8 +522,9 @@ export default function CheckoutPage() {
       localityInput: formData.locality,
       weightKg: totalWeightKg,
       maxRadiusKm: effectiveDeliveryRadiusKm,
+      cutoffReason: perimeter.reason,
     });
-  }, [detectedCoords, formData.locality, totalWeightKg, effectiveDeliveryRadiusKm]);
+  }, [detectedCoords, formData.locality, totalWeightKg, effectiveDeliveryRadiusKm, perimeter.reason]);
 
   const deliveryFee = useMemo(() => {
     if (deliveryMode === "farm_pickup") return 0;
@@ -529,10 +544,12 @@ export default function CheckoutPage() {
       setLocationMsg(
         weatherPolicy.isBadWeather
           ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+          : perimeter.eveningCutoffActive
+          ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
           : `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
       );
     }
-  }, [detectedCoords, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.isDeliverable, deliveryMode, weatherPolicy.isBadWeather, weatherPolicy.condition]);
+  }, [detectedCoords, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.isDeliverable, deliveryMode, weatherPolicy.isBadWeather, weatherPolicy.condition, perimeter.eveningCutoffActive]);
 
   const grandTotal = total + deliveryFee;
 
@@ -836,6 +853,7 @@ export default function CheckoutPage() {
         coords: { lat: cleanLat, lng: cleanLng },
         weightKg: totalWeightKg,
         maxRadiusKm: effectiveDeliveryRadiusKm,
+        cutoffReason: perimeter.reason,
       });
 
       const prefixLabel =
@@ -870,6 +888,7 @@ export default function CheckoutPage() {
                 coords: { lat: cleanLat, lng: cleanLng },
                 weightKg: totalWeightKg,
                 maxRadiusKm: effectiveDeliveryRadiusKm,
+                cutoffReason: perimeter.reason,
               });
               if (roadD <= effectiveDeliveryRadiusKm && evalLive.isDeliverable) {
                 setDeliveryMode("under5");
@@ -885,6 +904,8 @@ export default function CheckoutPage() {
                 setLocationMsg(
                   weatherPolicy.isBadWeather
                     ? `${roadD.toFixed(1)} km road • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+                    : perimeter.eveningCutoffActive
+                    ? `${roadD.toFixed(1)} km road • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
                     : `${roadD.toFixed(1)} km road • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
                 );
               }
@@ -897,6 +918,8 @@ export default function CheckoutPage() {
         setLocationMsg(
           weatherPolicy.isBadWeather
             ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+            : perimeter.eveningCutoffActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
             : `${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
         );
       }
@@ -1117,6 +1140,7 @@ export default function CheckoutPage() {
         coords: detectedCoords,
         weightKg: totalWeightKg,
         maxRadiusKm: effectiveDeliveryRadiusKm,
+        cutoffReason: perimeter.reason,
       });
       if (dist <= effectiveDeliveryRadiusKm && evalRes.isDeliverable) {
         setDeliveryMode("under5");
@@ -1134,6 +1158,8 @@ export default function CheckoutPage() {
         setLocationMsg(
           weatherPolicy.isBadWeather
             ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
+            : perimeter.eveningCutoffActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
             : `${dist.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
         );
       }
@@ -1225,15 +1251,17 @@ export default function CheckoutPage() {
       alert("Please auto-detect your delivery location using device GPS or select your Srinagar delivery area first.");
       return;
     }
-    if (deliveryMode === "unavailable" && (!allowOutsideRadius || isWeatherHoldBlocked)) {
+    if (deliveryMode === "unavailable" && (!allowOutsideRadius || isWeatherHoldBlocked || isEveningCutoffBlocked)) {
       phCapture("checkout_location_blocked", {
-        reason: isWeatherHoldBlocked ? "weather_hold_radius" : "out_of_radius",
+        reason: isWeatherHoldBlocked ? "weather_hold_radius" : isEveningCutoffBlocked ? "evening_cutoff_7km" : "out_of_radius",
         distance_km: calculatedDistance ? Number(calculatedDistance.toFixed(1)) : null,
         cart_total: grandTotal,
       });
       alert(
         isWeatherHoldBlocked
           ? `Due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond ${effectiveDeliveryRadiusKm} km. Please check back when weather clears or select Malabagh Farm Pickup.`
+          : isEveningCutoffBlocked
+          ? `After 5:00 PM IST, same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km. Please select Malabagh Farm Pickup until 8:00 PM or order tomorrow morning from 9:00 AM.`
           : `We currently deliver fresh catch only within ${effectiveDeliveryRadiusKm}km of Urban Trout Farm, Srinagar.`
       );
       return;
@@ -3213,12 +3241,18 @@ export default function CheckoutPage() {
                           <strong className="text-red-400 block font-semibold text-sm">
                             {isWeatherHoldBlocked
                               ? `${weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond ${effectiveDeliveryRadiusKm} km — Self-Pickup Open:`
+                              : isEveningCutoffBlocked
+                              ? `🕔 5:00 PM Evening Cutoff (0–${effectiveDeliveryRadiusKm} km Express Only) — Self-Pickup Open:`
                               : "🏪 Live Vending Center Self-Pickup Available:"}
                           </strong>
                           <p className="text-slate-300">
                             {isWeatherHoldBlocked ? (
                               <>
                                 Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, rider dispatch is temporarily limited to 0–{effectiveDeliveryRadiusKm} km for safety. Please check back once weather clears, or pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
+                              </>
+                            ) : isEveningCutoffBlocked ? (
+                              <>
+                                After 5:00 PM IST, same-day express dispatch is limited to 0–{effectiveDeliveryRadiusKm} km from Malabagh. You can order tomorrow morning from 9:00 AM (0–16 km open), or pick up freshly harvested catch until 8:00 PM today directly from our Live Trout Vending Center:
                               </>
                             ) : (
                               <>

@@ -228,7 +228,7 @@ export const SRINAGAR_LOCALITY_CATALOG: LocalityData[] = [
   { name: "Athwajan", aliases: ["athwajan"], lat: 34.0320, lng: 74.8700, pincode: "190004", distKm: 13.5, tier: "zone4", minKgFree: 5 },
   { name: "Bagh-e-Mehtab", aliases: ["bagh-e-mehtab", "baghi mehtab"], lat: 34.0200, lng: 74.7950, pincode: "190019", distKm: 14.0, tier: "zone4b", minKgFree: 6 },
   { name: "Rangreth", aliases: ["rangreth", "sidco rangreth"], lat: 34.0050, lng: 74.7900, pincode: "190007", distKm: 15.5, tier: "zone4b", minKgFree: 6 },
-  { name: "HMT / Zainakote", aliases: ["hmt", "zainakote", "mustafabad"], lat: 34.1000, lng: 74.7300, pincode: "190012", distKm: 15.0, tier: "zone4b", minKgFree: 6 },
+  { name: "HMT / Zainakote / Umerabad", aliases: ["hmt", "zainakote", "zainakoot", "umerabad", "umarabad", "mustafabad"], lat: 34.1000, lng: 74.7300, pincode: "190012", distKm: 13.5, tier: "zone4", minKgFree: 5 },
 
   // ─── OUT OF ZONE (> 16.0 km & Outer Districts — Counter Pickup) ───
   { name: "Ganderbal District", aliases: ["ganderbal", "ganderbal town", "beehama", "duderhama", "saloora", "tullamulla", "kangan", "wayil", "manigam", "safapora"], lat: 34.2160, lng: 74.7780, pincode: "191201", distKm: 12.0, tier: "out_of_zone", minKgFree: 0 },
@@ -300,6 +300,7 @@ export interface DeliveryCheckResult {
   savingsAmount?: number;
   maxRadiusKm?: number;
   weatherHoldActive?: boolean;
+  eveningCutoffHoldActive?: boolean;
 }
 
 /**
@@ -323,8 +324,9 @@ export function evaluateDeliveryZone(params: {
   weightKg?: number;
   now?: Date;
   maxRadiusKm?: number;
+  cutoffReason?: "clear" | "weather" | "evening_cutoff";
 }): DeliveryCheckResult {
-  const { localityInput = "", coords, weightKg = 2, now, maxRadiusKm } = params;
+  const { localityInput = "", coords, weightKg = 2, now, maxRadiusKm, cutoffReason } = params;
   const effectiveMaxRadius =
     typeof maxRadiusKm === "number" && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
       ? Math.min(16.0, maxRadiusKm)
@@ -360,11 +362,13 @@ export function evaluateDeliveryZone(params: {
     isDeliverable = false;
   }
 
-  // Determine tier based on exact distance AND resolved deliverability (tightened if weather hold active)
-  const weatherHoldActive = Boolean(
+  // Determine tier based on exact distance AND resolved deliverability (tightened if weather hold or 5 PM cutoff active)
+  const restrictedOut = Boolean(
     isDeliverable && effectiveMaxRadius < 16.0 && dist > effectiveMaxRadius
   );
-  if (weatherHoldActive) {
+  const eveningCutoffHoldActive = Boolean(restrictedOut && cutoffReason === "evening_cutoff");
+  const weatherHoldActive = Boolean(restrictedOut && !eveningCutoffHoldActive);
+  if (restrictedOut) {
     isDeliverable = false;
   }
 
@@ -518,6 +522,9 @@ export function evaluateDeliveryZone(params: {
     deliveryMessage = isRush && fee > 0
       ? `Deliverable within 2 hours to your shared GPS location. Included on 6 kg+, ₹69 flat on 5 kg, or ₹${fee} express delivery fee for ${effectiveKg} kg (includes ₹40 evening rush surcharge 3–8 PM).`
       : `Deliverable within 2 hours to your shared GPS location in food-grade biodegradable polythene (0% ice). Included on 6 kg+, ₹69 flat on 5 kg, or express delivery fee (₹139 for 4 kg / ₹169 for 3 kg / ₹189 for 2 kg minimum).`;
+  } else if (eveningCutoffHoldActive) {
+    statusHeadline = `🕔 5:00 PM Evening Cutoff — 0–${effectiveMaxRadius} km Same-Day Express Only (~${dist.toFixed(1)} km)`;
+    deliveryMessage = `After 5:00 PM IST, same-day express delivery is limited to 0–${effectiveMaxRadius} km from Malabagh (~${dist.toFixed(1)} km is outside the evening window). You can visit our Live Vending Center in Malabagh until 8:00 PM or order tomorrow morning from 9:00 AM!`;
   } else if (weatherHoldActive) {
     statusHeadline = `🌧️ Weather Delivery Hold Beyond ${effectiveMaxRadius} km (~${dist.toFixed(1)} km)`;
     deliveryMessage = `Due to active bad weather in Srinagar, express delivery is temporarily paused beyond ${effectiveMaxRadius} km (~${dist.toFixed(1)} km). Please check back once weather clears, or pick up fresh live catch directly from our Live Vending Center in Malabagh!`;
@@ -545,5 +552,6 @@ export function evaluateDeliveryZone(params: {
     savingsAmount,
     maxRadiusKm: effectiveMaxRadius,
     weatherHoldActive,
+    eveningCutoffHoldActive,
   };
 }

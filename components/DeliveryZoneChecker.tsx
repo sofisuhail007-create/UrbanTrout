@@ -13,6 +13,7 @@ import {
 } from "@/lib/deliveryZones";
 import {
   DEFAULT_WEATHER_POLICY,
+  getEffectivePerimeterKm,
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
@@ -27,9 +28,15 @@ export default function DeliveryZoneChecker() {
   const [activeZoneTab, setActiveZoneTab] = useState<"all" | "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone">("all");
   const [checkResult, setCheckResult] = useState<DeliveryCheckResult | null>(null);
   const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
+  const [storeIsOpen, setStoreIsOpen] = useState(true);
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastCheckInputRef = useRef<{ localityInput?: string; coords?: { lat: number; lng: number } } | null>(null);
+
+  const perimeter = useMemo(
+    () => getEffectivePerimeterKm(weatherPolicy, new Date(), { storeIsOpen }),
+    [weatherPolicy, storeIsOpen]
+  );
 
   useEffect(() => {
     fetch("/api/store-status", { cache: "no-store" })
@@ -37,13 +44,17 @@ export default function DeliveryZoneChecker() {
       .then((data) => {
         if (data?.weatherPolicy) {
           const parsed = parseWeatherPolicy(data.weatherPolicy);
+          const nextOpen = typeof data.isOpen === "boolean" ? data.isOpen : true;
           setWeatherPolicy(parsed);
+          setStoreIsOpen(nextOpen);
+          const nextPerim = getEffectivePerimeterKm(parsed, new Date(), { storeIsOpen: nextOpen });
           if (lastCheckInputRef.current) {
             setCheckResult(
               evaluateDeliveryZone({
                 ...lastCheckInputRef.current,
                 weightKg: 2,
-                maxRadiusKm: parsed.maxRadiusKm,
+                maxRadiusKm: nextPerim.maxRadiusKm,
+                cutoffReason: nextPerim.reason,
               })
             );
           }
@@ -100,7 +111,8 @@ export default function DeliveryZoneChecker() {
     const res = evaluateDeliveryZone({
       localityInput: loc.name,
       weightKg: 2,
-      maxRadiusKm: weatherPolicy.maxRadiusKm,
+      maxRadiusKm: perimeter.maxRadiusKm,
+      cutoffReason: perimeter.reason,
     });
     setCheckResult(res);
   };
@@ -116,7 +128,8 @@ export default function DeliveryZoneChecker() {
       const res = evaluateDeliveryZone({
         localityInput: query,
         weightKg: 2,
-        maxRadiusKm: weatherPolicy.maxRadiusKm,
+        maxRadiusKm: perimeter.maxRadiusKm,
+        cutoffReason: perimeter.reason,
       });
       setCheckResult(res);
       setIsSearching(false);
@@ -138,7 +151,8 @@ export default function DeliveryZoneChecker() {
         const res = evaluateDeliveryZone({
           coords: { lat: latitude, lng: longitude },
           weightKg: 2,
-          maxRadiusKm: weatherPolicy.maxRadiusKm,
+          maxRadiusKm: perimeter.maxRadiusKm,
+          cutoffReason: perimeter.reason,
         });
         setQuery(res.localityDisplayName);
         setCheckResult(res);
@@ -181,7 +195,12 @@ export default function DeliveryZoneChecker() {
                 {weatherPolicy.isBadWeather ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-                    {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{weatherPolicy.maxRadiusKm} km Express (+15–20m)
+                    {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{perimeter.maxRadiusKm} km Express (+15–20m)
+                  </span>
+                ) : perimeter.eveningCutoffActive ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                    5 PM Evening Cutoff: 0–7 km Same-Day Express
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">

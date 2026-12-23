@@ -12,6 +12,7 @@ import deliveryZoneDb from "@/lib/delivery_zone_db.json";
 import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
 import {
   DEFAULT_WEATHER_POLICY,
+  getEffectivePerimeterKm,
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
@@ -181,6 +182,7 @@ function CalculatorInner() {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
+  const [storeIsOpen, setStoreIsOpen] = useState(true);
 
   useEffect(() => {
     fetch("/api/store-status", { cache: "no-store" })
@@ -188,6 +190,9 @@ function CalculatorInner() {
       .then((data) => {
         if (data?.weatherPolicy) {
           setWeatherPolicy(parseWeatherPolicy(data.weatherPolicy));
+        }
+        if (typeof data?.isOpen === "boolean") {
+          setStoreIsOpen(data.isOpen);
         }
       })
       .catch(() => {});
@@ -455,10 +460,12 @@ function CalculatorInner() {
 
   // Active calculations
   const distance = selectedPlace?.distKm ?? 7.2;
-  const effectiveMaxRadiusKm = weatherPolicy.maxRadiusKm;
+  const perimeter = getEffectivePerimeterKm(weatherPolicy, new Date(), { storeIsOpen });
+  const effectiveMaxRadiusKm = perimeter.maxRadiusKm;
   const isWeatherHoldOut = weatherPolicy.isBadWeather && distance > effectiveMaxRadiusKm;
+  const isEveningCutoffHoldOut = !weatherPolicy.isBadWeather && perimeter.eveningCutoffActive && distance > effectiveMaxRadiusKm;
   const rawTier = selectedPlace?.tier ?? "zone3";
-  const tier = isWeatherHoldOut ? "out_of_zone" : rawTier;
+  const tier = (isWeatherHoldOut || isEveningCutoffHoldOut) ? "out_of_zone" : rawTier;
   const isOutOfZone = tier === "out_of_zone";
 
   const ratePerKg = PRICE_CLEANED;
@@ -510,6 +517,8 @@ function CalculatorInner() {
     out_of_zone: {
       label: isWeatherHoldOut
         ? `Weather Hold (> ${effectiveMaxRadiusKm} km)`
+        : isEveningCutoffHoldOut
+        ? `5 PM Cutoff (> ${effectiveMaxRadiusKm} km)`
         : "Outside Express Zone (> 16 km)",
       color: "#f87171",
       bg: "rgba(248, 113, 113, 0.12)",
@@ -984,6 +993,10 @@ function CalculatorInner() {
                 {isWeatherHoldOut ? (
                   <>
                     <strong>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond {effectiveMaxRadiusKm} km:</strong> Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond {effectiveMaxRadiusKm} km (~{distance.toFixed(1)} km). Please check back once weather clears, or visit our Malabagh Farm Live Vending Center for walk-in pickup with ZERO delivery fee!
+                  </>
+                ) : isEveningCutoffHoldOut ? (
+                  <>
+                    <strong>🕔 5:00 PM Evening Delivery Cutoff Beyond {effectiveMaxRadiusKm} km:</strong> After 5:00 PM IST, same-day express dispatch is limited to 0–{effectiveMaxRadiusKm} km (~{distance.toFixed(1)} km is outside the evening window). You can visit our Malabagh Live Vending Center until 8:00 PM today or book tomorrow morning from 9:00 AM!
                   </>
                 ) : (
                   <>

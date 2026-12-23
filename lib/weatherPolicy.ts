@@ -17,6 +17,47 @@ export interface WeatherDeliveryPolicy {
 
 export const CLEAR_DELIVERY_RADIUS_KM = 16;
 export const WEATHER_RESTRICT_RADIUS_KM = 7;
+export const EVENING_CUTOFF_RADIUS_KM = 7;
+export const EVENING_CUTOFF_HOUR_IST = 17;
+
+export function isEvening7KmCutoffIst(now?: Date): boolean {
+  const utcMs = (now ?? new Date()).getTime();
+  const istDate = new Date(utcMs + (5 * 60 + 30) * 60 * 1000);
+  const hour = istDate.getUTCHours();
+  return hour >= EVENING_CUTOFF_HOUR_IST && hour < 20;
+}
+
+export function getEffectivePerimeterKm(
+  policy: WeatherDeliveryPolicy,
+  now?: Date,
+  opts?: { isScheduledAdvance?: boolean; storeIsOpen?: boolean }
+): {
+  maxRadiusKm: number;
+  reason: "clear" | "weather" | "evening_cutoff";
+  eveningCutoffActive: boolean;
+} {
+  if (policy.isBadWeather) {
+    return {
+      maxRadiusKm: policy.maxRadiusKm || WEATHER_RESTRICT_RADIUS_KM,
+      reason: "weather",
+      eveningCutoffActive: false,
+    };
+  }
+  const cutoffClock = isEvening7KmCutoffIst(now);
+  const storeAllowsSameDay = opts?.storeIsOpen !== false;
+  if (cutoffClock && storeAllowsSameDay && !opts?.isScheduledAdvance) {
+    return {
+      maxRadiusKm: EVENING_CUTOFF_RADIUS_KM,
+      reason: "evening_cutoff",
+      eveningCutoffActive: true,
+    };
+  }
+  return {
+    maxRadiusKm: CLEAR_DELIVERY_RADIUS_KM,
+    reason: "clear",
+    eveningCutoffActive: false,
+  };
+}
 
 export const DEFAULT_WEATHER_POLICY: WeatherDeliveryPolicy = {
   mode: "auto",
