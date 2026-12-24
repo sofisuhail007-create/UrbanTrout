@@ -591,7 +591,33 @@ export async function POST(request: Request) {
       const slotNote = savedCtx?.is_scheduled && savedCtx?.scheduled_slot
         ? `Scheduled Slot: *${savedCtx.scheduled_date || "Advance"} (${savedCtx.scheduled_slot})*`
         : "Express delivery within *90–120 minutes* to your shared GPS location";
-      const waMsg = `✅ *Order Confirmed & Paid!* 🐟\n\nThank you! Your payment of *₹${amount.toLocaleString("en-IN")}* via Cashfree has been verified.\n\n• *Order Ref:* #${displayOrderRef}\n• *Items:* ${itemsSummary}\n• *Status:* Fresh live harvest initiated (${slotNote})\n• *Txn ID:* ${cfPaymentId}\n\nThank you for choosing Urban Trout Aquaculture!`;
+      const parsedQtyMatch = String(itemsSummary || "").match(/(\d+(?:\.\d+)?)\s*kg/i);
+      const webWeightKg = parsedQtyMatch ? parseFloat(parsedQtyMatch[1]) : null;
+      const isWholeWeb = /\bwhole\b/i.test(itemsSummary || "");
+      const webDeliveryFee = Number(savedCtx?.delivery_fee || 0);
+      const webWholeFishAmt = webWeightKg ? Math.round(webWeightKg * 540) : null;
+      const webCleanAmt = !isWholeWeb && webWeightKg ? Math.round(webWeightKg * 40) : null;
+      const webPriceLines = webWeightKg
+        ? `\n• *Whole Fish Rate (₹540/kg):* ₹${webWholeFishAmt!.toLocaleString("en-IN")}` +
+          (!isWholeWeb ? `\n• *Cleaning & Chef-Cut Charges (₹40/kg):* ₹${webCleanAmt!.toLocaleString("en-IN")}` : "")
+        : `\n• *Whole Fish Rate:* ₹540/kg${!isWholeWeb ? `\n• *Cleaning & Chef-Cut Charges:* ₹40/kg (₹580/kg)` : ""}`;
+      const webDeliveryLine = `\n• *Delivery (${savedCtx?.locality || "Srinagar"}):* ${
+        webDeliveryFee > 0 ? `₹${webDeliveryFee.toLocaleString("en-IN")} (Express, 0% Ice)` : "FREE (Express, 0% Ice)"
+      }`;
+      const netMn = webWeightKg ? Number((webWeightKg * 0.8).toFixed(2)) : null;
+      const netMx = webWeightKg ? Number((webWeightKg * 0.85).toFixed(2)) : null;
+      const netSpan = netMn && netMx ? `yielding ~${netMn}–${netMx} kg net pan-ready steaks` : `(~800–850g net pan-ready steaks per kg live)`;
+      const webDisclaimer = !isWholeWeb
+        ? `\n\n⚖️ _Disclaimer (Live Weight & Visceral Loss): Trout is weighed live before cleaning (₹540/kg whole fish + ₹40/kg cleaning & cut). Gutting, descaling & gill removal removes ~15–20% natural visceral weight, ${netSpan} • Packed fresh in food-grade bio-polythene (0% ice)._`
+        : `\n\n📦 _Whole live-harvest trout weighed at ₹540/kg • Packed fresh in food-grade biodegradable polythene (0% ice)._`;
+
+      const waMsg =
+        `✅ *Order Confirmed & Paid!* 🐟\n\nThank you! Your payment of *₹${amount.toLocaleString("en-IN")}* via Cashfree has been verified.\n\n` +
+        `🧾 *ORDER SUMMARY (#${displayOrderRef})*\n` +
+        `• *Items:* ${itemsSummary}${webPriceLines}${webDeliveryLine}\n` +
+        `• *Total Paid:* *₹${amount.toLocaleString("en-IN")}*\n` +
+        `• *Status:* Fresh live harvest initiated (${slotNote})\n` +
+        `• *Txn ID:* ${cfPaymentId}${webDisclaimer}\n\nThank you for choosing Urban Trout Aquaculture!`;
 
       backgroundTasks.push(
         enqueueWhatsAppDispatch({
