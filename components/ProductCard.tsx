@@ -7,13 +7,54 @@ import { useCart } from "@/context/CartContext";
 import { Product } from "@/lib/data";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 
-export default function ProductCard({ p }: { p: Product }) {
+export default function ProductCard({
+  p,
+  deliveriesPaused = false,
+  pauseMode = "auto",
+  pauseReason = null,
+}: {
+  p: Product;
+  deliveriesPaused?: boolean;
+  pauseMode?: string;
+  pauseReason?: string | null;
+}) {
   const { addItem } = useCart();
   const effectiveMin = Math.max(1, Number(p.minQuantity) || 1);
   const maxStock = p.stockKg !== undefined ? Math.max(0, Math.floor(p.stockKg)) : 99;
   const isOutOfStock = (p.stockKg !== undefined && p.stockKg <= 0) || (maxStock < effectiveMin);
   const [qty, setQty] = useState(() => Math.min(maxStock, effectiveMin));
   const [added, setAdded] = useState(false);
+  const [pauseState, setPauseState] = useState({
+    paused: Boolean(deliveriesPaused),
+    mode: pauseMode,
+    reason: pauseReason,
+  });
+
+  useEffect(() => {
+    setPauseState({
+      paused: Boolean(deliveriesPaused),
+      mode: pauseMode,
+      reason: pauseReason,
+    });
+  }, [deliveriesPaused, pauseMode, pauseReason]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/store-status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.weatherPolicy) return;
+        setPauseState({
+          paused: Boolean(data.weatherPolicy.deliveriesPaused || data.effectiveMaxRadiusKm === 0),
+          mode: String(data.weatherPolicy.mode || "auto"),
+          reason: data.weatherPolicy.pauseReason || null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (p.minQuantity) {
@@ -23,7 +64,7 @@ export default function ProductCard({ p }: { p: Product }) {
   }, [p.minQuantity, maxStock]);
 
   const handleAdd = () => {
-    if (isOutOfStock) return;
+    if (isOutOfStock || pauseState.paused) return;
     addItem({
       id: p.id,
       name: p.name,
@@ -222,17 +263,65 @@ export default function ProductCard({ p }: { p: Product }) {
           <CleanedWeightDisclosure variant="badge" weightKg={qty} ratePerKg={p.price} />
         )}
 
-        {/* Fresh Delivery Reassurance */}
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
-          <span>🛵</span>
-          <span>Express Fresh Delivery (16km Srinagar Zone)</span>
-        </div>
+        {/* Fresh Delivery Reassurance OR Paused Notice */}
+        {pauseState.paused ? (
+          <div className={`flex items-center gap-1.5 text-[11px] font-bold ${pauseState.mode === "snow_halt" ? "text-rose-300" : "text-amber-300"}`}>
+            <span>{pauseState.mode === "snow_halt" ? "❄️" : "⏸️"}</span>
+            <span>Express Delivery &amp; Online Ordering Paused</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
+            <span>🛵</span>
+            <span>Express Fresh Delivery (16km Srinagar Zone)</span>
+          </div>
+        )}
 
         {/* Divider */}
         <div style={{ height: "1px", background: "rgba(61,74,83,0.5)" }} />
 
-        {/* Qty + Add to Cart — OR — Closed / Out of Stock state */}
-        {!isOpen ? (
+        {/* Qty + Add to Cart — OR — Paused / Closed / Out of Stock state */}
+        {pauseState.paused ? (
+          <div
+            className="space-y-2.5 p-3.5 rounded-xl"
+            style={{
+              background: pauseState.mode === "snow_halt" ? "rgba(239,68,68,0.08)" : "rgba(245,158,11,0.08)",
+              border: pauseState.mode === "snow_halt" ? "1px solid rgba(248,113,113,0.35)" : "1px solid rgba(251,191,36,0.35)",
+            }}
+          >
+            <p
+              style={{
+                fontFamily: '"Space Grotesk", sans-serif',
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: pauseState.mode === "snow_halt" ? "#fda4af" : "#fcd34d",
+                margin: 0,
+              }}
+            >
+              {pauseState.mode === "snow_halt"
+                ? "❄️ Heavy Snowfall — Add to Cart & Delivery Paused"
+                : "⏸️ Express Delivery & Add to Cart Temporarily Paused"}
+            </p>
+            <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.73rem", color: "#cbd5e1", margin: 0, lineHeight: 1.5 }}>
+              {pauseState.reason ? `${pauseState.reason}. ` : ""}
+              Visit our <strong style={{ color: "#6ee7b7" }}>Live Vending Center in Malabagh (9 AM – 8 PM Daily)</strong> for instant walk-in counter pickup.
+            </p>
+            <a
+              href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all"
+              style={{
+                fontFamily: '"Space Grotesk", sans-serif',
+                background: "rgba(16,185,129,0.14)",
+                border: "1px solid rgba(16,185,129,0.35)",
+                color: "#6ee7b7",
+                textDecoration: "none",
+              }}
+            >
+              <span>📍</span> Visit Malabagh Live Counter
+            </a>
+          </div>
+        ) : !isOpen ? (
           /* ── Store Closed: Schedule Pre-Order Mode ── */
           <div className="space-y-2.5">
             <div

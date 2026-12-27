@@ -519,37 +519,60 @@ export default async function DynamicProductPage({ params }: Props) {
 
             {/* Add to cart */}
             <div>
-              {/* Express Delivery Callout Banner */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  padding: "10px 14px",
-                  background: "rgba(16,185,129,0.12)",
-                  border: "1px solid rgba(16,185,129,0.35)",
-                  borderRadius: "12px",
-                  marginBottom: "1.25rem",
-                }}
-              >
-                <span style={{ fontSize: "18px" }}>🛵</span>
-                <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.82rem", color: "#a7f3d0", margin: 0, fontWeight: 600 }}>
-                  <strong style={{ color: "#34d399" }}>Pin-Point Express Delivery</strong> across Srinagar (16km Zone). Harvested live to order, packed in food-grade biodegradable polythene (0% ice), &amp; delivered to your shared GPS pin within 2 hours.
-                </p>
-              </div>
+              {/* Express Delivery OR Paused Callout Banner */}
+              {weatherPolicy.deliveriesPaused ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "10px 14px",
+                    background: weatherPolicy.mode === "snow_halt" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)",
+                    border: weatherPolicy.mode === "snow_halt" ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
+                    borderRadius: "12px",
+                    marginBottom: "1.25rem",
+                  }}
+                >
+                  <span style={{ fontSize: "18px" }}>{weatherPolicy.mode === "snow_halt" ? "❄️" : "⏸️"}</span>
+                  <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.82rem", color: "#e2e8f0", margin: 0, fontWeight: 600 }}>
+                    <strong style={{ color: weatherPolicy.mode === "snow_halt" ? "#fda4af" : "#fcd34d" }}>Express Deliveries &amp; Online Ordering Paused</strong> —{" "}
+                    {weatherPolicy.pauseReason || "Express deliveries are paused right now"}. Visit our Malabagh Live Counter (9 AM – 8 PM Daily) for walk-in pickup!
+                  </p>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "10px 14px",
+                    background: "rgba(16,185,129,0.12)",
+                    border: "1px solid rgba(16,185,129,0.35)",
+                    borderRadius: "12px",
+                    marginBottom: "1.25rem",
+                  }}
+                >
+                  <span style={{ fontSize: "18px" }}>🛵</span>
+                  <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.82rem", color: "#a7f3d0", margin: 0, fontWeight: 600 }}>
+                    <strong style={{ color: "#34d399" }}>Pin-Point Express Delivery</strong> across Srinagar (16km Zone). Harvested live to order, packed in food-grade biodegradable polythene (0% ice), &amp; delivered to your shared GPS pin within 2 hours.
+                  </p>
+                </div>
+              )}
 
-              <p
-                style={{
-                  fontFamily: '"Inter", sans-serif',
-                  fontSize: "10px",
-                  letterSpacing: "0.2em",
-                  textTransform: "uppercase",
-                  color: C.outline,
-                  marginBottom: "1rem",
-                }}
-              >
-                Select Quantity (Kg)
-              </p>
+              {!weatherPolicy.deliveriesPaused && (
+                <p
+                  style={{
+                    fontFamily: '"Inter", sans-serif',
+                    fontSize: "10px",
+                    letterSpacing: "0.2em",
+                    textTransform: "uppercase",
+                    color: C.outline,
+                    marginBottom: "1rem",
+                  }}
+                >
+                  Select Quantity (Kg)
+                </p>
+              )}
               <AddToCartButton
                 productId={slug}
                 productName={name}
@@ -559,6 +582,9 @@ export default async function DynamicProductPage({ params }: Props) {
                 image={image}
                 showDynamicPrice={true}
                 minQuantity={minQuantity}
+                deliveriesPaused={Boolean(weatherPolicy.deliveriesPaused)}
+                pauseMode={weatherPolicy.mode}
+                pauseReason={weatherPolicy.pauseReason}
               />
             </div>
 

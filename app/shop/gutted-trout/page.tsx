@@ -430,6 +430,9 @@ export default async function GuttedTroutPage() {
                     showDynamicPrice={true}
                     minQuantity={minQuantity}
                     maxQuantity={aquariumStockKg !== undefined ? Math.floor(aquariumStockKg) : 99}
+                    deliveriesPaused={Boolean(weatherPolicy.deliveriesPaused)}
+                    pauseMode={weatherPolicy.mode}
+                    pauseReason={weatherPolicy.pauseReason}
                   />
                 </>
               ) : !effectiveHoursInfo.isOpen ? (

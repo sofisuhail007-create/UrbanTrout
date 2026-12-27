@@ -2127,80 +2127,149 @@ export default function CheckoutPage() {
 
         {/* ─── Full Delivery Pause OR Scheduled Order Mode Banner ─── */}
         {isAllDeliveriesPaused ? (
-          <div className="max-w-3xl mx-auto mb-8">
+          <div className="max-w-2xl mx-auto mb-8">
             <div
-              className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row items-start sm:items-center gap-4 relative overflow-hidden"
+              className="p-6 sm:p-8 rounded-3xl space-y-5 relative overflow-hidden"
               style={{
                 background: isSnowHaltActive
                   ? "linear-gradient(135deg, rgba(239,68,68,0.16) 0%, rgba(14,165,233,0.10) 50%, rgba(16,33,44,0.95) 100%)"
                   : "linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(16,33,44,0.95) 100%)",
                 border: isSnowHaltActive
-                  ? "1px solid rgba(248,113,113,0.45)"
-                  : "1px solid rgba(251,191,36,0.45)",
-                boxShadow: "0 8px 30px rgba(0,0,0,0.28)",
+                  ? "1.5px solid rgba(248,113,113,0.5)"
+                  : "1.5px solid rgba(251,191,36,0.5)",
+                boxShadow: "0 12px 40px rgba(0,0,0,0.45)",
               }}
             >
-              <div
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
-                style={{
-                  background: isSnowHaltActive ? "rgba(239,68,68,0.18)" : "rgba(245,158,11,0.18)",
-                  border: isSnowHaltActive ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
-                }}
-              >
-                <span className="text-2xl">{isSnowHaltActive ? "❄️" : "⏸️"}</span>
-              </div>
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className={`inline-block w-2.5 h-2.5 rounded-full animate-pulse ${isSnowHaltActive ? "bg-rose-400" : "bg-amber-400"}`} />
-                  <span className={`text-xs uppercase font-extrabold tracking-wider ${isSnowHaltActive ? "text-rose-300" : "text-amber-300"}`}>
-                    All Deliveries &amp; Advance Scheduling Paused
-                  </span>
+              <div className="flex flex-col sm:flex-row items-start gap-4">
+                <div
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                  style={{
+                    background: isSnowHaltActive ? "rgba(239,68,68,0.18)" : "rgba(245,158,11,0.18)",
+                    border: isSnowHaltActive ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
+                  }}
+                >
+                  <span className="text-3xl">{isSnowHaltActive ? "❄️" : "⏸️"}</span>
                 </div>
-                <h4 className="font-bold text-base sm:text-lg text-white mb-1" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                  {isSnowHaltActive
-                    ? "Heavy Snowfall Across Srinagar — Express & Tomorrow Bookings Disabled"
-                    : "Express Deliveries & Tomorrow Bookings Temporarily Paused"}
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  {isSnowHaltActive
-                    ? `Due to ${weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery roads across Srinagar"}, express delivery and advance/tomorrow scheduling are paused for safety. Please check back once weather clears — or select Malabagh Farm Walk-In Pickup (9 AM – 8 PM).`
-                    : `Weather is clear, but express delivery and advance/tomorrow scheduling are temporarily paused (${weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}). Please check back later — or select Malabagh Farm Walk-In Pickup (9 AM – 8 PM).`}
-                </p>
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className={`inline-block w-2.5 h-2.5 rounded-full animate-pulse ${isSnowHaltActive ? "bg-rose-400" : "bg-amber-400"}`} />
+                    <span className={`text-xs uppercase font-extrabold tracking-wider ${isSnowHaltActive ? "text-rose-300" : "text-amber-300"}`}>
+                      All Deliveries &amp; Online Checkout Paused
+                    </span>
+                  </div>
+                  <h1 className="font-bold text-xl sm:text-2xl text-white mb-2" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                    {isSnowHaltActive
+                      ? "Heavy Snowfall Across Srinagar — Online Checkout & Deliveries Paused"
+                      : "Express Deliveries & Online Checkout Temporarily Paused"}
+                  </h1>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    {isSnowHaltActive
+                      ? `Due to ${weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery roads across Srinagar"}, all express home deliveries, advance/tomorrow bookings, and online checkout are temporarily paused for rider safety.`
+                      : `Weather is clear, but all express home deliveries, advance/tomorrow bookings, and online checkout are temporarily paused today (${weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}).`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-500/35 text-xs sm:text-sm text-emerald-100 leading-relaxed">
+                <strong className="text-emerald-300 block mb-1">🐟 Walk-In Counter Open Daily (9:00 AM – 8:00 PM)</strong>
+                Visit our <strong>Live Vending Center in Malabagh</strong> (Near R. P. School Girls Wing) to pick live swimming trout directly from our tanks — zero delivery fee &amp; no 2 kg minimum required!
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                <a
+                  href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl font-bold uppercase tracking-wider text-xs transition-all"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "linear-gradient(135deg, #059669 0%, #10b981 100%)",
+                    color: "#ffffff",
+                    textDecoration: "none",
+                  }}
+                >
+                  <span>📍</span> Malabagh Counter Directions
+                </a>
+                <a
+                  href="https://wa.me/918491006127"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl font-bold uppercase tracking-wider text-xs transition-all"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "rgba(37,211,102,0.12)",
+                    border: "1px solid rgba(37,211,102,0.35)",
+                    color: "#4ade80",
+                    textDecoration: "none",
+                  }}
+                >
+                  <span>💬</span> WhatsApp Team
+                </a>
+                <Link
+                  href="/shop"
+                  className="flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl font-bold uppercase tracking-wider text-xs transition-all"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "rgba(15,23,42,0.7)",
+                    border: "1px solid rgba(100,116,139,0.45)",
+                    color: "#cbd5e1",
+                    textDecoration: "none",
+                  }}
+                >
+                  ← Back to Shop
+                </Link>
               </div>
             </div>
           </div>
         ) : !storeStatus.isOpen && isSchedulingBlocked ? (
-          <div className="max-w-3xl mx-auto mb-8">
+          <div className="max-w-2xl mx-auto mb-8">
             <div
-              className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row items-start sm:items-center gap-4 relative overflow-hidden"
+              className="p-6 sm:p-8 rounded-3xl space-y-5 relative overflow-hidden"
               style={{
                 background: "linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(16,33,44,0.95) 100%)",
-                border: "1px solid rgba(251,191,36,0.45)",
-                boxShadow: "0 8px 30px rgba(0,0,0,0.28)",
+                border: "1.5px solid rgba(251,191,36,0.45)",
+                boxShadow: "0 12px 40px rgba(0,0,0,0.45)",
               }}
             >
-              <div
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
-                style={{
-                  background: "rgba(245,158,11,0.18)",
-                  border: "1px solid rgba(251,191,36,0.4)",
-                }}
-              >
-                <span className="text-2xl">{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
-              </div>
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-                  <span className="text-xs uppercase font-extrabold tracking-wider text-amber-300">
-                    Advance Delivery Scheduling Paused
-                  </span>
+              <div className="flex flex-col sm:flex-row items-start gap-4">
+                <div
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                  style={{
+                    background: "rgba(245,158,11,0.18)",
+                    border: "1px solid rgba(251,191,36,0.4)",
+                  }}
+                >
+                  <span className="text-3xl">{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
                 </div>
-                <h4 className="font-bold text-base sm:text-lg text-white mb-1" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                  Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} — Tomorrow / Future Delivery Scheduling Disabled
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, advance scheduling for tomorrow or upcoming dates is paused while weather remains uncertain. Live express delivery (0–{effectiveDeliveryRadiusKm} km) and Malabagh Farm Pickup operate during open hours (9 AM – 8 PM).
-                </p>
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                    <span className="text-xs uppercase font-extrabold tracking-wider text-amber-300">
+                      Advance Delivery Scheduling Paused
+                    </span>
+                  </div>
+                  <h1 className="font-bold text-xl sm:text-2xl text-white mb-2" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                    Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} — Tomorrow / Future Delivery Scheduling Disabled
+                  </h1>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, advance scheduling for tomorrow or upcoming dates is paused while weather remains uncertain. Live express delivery (0–{effectiveDeliveryRadiusKm} km) and Malabagh Farm Pickup operate during open hours (9 AM – 8 PM).
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                <Link
+                  href="/shop"
+                  className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl font-bold uppercase tracking-wider text-xs transition-all"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "rgba(15,23,42,0.7)",
+                    border: "1px solid rgba(100,116,139,0.45)",
+                    color: "#cbd5e1",
+                    textDecoration: "none",
+                  }}
+                >
+                  ← Back to Shop
+                </Link>
               </div>
             </div>
           </div>
@@ -2248,6 +2317,8 @@ export default function CheckoutPage() {
           </div>
         )}
 
+        {!(isAllDeliveriesPaused || (!storeStatus.isOpen && isSchedulingBlocked)) && (
+        <>
         {/* ─── 3-STAGE PROGRESS STEPPER ─── */}
         <div className="max-w-3xl mx-auto mb-12">
           <div className="flex items-center justify-between relative px-2">
@@ -4191,6 +4262,8 @@ export default function CheckoutPage() {
             </div>
           </aside>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

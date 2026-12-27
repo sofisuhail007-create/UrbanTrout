@@ -320,7 +320,13 @@ export default async function ShopPage() {
         <h2 className="sr-only">Fresh Rainbow Trout Catalog</h2>
         <div className={productList.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
           {productList.map((p) => (
-            <ProductCard key={p.id} p={p} />
+            <ProductCard
+              key={p.id}
+              p={p}
+              deliveriesPaused={Boolean(weatherPolicy.deliveriesPaused)}
+              pauseMode={weatherPolicy.mode}
+              pauseReason={weatherPolicy.pauseReason}
+            />
           ))}
         </div>
       </section>

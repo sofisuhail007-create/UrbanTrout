@@ -18,6 +18,9 @@ type Props = {
   showDynamicPrice?: boolean;
   minQuantity?: number;
   maxQuantity?: number;
+  deliveriesPaused?: boolean;
+  pauseMode?: string;
+  pauseReason?: string | null;
 };
 
 export default function AddToCartButton({
@@ -31,6 +34,9 @@ export default function AddToCartButton({
   showDynamicPrice = false,
   minQuantity = 1,
   maxQuantity = 99,
+  deliveriesPaused = false,
+  pauseMode = "auto",
+  pauseReason = null,
 }: Props) {
   const { addItem } = useCart();
   const effectiveMin = Math.max(1, Number(minQuantity) || 1);
@@ -38,6 +44,37 @@ export default function AddToCartButton({
   const [qty, setQty] = useState(() => Math.min(effectiveMax, effectiveMin));
   const [added, setAdded] = useState(false);
   const [showNutritionModal, setShowNutritionModal] = useState(false);
+  const [pauseState, setPauseState] = useState({
+    paused: Boolean(deliveriesPaused),
+    mode: pauseMode,
+    reason: pauseReason,
+  });
+
+  useEffect(() => {
+    setPauseState({
+      paused: Boolean(deliveriesPaused),
+      mode: pauseMode,
+      reason: pauseReason,
+    });
+  }, [deliveriesPaused, pauseMode, pauseReason]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/store-status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.weatherPolicy) return;
+        setPauseState({
+          paused: Boolean(data.weatherPolicy.deliveriesPaused || data.effectiveMaxRadiusKm === 0),
+          mode: String(data.weatherPolicy.mode || "auto"),
+          reason: data.weatherPolicy.pauseReason || null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (minQuantity) {
@@ -52,6 +89,7 @@ export default function AddToCartButton({
   const nutrition = calculateTroutNutrition(currentQuantity, isGutted);
 
   const handleAdd = () => {
+    if (pauseState.paused) return;
     addItem({
       id: productId,
       name: productName,
@@ -190,69 +228,117 @@ export default function AddToCartButton({
         </div>
       )}
 
-      {/* Quantity selector */}
-      <div className="flex items-center gap-4">
+      {/* Quantity selector OR Paused Notice */}
+      {pauseState.paused ? (
         <div
-          className="flex items-center rounded-xl overflow-hidden"
+          className="p-4 rounded-2xl space-y-3"
           style={{
-            background: "rgba(3,16,24,0.8)",
-            border: "1px solid rgba(61,74,83,0.6)",
+            background: pauseState.mode === "snow_halt" ? "rgba(239,68,68,0.10)" : "rgba(245,158,11,0.10)",
+            border: pauseState.mode === "snow_halt" ? "1.5px solid rgba(248,113,113,0.45)" : "1.5px solid rgba(251,191,36,0.45)",
           }}
         >
-          <button
-            onClick={() => setQty((q) => Math.max(effectiveMin, q - 1))}
-            disabled={qty <= effectiveMin}
-            className="flex items-center justify-center transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ width: "44px", height: "44px", color: "#72ddfd" }}
-            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)")}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
-            aria-label="Decrease quantity"
+          <div className="flex items-start gap-3">
+            <span className="text-xl leading-none">{pauseState.mode === "snow_halt" ? "❄️" : "⏸️"}</span>
+            <div>
+              <p
+                style={{
+                  fontFamily: '"Space Grotesk", sans-serif',
+                  fontSize: "0.95rem",
+                  fontWeight: 800,
+                  color: pauseState.mode === "snow_halt" ? "#fda4af" : "#fcd34d",
+                  margin: "0 0 4px",
+                }}
+              >
+                {pauseState.mode === "snow_halt"
+                  ? "Heavy Snowfall — Online Ordering & Delivery Paused"
+                  : "Express Deliveries & Online Ordering Temporarily Paused"}
+              </p>
+              <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.8rem", color: "#cbd5e1", margin: 0, lineHeight: 1.55 }}>
+                {pauseState.reason ? `${pauseState.reason}. ` : ""}
+                Please check back once weather &amp; roads clear, or visit our <strong style={{ color: "#6ee7b7" }}>Live Vending Center in Malabagh (Open Daily 9 AM – 8 PM)</strong> for instant walk-in pickup.
+              </p>
+            </div>
+          </div>
+          <a
+            href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs transition-all"
+            style={{
+              fontFamily: '"Space Grotesk", sans-serif',
+              background: "rgba(16,185,129,0.16)",
+              border: "1px solid rgba(16,185,129,0.4)",
+              color: "#6ee7b7",
+              textDecoration: "none",
+            }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </button>
+            <span>📍</span> Get Directions to Malabagh Live Counter
+          </a>
+        </div>
+      ) : (
+        <div className="flex items-center gap-4">
+          <div
+            className="flex items-center rounded-xl overflow-hidden"
+            style={{
+              background: "rgba(3,16,24,0.8)",
+              border: "1px solid rgba(61,74,83,0.6)",
+            }}
+          >
+            <button
+              onClick={() => setQty((q) => Math.max(effectiveMin, q - 1))}
+              disabled={qty <= effectiveMin}
+              className="flex items-center justify-center transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ width: "44px", height: "44px", color: "#72ddfd" }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)")}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
+              aria-label="Decrease quantity"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+            <span
+              style={{
+                minWidth: "70px",
+                textAlign: "center",
+                fontFamily: '"Space Grotesk", sans-serif',
+                fontWeight: 700,
+                fontSize: "0.95rem",
+                color: "#dfedf9",
+              }}
+            >
+              {qty} {unit}
+            </span>
+            <button
+              onClick={() => setQty((q) => Math.min(effectiveMax, q + 1))}
+              disabled={qty >= effectiveMax}
+              className="flex items-center justify-center transition-colors duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
+              style={{ width: "44px", height: "44px", color: "#72ddfd" }}
+              onMouseEnter={(e) => {
+                if (qty < effectiveMax) (e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)";
+              }}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
+              aria-label="Increase quantity"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
+
           <span
             style={{
-              minWidth: "70px",
-              textAlign: "center",
-              fontFamily: '"Space Grotesk", sans-serif',
-              fontWeight: 700,
-              fontSize: "0.95rem",
-              color: "#dfedf9",
+              fontFamily: '"Manrope", sans-serif',
+              fontSize: "0.8rem",
+              color: effectiveMin > 1 ? "#72ddfd" : "#6a7782",
+              fontWeight: effectiveMin > 1 ? 600 : 400,
             }}
           >
-            {qty} {unit}
+            Min. {effectiveMin} {unit}
           </span>
-          <button
-            onClick={() => setQty((q) => Math.min(effectiveMax, q + 1))}
-            disabled={qty >= effectiveMax}
-            className="flex items-center justify-center transition-colors duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
-            style={{ width: "44px", height: "44px", color: "#72ddfd" }}
-            onMouseEnter={(e) => {
-              if (qty < effectiveMax) (e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)";
-            }}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
-            aria-label="Increase quantity"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </button>
         </div>
-
-        <span
-          style={{
-            fontFamily: '"Manrope", sans-serif',
-            fontSize: "0.8rem",
-            color: effectiveMin > 1 ? "#72ddfd" : "#6a7782",
-            fontWeight: effectiveMin > 1 ? 600 : 400,
-          }}
-        >
-          Min. {effectiveMin} {unit}
-        </span>
-      </div>
+      )}
 
       {/* Live Fact-Checked Nutrition Yield Pill */}
       {isTroutProduct && (
@@ -328,7 +414,22 @@ export default function AddToCartButton({
       )}
 
       {/* Add to cart button */}
-      {variant === "primary" ? (
+      {pauseState.paused ? (
+        <button
+          type="button"
+          disabled
+          className="w-full rounded-xl font-bold uppercase tracking-widest text-sm cursor-not-allowed opacity-60"
+          style={{
+            height: "52px",
+            fontFamily: '"Space Grotesk", sans-serif',
+            background: "rgba(51,65,85,0.45)",
+            color: "#cbd5e1",
+            border: "1px solid rgba(148,163,184,0.3)",
+          }}
+        >
+          {pauseState.mode === "snow_halt" ? "❄️ Online Ordering Paused (Snowfall)" : "⏸️ Online Ordering Paused"}
+        </button>
+      ) : variant === "primary" ? (
         <button
           onClick={handleAdd}
           className="relative overflow-hidden rounded-xl font-bold uppercase tracking-widest text-sm transition-all duration-200 active:scale-[0.98] w-full"

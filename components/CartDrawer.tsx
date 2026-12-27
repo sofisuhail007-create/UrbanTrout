@@ -18,6 +18,10 @@ export default function CartDrawer() {
   const { isOpen, closeCart, items, removeItem, updateQuantity, total, totalSavings, aquariumStockKg } = useCart();
   const pathname = usePathname();
   const [storeStatus, setStoreStatus] = useState(() => getBusinessHoursInfo());
+  const [deliveriesPaused, setDeliveriesPaused] = useState(false);
+  const [pauseMode, setPauseMode] = useState<string>("auto");
+  const [isBadWeather, setIsBadWeather] = useState(false);
+  const [canScheduleWhenClosed, setCanScheduleWhenClosed] = useState(true);
   const [showNutritionModal, setShowNutritionModal] = useState(false);
 
   const totalTroutKg = items
@@ -48,10 +52,14 @@ export default function CartDrawer() {
             currentISTMinute: 0,
             currentISTDay: 0,
           });
+          setDeliveriesPaused(Boolean(data.weatherPolicy?.deliveriesPaused || data.effectiveMaxRadiusKm === 0));
+          setPauseMode(String(data.weatherPolicy?.mode || "auto"));
+          setIsBadWeather(Boolean(data.weatherPolicy?.isBadWeather));
+          setCanScheduleWhenClosed(data.canSchedule !== false);
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isOpen]);
 
   if (pathname.startsWith("/admin")) return null;
 
@@ -344,23 +352,42 @@ export default function CartDrawer() {
               </div>
             )}
 
-            {/* Delivery Assurance */}
-            <div
-              className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold"
-              style={{
-                background: "rgba(16,185,129,0.12)",
-                border: "1px solid rgba(16,185,129,0.35)",
-                color: "#34d399",
-                fontFamily: '"Space Grotesk", sans-serif',
-              }}
-            >
-              <span className="flex items-center gap-1.5">
-                <span>🛵</span> Delivery (16km Srinagar Zone):
-              </span>
-              <span className="text-[11px] font-black uppercase tracking-wider bg-emerald-500/25 px-2 py-0.5 rounded-full text-emerald-300">
-                FREE TIERS AVAILABLE
-              </span>
-            </div>
+            {/* Delivery Assurance / Pause Status */}
+            {deliveriesPaused ? (
+              <div
+                className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold"
+                style={{
+                  background: pauseMode === "snow_halt" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)",
+                  border: pauseMode === "snow_halt" ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
+                  color: pauseMode === "snow_halt" ? "#fda4af" : "#fcd34d",
+                  fontFamily: '"Space Grotesk", sans-serif',
+                }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span>{pauseMode === "snow_halt" ? "❄️" : "⏸️"}</span> All Express Deliveries Paused
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  Pickup Open
+                </span>
+              </div>
+            ) : (
+              <div
+                className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold"
+                style={{
+                  background: "rgba(16,185,129,0.12)",
+                  border: "1px solid rgba(16,185,129,0.35)",
+                  color: "#34d399",
+                  fontFamily: '"Space Grotesk", sans-serif',
+                }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span>🛵</span> Delivery (16km Srinagar Zone):
+                </span>
+                <span className="text-[11px] font-black uppercase tracking-wider bg-emerald-500/25 px-2 py-0.5 rounded-full text-emerald-300">
+                  FREE TIERS AVAILABLE
+                </span>
+              </div>
+            )}
 
             {/* Subtotal */}
             <div className="flex justify-between items-center pt-0.5">
@@ -381,7 +408,38 @@ export default function CartDrawer() {
             </div>
 
             {/* Store Status Notification */}
-            {!storeStatus.isOpen && (
+            {deliveriesPaused ? (
+              <div
+                className="p-2.5 rounded-xl text-xs flex items-center gap-2.5"
+                style={{
+                  background: pauseMode === "snow_halt" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)",
+                  border: pauseMode === "snow_halt" ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
+                  color: "#e2e8f0",
+                  fontFamily: '"Manrope", sans-serif',
+                }}
+              >
+                <span className="text-base flex-shrink-0">{pauseMode === "snow_halt" ? "❄️" : "⏸️"}</span>
+                <span className="leading-tight font-medium text-[11px]">
+                  Online delivery checkout is paused right now. Visit our{" "}
+                  <strong className="text-emerald-300">Malabagh Live Counter (9 AM – 8 PM)</strong> for walk-in pickup!
+                </span>
+              </div>
+            ) : !storeStatus.isOpen && (isBadWeather || !canScheduleWhenClosed) ? (
+              <div
+                className="p-2.5 rounded-xl text-xs flex items-center gap-2.5"
+                style={{
+                  background: "rgba(245,158,11,0.14)",
+                  border: "1px solid rgba(251,191,36,0.4)",
+                  color: "#fde68a",
+                  fontFamily: '"Manrope", sans-serif',
+                }}
+              >
+                <span className="text-base flex-shrink-0">🌧️</span>
+                <span className="leading-tight font-medium text-[11px]">
+                  Advance scheduling is paused during inclement weather. Please check back during open hours (9 AM – 8 PM)!
+                </span>
+              </div>
+            ) : !storeStatus.isOpen && (
               <div
                 className="p-2.5 rounded-xl text-xs flex items-center gap-2.5"
                 style={{
@@ -398,26 +456,67 @@ export default function CartDrawer() {
               </div>
             )}
 
-            <Link
-              href="/checkout"
-              onClick={closeCart}
-              className="flex items-center justify-center gap-2 w-full font-bold uppercase tracking-widest transition-all active:scale-[0.98]"
-              style={{
-                height: "48px",
-                borderRadius: "12px",
-                background: !storeStatus.isOpen ? "linear-gradient(135deg, #059669 0%, #10b981 100%)" : C.primaryCont,
-                color: !storeStatus.isOpen ? "#ffffff" : C.onPrimCont,
-                fontFamily: '"Space Grotesk", sans-serif',
-                fontSize: "0.82rem",
-                textDecoration: "none",
-                boxShadow: !storeStatus.isOpen ? "0 0 24px rgba(16,185,129,0.4)" : "0 0 24px rgba(58,173,204,0.35)",
-              }}
-            >
-              {!storeStatus.isOpen ? "📅 Schedule Delivery Slot" : "Proceed to Checkout"}
-              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
-              </svg>
-            </Link>
+            {deliveriesPaused || (!storeStatus.isOpen && (isBadWeather || !canScheduleWhenClosed)) ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled
+                  className="flex items-center justify-center gap-2 w-full font-bold uppercase tracking-widest opacity-55 cursor-not-allowed"
+                  style={{
+                    height: "48px",
+                    borderRadius: "12px",
+                    background: "rgba(51,65,85,0.5)",
+                    color: "#cbd5e1",
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    fontSize: "0.78rem",
+                    border: "1px solid rgba(148,163,184,0.3)",
+                  }}
+                >
+                  {deliveriesPaused
+                    ? pauseMode === "snow_halt"
+                      ? "❄️ Online Checkout Paused (Snowfall)"
+                      : "⏸️ Online Checkout Paused"
+                    : "⛔ Advance Scheduling Paused"}
+                </button>
+                <a
+                  href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={closeCart}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl font-bold uppercase tracking-wider text-[11px]"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "rgba(16,185,129,0.14)",
+                    border: "1px solid rgba(16,185,129,0.35)",
+                    color: "#6ee7b7",
+                    textDecoration: "none",
+                  }}
+                >
+                  <span>📍</span> Visit Malabagh Live Counter
+                </a>
+              </div>
+            ) : (
+              <Link
+                href="/checkout"
+                onClick={closeCart}
+                className="flex items-center justify-center gap-2 w-full font-bold uppercase tracking-widest transition-all active:scale-[0.98]"
+                style={{
+                  height: "48px",
+                  borderRadius: "12px",
+                  background: !storeStatus.isOpen ? "linear-gradient(135deg, #059669 0%, #10b981 100%)" : C.primaryCont,
+                  color: !storeStatus.isOpen ? "#ffffff" : C.onPrimCont,
+                  fontFamily: '"Space Grotesk", sans-serif',
+                  fontSize: "0.82rem",
+                  textDecoration: "none",
+                  boxShadow: !storeStatus.isOpen ? "0 0 24px rgba(16,185,129,0.4)" : "0 0 24px rgba(58,173,204,0.35)",
+                }}
+              >
+                {!storeStatus.isOpen ? "📅 Schedule Delivery Slot" : "Proceed to Checkout"}
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                  <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
+                </svg>
+              </Link>
+            )}
           </div>
         )}
       </aside>
