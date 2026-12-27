@@ -6,7 +6,10 @@ import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
-import { supabase } from "@/lib/supabase";
+import ProductImageGallery from "@/components/ProductImageGallery";
+import ProductDetailsExtras from "@/components/ProductDetailsExtras";
+import ProductReviewsSection from "@/components/ProductReviewsSection";
+import { getGoogleReviewsData } from "@/lib/reviews";
 import { getCatalogProducts } from "@/lib/catalog";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getCachedShopCatalogData } from "@/lib/shopCache";
@@ -52,9 +55,10 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function GuttedTroutPage() {
-  const [{ settingsRows, invData, liveStock: liveStockRes }, weatherPolicy] = await Promise.all([
+  const [{ settingsRows, invData, liveStock: liveStockRes }, weatherPolicy, googleReviews] = await Promise.all([
     getCachedShopCatalogData(),
     getEffectiveServerWeatherPolicy(),
+    getGoogleReviewsData(),
   ]);
 
   const settingsMap: Record<string, string> = {};
@@ -63,8 +67,8 @@ export default async function GuttedTroutPage() {
   });
 
   const reviewsData = {
-    rating: parseFloat(settingsMap.google_rating || "4.9") || 4.9,
-    reviewCount: parseInt(settingsMap.google_reviews_count || "49", 10) || 49,
+    rating: Number(googleReviews.rating || parseFloat(settingsMap.google_rating || "4.9") || 4.9),
+    reviewCount: Number(googleReviews.reviewCount || parseInt(settingsMap.google_reviews_count || "68", 10) || 68),
   };
 
   const effectiveHoursInfo = getBusinessHoursInfo(new Date(), {
@@ -228,7 +232,7 @@ export default async function GuttedTroutPage() {
       <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "7rem 1.5rem 5rem" }}>
 
         {/* Breadcrumb */}
-        <div style={{ marginBottom: "2.5rem" }}>
+        <div style={{ marginBottom: "2rem" }}>
           <Link
             href="/shop"
             className="back-link"
@@ -253,87 +257,40 @@ export default async function GuttedTroutPage() {
         </div>
 
         {/* Product Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
 
-          {/* Image Gallery */}
-          <div className="lg:col-span-7 flex flex-col gap-4">
-            {/* Main Image */}
-            <div
-              className="relative overflow-hidden rounded-2xl group"
-              style={{
-                aspectRatio: "4/3",
-                background: C.bgHigh,
-                border: `1px solid rgba(61,74,83,0.5)`,
-              }}
-            >
-              <Image
-                className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-                src="/images/gutted-trout-v2.webp"
-                alt="Fresh Premium Gutted & Chef-Cut Rainbow Trout"
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 58vw"
-              />
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{ background: "linear-gradient(to top, rgba(3,16,24,0.5) 0%, transparent 50%)" }}
-              />
-              {/* Badges */}
-              <div className="absolute bottom-5 left-5 flex gap-2">
-                {["Cleaned & Gutted", "Farm Fresh"].map((badge) => (
-                  <span
-                    key={badge}
-                    style={{
-                      padding: "4px 12px",
-                      background: "rgba(16,33,44,0.85)",
-                      backdropFilter: "blur(12px)",
-                      borderRadius: "6px",
-                      border: "1px solid rgba(114,221,253,0.2)",
-                      fontFamily: '"Inter", sans-serif',
-                      fontSize: "10px",
-                      letterSpacing: "0.15em",
-                      textTransform: "uppercase",
-                      color: C.primary,
-                    }}
-                  >
-                    {badge}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Thumbnails */}
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                "/images/gutted_trout_detail_1_1779973776067.png",
-                "/images/gutted_trout_detail_2_1779973796564.png",
-                "/images/gutted_trout_detail_3_1779973815991.png",
-              ].map((src, i) => (
-                <div
-                  key={i}
-                  className="relative overflow-hidden rounded-xl"
-                  style={{
-                    aspectRatio: "1/1",
-                    background: C.bgHigh,
-                    border: "1px solid rgba(61,74,83,0.4)",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Image
-                    className="object-cover transition-transform duration-500 hover:scale-110"
-                    src={src}
-                    alt={`Gutted Trout detail ${i + 1}`}
-                    fill
-                    sizes="(max-width: 1024px) 33vw, 240px"
-                  />
-                </div>
-              ))}
-            </div>
+          {/* Interactive Image Gallery */}
+          <div className="lg:col-span-7">
+            <ProductImageGallery
+              badges={["Cleaned & Gutted", "Farm Fresh", "0% Ice"]}
+              images={[
+                {
+                  src: "/images/gutted-trout-v2.webp",
+                  alt: "Fresh Premium Gutted & Chef-Cut Rainbow Trout",
+                  caption: "Pan-Ready Chef Steaks",
+                },
+                {
+                  src: "/images/gutted_trout_detail_1_1779973776067.png",
+                  alt: "Fresh Trout Texture and Vibrant Flesh Detail",
+                  caption: "Cold-Water Firm Texture",
+                },
+                {
+                  src: "/images/gutted_trout_detail_2_1779973796564.png",
+                  alt: "Descaled and Professionally Cleaned Steaks",
+                  caption: "100% Machine Descaled",
+                },
+                {
+                  src: "/images/gutted_trout_detail_3_1779973815991.png",
+                  alt: "Hygienic Food-Grade Biodegradable Trout Packaging",
+                  caption: "Food-Grade 0% Ice Pack",
+                },
+              ]}
+            />
           </div>
 
           {/* Product Info */}
-          <div className="lg:col-span-5 flex flex-col gap-7">
-            {/* Category + Title */}
+          <div className="lg:col-span-5 flex flex-col gap-6">
+            {/* Category + Title + Live Google Rating Pill */}
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "0.75rem" }}>
                 <div style={{ width: "24px", height: "1px", background: `rgba(114,221,253,0.5)` }} />
@@ -362,6 +319,23 @@ export default async function GuttedTroutPage() {
               >
                 Fresh Premium Gutted &amp; Chef-Cut{" "}<br />Rainbow Trout
               </h1>
+
+              {/* Clickable Google Rating + Trust Strip */}
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                <a
+                  href="#reviews"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/35 text-xs font-mono transition-all"
+                  style={{ textDecoration: "none" }}
+                >
+                  <span className="text-amber-400 tracking-wide">★★★★★</span>
+                  <strong className="text-amber-200">{Number(reviewsData.rating).toFixed(1)}</strong>
+                  <span className="text-slate-400">({reviewsData.reviewCount} Google Reviews)</span>
+                </a>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono font-semibold text-emerald-300">
+                  <span>❄️</span>
+                  <span>0% Ice Weight</span>
+                </span>
+              </div>
             </div>
 
             {/* Description card */}
@@ -712,6 +686,10 @@ export default async function GuttedTroutPage() {
             </div>
           </div>
         </section>
+
+        <ProductDetailsExtras />
+
+        <ProductReviewsSection reviewsData={googleReviews} />
 
       </div>
     </div>

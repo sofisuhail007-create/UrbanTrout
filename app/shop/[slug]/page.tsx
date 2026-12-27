@@ -5,7 +5,10 @@ import { notFound, redirect } from "next/navigation";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
-import { supabase } from "@/lib/supabase";
+import ProductDetailsExtras from "@/components/ProductDetailsExtras";
+import ProductReviewsSection from "@/components/ProductReviewsSection";
+import { getAquariumDbClient } from "@/lib/aquariumStock";
+import { getGoogleReviewsData } from "@/lib/reviews";
 import { products } from "@/lib/data";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
@@ -32,7 +35,8 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const { data } = await supabase
+  const db = getAquariumDbClient();
+  const { data } = await db
     .from("inventory")
     .select("product_name, price_per_kg")
     .eq("product_id", slug)
@@ -75,9 +79,10 @@ export default async function DynamicProductPage({ params }: Props) {
   }
 
   // Fetch inventory + all product/store/rating settings in ONE parallel batch (no external HTTP blocking)
-  const [{ data: invItem }, { data: settingsRows }, weatherPolicy] = await Promise.all([
-    supabase.from("inventory").select("*").eq("product_id", slug).single(),
-    supabase
+  const db = getAquariumDbClient();
+  const [{ data: invItem }, { data: settingsRows }, weatherPolicy, googleReviews] = await Promise.all([
+    db.from("inventory").select("*").eq("product_id", slug).single(),
+    db
       .from("app_settings")
       .select("key, value")
       .in("key", [
@@ -91,16 +96,17 @@ export default async function DynamicProductPage({ params }: Props) {
         "primary_phone",
       ]),
     getEffectiveServerWeatherPolicy(),
+    getGoogleReviewsData(),
   ]);
 
   const settingsMap: Record<string, string> = {};
-  settingsRows?.forEach((r) => {
+  settingsRows?.forEach((r: any) => {
     if (r.key && r.value !== undefined) settingsMap[r.key] = r.value;
   });
 
   const reviewsData = {
-    rating: parseFloat(settingsMap.google_rating || "4.9") || 4.9,
-    reviewCount: parseInt(settingsMap.google_reviews_count || "49", 10) || 49,
+    rating: Number(googleReviews.rating || parseFloat(settingsMap.google_rating || "4.9") || 4.9),
+    reviewCount: Number(googleReviews.reviewCount || parseInt(settingsMap.google_reviews_count || "68", 10) || 68),
   };
 
   let savedMeta: Record<string, any> = {};
@@ -476,6 +482,23 @@ export default async function DynamicProductPage({ params }: Props) {
               >
                 {name}
               </h1>
+
+              {/* Clickable Google Rating + Trust Strip */}
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                <a
+                  href="#reviews"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/35 text-xs font-mono transition-all"
+                  style={{ textDecoration: "none" }}
+                >
+                  <span className="text-amber-400 tracking-wide">★★★★★</span>
+                  <strong className="text-amber-200">{Number(reviewsData.rating).toFixed(1)}</strong>
+                  <span className="text-slate-400">({reviewsData.reviewCount} Google Reviews)</span>
+                </a>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono font-semibold text-emerald-300">
+                  <span>❄️</span>
+                  <span>0% Ice Weight</span>
+                </span>
+              </div>
             </div>
 
             {/* Description card */}
@@ -640,6 +663,10 @@ export default async function DynamicProductPage({ params }: Props) {
             </div>
           </div>
         </div>
+
+        <ProductDetailsExtras />
+
+        <ProductReviewsSection reviewsData={googleReviews} />
       </div>
     </div>
   );
