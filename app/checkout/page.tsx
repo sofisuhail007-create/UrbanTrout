@@ -193,13 +193,12 @@ function validateLocality(v: string) {
   return "";
 }
 
-function validateHouse(v: string) {
-  if (!v.trim()) return "House / flat / lane number is required.";
+function validateHouse(_v: string) {
   return "";
 }
 
 function validatePincode(v: string) {
-  if (!v.trim()) return "Pin code is required.";
+  if (!v.trim()) return "";
   if (!/^[1-9][0-9]{5}$/.test(v.trim())) return "Enter a valid 6-digit Indian pin code.";
   return "";
 }
@@ -427,6 +426,7 @@ export default function CheckoutPage() {
   }, []);
 
   // ─── Form Data State ───
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
   const [formData, setFormData] = useState({
     fullName: "",
     phone: "",
@@ -1141,7 +1141,15 @@ export default function CheckoutPage() {
     };
     setErrors(newErrors);
 
-    if (Object.values(newErrors).some((err) => err !== "")) {
+    const firstInvalidEntry = (["fullName", "phone", "email", "locality", "house", "pincode"] as const).find(
+      (k) => Boolean(newErrors[k])
+    );
+    if (firstInvalidEntry) {
+      const targetEl = document.querySelector(`[name="${firstInvalidEntry}"]`) as HTMLElement | null;
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.focus({ preventScroll: true });
+      }
       return;
     }
 
@@ -2447,23 +2455,22 @@ export default function CheckoutPage() {
                 if (currentStep === 2) {
                   handleConfirmLocationProceed();
                 } else if (
-                  !needsExactPinConfirmation &&
-                  deliveryMode === "under5" &&
+                  (!needsExactPinConfirmation || deliveryMode === "farm_pickup") &&
+                  (deliveryMode === "under5" || deliveryMode === "farm_pickup") &&
                   formData.fullName &&
-                  formData.phone &&
-                  formData.house
+                  formData.phone
                 ) {
                   setCurrentStep(3);
                 }
               }}
-              disabled={currentStep < 2 || deliveryMode !== "under5" || !formData.phone}
+              disabled={currentStep < 2 || (deliveryMode !== "under5" && deliveryMode !== "farm_pickup") || !formData.phone}
               className="relative z-10 flex items-center gap-2.5 px-4 py-2.5 rounded-full transition-all"
               style={{
                 background: currentStep === 3 ? "#10212c" : "rgba(16,33,44,0.95)",
                 border: currentStep === 3 ? "1.5px solid #72ddfd" : "1px solid rgba(61,74,83,0.6)",
                 boxShadow: currentStep === 3 ? "0 0 20px rgba(114,221,253,0.3)" : "none",
-                opacity: (currentStep === 3 || (deliveryMode === "under5" && formData.phone)) ? 1 : 0.6,
-                cursor: (currentStep === 3 || (deliveryMode === "under5" && formData.phone)) ? "pointer" : "not-allowed",
+                opacity: (currentStep === 3 || ((deliveryMode === "under5" || deliveryMode === "farm_pickup") && formData.phone)) ? 1 : 0.6,
+                cursor: (currentStep === 3 || ((deliveryMode === "under5" || deliveryMode === "farm_pickup") && formData.phone)) ? "pointer" : "not-allowed",
               }}
             >
               <span
@@ -2496,6 +2503,63 @@ export default function CheckoutPage() {
                 </span>
               </div>
             </button>
+          </div>
+        </div>
+
+        {/* ─── MOBILE COLLAPSIBLE ORDER SUMMARY (ABOVE THE FOLD) ─── */}
+        <div className="lg:hidden mb-6">
+          <div
+            className="rounded-2xl overflow-hidden"
+            style={{
+              background: "rgba(16,33,44,0.92)",
+              border: "1px solid rgba(114,221,253,0.28)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setMobileSummaryOpen((o) => !o)}
+              className="w-full px-4 py-3.5 flex items-center justify-between text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="text-base">🛒</span>
+                <div>
+                  <span className="text-xs font-bold text-white block font-['Space_Grotesk']">
+                    {mobileSummaryOpen ? "Hide" : "Show"} Order Summary ({items.length} {items.length === 1 ? "item" : "items"} · {totalTroutKg > 0 ? `${totalTroutKg} Kg` : "Items"})
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-300">
+                    {deliveryMode === "farm_pickup"
+                      ? "Malabagh Pickup (₹0 Fee)"
+                      : deliveryMode === "under5"
+                      ? deliveryFee === 0
+                        ? "Express Delivery Included ✓"
+                        : `+₹${deliveryFee} Express Delivery`
+                      : "Delivery fee checked in Step 2"}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-extrabold text-[#72ddfd] font-['Space_Grotesk']">
+                  ₹{grandTotal.toLocaleString("en-IN")}
+                </span>
+                <span className="text-xs text-cyan-400 font-mono">{mobileSummaryOpen ? "▲" : "▼"}</span>
+              </div>
+            </button>
+            {mobileSummaryOpen && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-800 space-y-2 text-xs text-slate-300">
+                {items.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate">{item.name} × {item.quantity} {item.unit}</span>
+                    <span className="font-bold text-white">₹{(item.price * item.quantity).toLocaleString("en-IN")}</span>
+                  </div>
+                ))}
+                {totalSavings > 0 && (
+                  <div className="flex justify-between text-emerald-400 font-semibold">
+                    <span>Promotional Savings</span>
+                    <span>-₹{totalSavings.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -2828,22 +2892,20 @@ export default function CheckoutPage() {
                         />
                       </div>
                       <Field
-                        label="House / Flat / Lane No."
+                        label="House / Flat / Landmark Note (Optional)"
                         name="house"
                         value={formData.house}
-                        placeholder="e.g. House No. 24, Lane 3"
-                        required
+                        placeholder="e.g. House No. 24, Near Mosque (GPS pin confirmed in Step 2)"
                         error={errors.house}
                         touched={touched.house}
                         onChange={handleInputChange}
                         onBlur={handleBlur}
                       />
                       <Field
-                        label="Pin Code"
+                        label="Pin Code (Optional · Auto-Detected)"
                         name="pincode"
                         value={formData.pincode}
                         placeholder="190006"
-                        required
                         maxLength={6}
                         error={errors.pincode}
                         touched={touched.pincode}
@@ -3494,23 +3556,38 @@ export default function CheckoutPage() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <a
-                            href={`https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20My%20location%20is%20${calculatedDistance?.toFixed(1)}km%20away.%20Can%20I%20arrange%20special%20delivery%20or%20pickup?`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-4 py-3 rounded-xl font-bold uppercase text-xs flex items-center justify-center gap-2 bg-emerald-500 text-slate-950 transition-all hover:bg-emerald-400 shadow-md"
+                        <div className="space-y-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeliveryMode("farm_pickup");
+                              setCurrentStep(3);
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                            className="w-full py-3.5 px-4 rounded-xl font-extrabold uppercase text-xs tracking-wider flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg cursor-pointer"
+                            style={{ fontFamily: '"Space Grotesk", sans-serif' }}
                           >
-                            💬 WhatsApp Support
-                          </a>
-                          <a
-                            href="https://maps.app.goo.gl/4N8A8ywhJpys9EaDA"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-4 py-3 rounded-xl font-bold uppercase text-xs flex items-center justify-center gap-2 bg-slate-900 border border-slate-700 text-slate-200 hover:text-white shadow-md"
-                          >
-                            📍 Vending Center Route on Google Maps
-                          </a>
+                            <span>🏪</span> Switch to Malabagh Farm Walk-In Pickup (₹0 Delivery Fee)
+                          </button>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <a
+                              href={`https://wa.me/918491006127?text=Hi%20Urban%20Trout!%20My%20location%20is%20${calculatedDistance?.toFixed(1)}km%20away.%20Can%20I%20arrange%20special%20delivery%20or%20pickup?`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-4 py-3 rounded-xl font-bold uppercase text-xs flex items-center justify-center gap-2 bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 transition-all hover:bg-emerald-500/25 shadow-md"
+                            >
+                              💬 WhatsApp Support
+                            </a>
+                            <a
+                              href="https://maps.app.goo.gl/4N8A8ywhJpys9EaDA"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-4 py-3 rounded-xl font-bold uppercase text-xs flex items-center justify-center gap-2 bg-slate-900 border border-slate-700 text-slate-200 hover:text-white shadow-md"
+                            >
+                              📍 Vending Center Route on Google Maps
+                            </a>
+                          </div>
                         </div>
 
                         <div className="pt-2 text-center">
@@ -3617,7 +3694,9 @@ export default function CheckoutPage() {
                         margin: 0,
                       }}
                     >
-                      {formData.house}, {formData.locality}{formData.pincode ? `, ${formData.pincode}` : ""}
+                      {deliveryMode === "farm_pickup"
+                        ? "Self-Pickup at Malabagh Live Vending Center (Near R P School Girls Wing, 9 AM – 8 PM)"
+                        : [formData.house, formData.locality, formData.pincode].filter(Boolean).join(", ")}
                     </p>
                   </div>
                   <div className="text-left md:text-right space-y-1">
@@ -3631,7 +3710,7 @@ export default function CheckoutPage() {
                           color: C.outline,
                         }}
                       >
-                        Delivery Radius
+                        {deliveryMode === "farm_pickup" ? "Fulfillment Mode" : "Delivery Radius"}
                       </span>
                       <button
                         type="button"
@@ -3648,68 +3727,40 @@ export default function CheckoutPage() {
                       style={{
                         fontFamily: '"Space Grotesk", sans-serif',
                         fontWeight: 700,
-                        color: deliveryFee === 0 ? "#4ade80" : C.primary,
+                        color: deliveryMode === "farm_pickup" || deliveryFee === 0 ? "#4ade80" : C.primary,
                         margin: 0,
                         fontSize: "0.9rem",
                       }}
                     >
-                      {currentZoneEvaluation.zoneConfig.title} ({currentZoneEvaluation.zoneConfig.rangeKm}) — {deliveryFee === 0 ? "Express Delivery Included ✓" : `₹${deliveryFee} Special Delivery`}
+                      {deliveryMode === "farm_pickup"
+                        ? "Malabagh Farm Counter Pickup — ₹0 Fee ✓"
+                        : `${currentZoneEvaluation.zoneConfig?.title || "Express Zone"} (${currentZoneEvaluation.zoneConfig?.rangeKm || "0–16 km"}) — ${deliveryFee === 0 ? "Express Delivery Included ✓" : `₹${deliveryFee} Special Delivery`}`}
                     </p>
-                    {calculatedDistance !== null && (
+                    {deliveryMode !== "farm_pickup" && calculatedDistance !== null && (
                       <p className="text-[11px] font-mono text-cyan-300/80 m-0">
-                        ~{calculatedDistance.toFixed(1)} km from Malabagh Farm {deliveryFee > 0 && `• Included on ${currentZoneEvaluation.zoneConfig.minKgFree}+ kg`}
+                        ~{calculatedDistance.toFixed(1)} km from Malabagh Farm {deliveryFee > 0 && currentZoneEvaluation.zoneConfig && `• Included on ${currentZoneEvaluation.zoneConfig.minKgFree}+ kg`}
                       </p>
                     )}
                   </div>
                 </div>
 
-                {/* ─── WHY WE DON'T OFFER CASH ON DELIVERY (LIVE HARVEST POLICY) ─── */}
+                {/* ─── LIVE HARVEST GUARANTEE (CONCISE & CONFIDENCE-BUILDING) ─── */}
                 <div
-                  className="p-5 sm:p-6 rounded-2xl space-y-4"
+                  className="p-4 sm:p-5 rounded-2xl"
                   style={{
-                    background: "linear-gradient(135deg, rgba(8,27,38,0.95) 0%, rgba(13,38,52,0.85) 100%)",
-                    border: "1.5px solid rgba(114,221,253,0.3)",
-                    boxShadow: "0 8px 30px rgba(0,0,0,0.4)",
+                    background: "linear-gradient(135deg, rgba(8,27,38,0.92) 0%, rgba(13,38,52,0.85) 100%)",
+                    border: "1px solid rgba(114,221,253,0.28)",
                   }}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-800/80">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-2xl">🐟</span>
-                      <div>
-                        <h4
-                          style={{
-                            fontFamily: '"Space Grotesk", sans-serif',
-                            fontWeight: 800,
-                            fontSize: "1.05rem",
-                            color: "#ffffff",
-                            margin: 0,
-                          }}
-                        >
-                          Why Advance Payment is Required (No COD)
-                        </h4>
-                        <span className="text-[11px] text-cyan-300 font-mono">
-                          Live Farm Harvest Policy · Zero Dead Fish Waste
-                        </span>
-                      </div>
-                    </div>
-                    <span className="self-start sm:self-auto text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-700/60 uppercase tracking-wider">
-                      Prepaid Only
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-300 leading-relaxed" style={{ fontFamily: '"Manrope", sans-serif' }}>
-                    Unlike supermarkets selling pre-slaughtered frozen fish, <strong>every Rainbow Trout is swimming alive in our cold-water Recirculating Aquaculture System (RAS) tanks in Malabagh right now</strong>. We only net, humanely harvest, descale, and pack it securely in food-grade packaging <em>after</em> your order is confirmed and paid.
-                  </p>
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-start gap-2.5">
-                      <span className="text-amber-400 text-base mt-0.5">🚫</span>
+                      <span className="text-cyan-300 text-base mt-0.5">🐟</span>
                       <div>
-                        <strong className="text-xs text-white block" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                          Why We Do Not Do Cash on Delivery
+                        <strong className="text-xs text-white block font-['Space_Grotesk']">
+                          Netted Live Exclusively Upon Payment
                         </strong>
                         <span className="text-[11px] text-slate-400 leading-normal block mt-0.5">
-                          Once harvested from pristine borewell water, trout cannot be returned to the RAS tanks alive. Advance payment protects our fresh, ethically raised fish from refusal or last-minute cancellation.
+                          Your trout swims live in Malabagh cold-water tanks until order confirmation — zero stale/frozen stock and zero wastage (prepaid only).
                         </span>
                       </div>
                     </div>
@@ -3717,11 +3768,13 @@ export default function CheckoutPage() {
                     <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-start gap-2.5">
                       <span className="text-emerald-400 text-base mt-0.5">⚡</span>
                       <div>
-                        <strong className="text-xs text-white block" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                          Guaranteed &lt; 2-Hour Pin-Point Express Delivery
+                        <strong className="text-xs text-white block font-['Space_Grotesk']">
+                          {deliveryMode === "farm_pickup" ? "Ready Fast for Counter Pickup" : "< 2-Hour Pin-Point Dispatch"}
                         </strong>
                         <span className="text-[11px] text-slate-400 leading-normal block mt-0.5">
-                          Prepaid orders trigger instant priority harvest, packed fresh in food-grade biodegradable polythene (0% ice), and dispatched via our Express Dispatch Partner strictly to your shared GPS location pin (in-person receipt; keep your phone reachable — no second attempt can be made, and if a delivery attempt fails, you will have to collect your package manually from our Live Vending Center in Malabagh).
+                          {deliveryMode === "farm_pickup"
+                            ? "Show your confirmed receipt at our Malabagh counter (9 AM – 8 PM) for instant live harvest & custom cleaning."
+                            : "Packed fresh in biodegradable food-grade polythene (0% ice) and dispatched straight to your verified GPS pin."}
                         </span>
                       </div>
                     </div>
@@ -3783,7 +3836,7 @@ export default function CheckoutPage() {
                     <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "9px", color: C.outline, textTransform: "uppercase", letterSpacing: "0.1em", whiteSpace: "nowrap" }}>
                       Accepts:
                     </span>
-                    {["UPI / QR", "Google Pay", "PhonePe", "Paytm", "J&K Bank mPay", "BHIM UPI"].map((m) => (
+                    {["UPI / QR", "Google Pay", "PhonePe", "Paytm", "Cards", "NetBanking", "J&K Bank mPay"].map((m) => (
                       <span
                         key={m}
                         style={{
@@ -3812,16 +3865,28 @@ export default function CheckoutPage() {
                     </span>
                   </div>
 
-                  {/* Error message */}
+                  {/* Error message + WhatsApp Rescue */}
                   {gatewayError && (
                     <div
-                      className="flex items-start gap-3 p-4 rounded-xl"
+                      className="space-y-3 p-4 rounded-xl"
                       style={{ background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.35)" }}
                     >
-                      <span style={{ fontSize: "16px", flexShrink: 0 }}>⚠️</span>
-                      <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.88rem", color: "#f87171", margin: 0 }}>
-                        {gatewayError}
-                      </p>
+                      <div className="flex items-start gap-3">
+                        <span style={{ fontSize: "16px", flexShrink: 0 }}>⚠️</span>
+                        <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.88rem", color: "#f87171", margin: 0 }}>
+                          {gatewayError}
+                        </p>
+                      </div>
+                      <a
+                        href={`https://wa.me/918491006127?text=${encodeURIComponent(
+                          `Hi Urban Trout! I need help completing my checkout order for ${totalTroutKg || 2} kg (₹${grandTotal}).`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] text-[#031018] font-bold text-xs"
+                      >
+                        💬 Complete Order on WhatsApp Instead →
+                      </a>
                     </div>
                   )}
                 </div>
@@ -3911,9 +3976,62 @@ export default function CheckoutPage() {
                     <span>🛡️</span> 100% Money-Back Guarantee
                   </span>
                 </div>
+
+                <div className="text-center pt-1">
+                  <a
+                    href={`https://wa.me/918491006127?text=${encodeURIComponent(
+                      `Hi Urban Trout! Quick question about my checkout order (${totalTroutKg || 2} kg, ₹${grandTotal}).`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 underline font-semibold"
+                  >
+                    💬 Need help or prefer paying via WhatsApp? Chat with our farm desk →
+                  </a>
+                </div>
               </div>
             )}
           </section>
+
+          {/* ─── MOBILE STICKY BOTTOM CHECKOUT CTA BAR ─── */}
+          {(currentStep === 1 || currentStep === 3) && (
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 p-3 bg-[#031018]/95 backdrop-blur-md border-t border-cyan-500/25 flex items-center justify-between gap-3 shadow-2xl">
+              <div className="min-w-0">
+                <span className="text-[10px] font-mono uppercase text-slate-400 block">Total Payable</span>
+                <span className="text-base font-extrabold text-[#72ddfd] font-['Space_Grotesk']">
+                  ₹{grandTotal.toLocaleString("en-IN")}
+                </span>
+              </div>
+              {currentStep === 1 ? (
+                <button
+                  type="button"
+                  onClick={(e) => handleProceedToLocation(e as unknown as React.FormEvent)}
+                  className="px-5 py-3 rounded-xl font-extrabold uppercase text-xs tracking-wider cursor-pointer"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: C.primaryCont,
+                    color: C.onPrimCont,
+                  }}
+                >
+                  Step 2: Location →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCashfreePayment}
+                  disabled={isSubmitting}
+                  className="px-5 py-3 rounded-xl font-extrabold uppercase text-xs tracking-wider cursor-pointer disabled:opacity-50"
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    background: "linear-gradient(135deg, #3aadcc 0%, #72ddfd 100%)",
+                    color: "#002730",
+                  }}
+                >
+                  {isSubmitting ? "Processing…" : `Pay ₹${grandTotal.toLocaleString("en-IN")} →`}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* ══════════════════════════════════════════════════════
               RIGHT COLUMN: REDESIGNED ORDER SUMMARY SIDEBAR

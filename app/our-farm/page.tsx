@@ -94,6 +94,17 @@ export default async function OurFarmPage() {
               </div>
             </div>
           </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/trout-price-srinagar" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              2026 Srinagar Price Guide →
+            </Link>
+            <Link href="/recipes" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              50 Kashmiri Trout Recipes →
+            </Link>
+            <Link href="/bulk" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              Bulk &amp; Dawat Supply →
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -151,6 +162,17 @@ export default async function OurFarmPage() {
               </p>
             </div>
           </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/trout-price-srinagar" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              2026 Srinagar Price Guide →
+            </Link>
+            <Link href="/recipes" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              50 Kashmiri Trout Recipes →
+            </Link>
+            <Link href="/bulk" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              Bulk &amp; Dawat Supply →
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -197,7 +219,7 @@ export default async function OurFarmPage() {
             <div style={{ position: "absolute", bottom: "2rem", left: "2rem", right: "2rem" }}>
               <span style={{ fontFamily: '"Space Grotesk", sans-serif', fontWeight: 700, fontSize: "1.25rem", color: C.onSurface }}>Urban Trout Aquaculture Farm</span>
               <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.85rem", color: C.onSurfVar, margin: "4px 0 0" }}>Malla Bagh Naseem Bagh Hazratbal, Zone-III, Srinagar</p>
-              <div style={{ marginTop: "8px" }}>
+              <div style={{ marginTop: "10px", display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
                 <a
                   href={reviewsData.mapsUrl}
                   target="_blank"
@@ -207,8 +229,25 @@ export default async function OurFarmPage() {
                   <span>📍 View on Google Maps ({Number(reviewsData.rating).toFixed(1)} ★ {reviewsData.reviewCount} Reviews)</span>
                   <span>↗</span>
                 </a>
+                <Link
+                  href="/farm-visits"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-xs text-cyan-200 font-bold hover:bg-cyan-500/25 transition-colors"
+                >
+                  <span>📅 Book Guided Farm Visit →</span>
+                </Link>
               </div>
             </div>
+          </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/trout-price-srinagar" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              2026 Srinagar Price Guide →
+            </Link>
+            <Link href="/recipes" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              50 Kashmiri Trout Recipes →
+            </Link>
+            <Link href="/bulk" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              Bulk &amp; Dawat Supply →
+            </Link>
           </div>
         </div>
       </section>
@@ -233,6 +272,17 @@ export default async function OurFarmPage() {
                 </div>
               </Link>
             ))}
+          </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/trout-price-srinagar" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              2026 Srinagar Price Guide →
+            </Link>
+            <Link href="/recipes" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              50 Kashmiri Trout Recipes →
+            </Link>
+            <Link href="/bulk" className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-colors">
+              Bulk &amp; Dawat Supply →
+            </Link>
           </div>
         </div>
       </section>

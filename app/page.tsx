@@ -4,9 +4,14 @@ import Image from "next/image";
 import { products } from "@/lib/data";
 import ProductCard from "@/components/ProductCard";
 import DeliveryZoneChecker from "@/components/DeliveryZoneChecker";
-import { supabase } from "@/lib/supabase";
+import HomeFaqAccordion from "@/components/HomeFaqAccordion";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { getGoogleReviewsData } from "@/lib/reviews";
 import GoogleReviewsMarquee from "@/components/GoogleReviewsMarquee";
+import { getBusinessHoursInfo } from "@/lib/businessHours";
+import { getCachedShopCatalogData } from "@/lib/shopCache";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
+import { isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
 
 export const metadata: Metadata = {
   title: "Fresh Cleaned Trout in Srinagar (₹580/kg) | Urban Trout",
@@ -34,8 +39,9 @@ export const metadata: Metadata = {
   },
 };
 
-// 24 hours ISR cache - on-demand updates are handled instantly via revalidatePath()
-export const revalidate = 86400;
+// Live IST hours, Supabase overrides, stock & weather status per request
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const C = {
   bg: "#031018",
@@ -109,46 +115,47 @@ const faqs = [
   },
 ];
 
-const customerReviews = [
-  {
-    name: "Dr. Farooq Mir",
-    locality: "Hazratbal, Srinagar",
-    rating: 5,
-    text: "Ordered 3 kg gutted trout for a family dinner. The fish was delivered within 90 minutes packed in clean food-grade packs. The meat was remarkably firm and sweet—lightyears ahead of what you find in local markets.",
-  },
-  {
-    name: "Aabid Hussain",
-    locality: "Soura, Srinagar",
-    rating: 5,
-    text: "Having a live trout farm right here in Malabagh with free home delivery is a blessing. The trout was cleanly gutted and descaled, zero mud taste. Fried it in mustard oil, tasted heavenly.",
-  },
-  {
-    name: "Shabir Ahmad",
-    locality: "Lal Bazar, Srinagar",
-    rating: 5,
-    text: "Genuine 100% fresh catch. You can press the flesh with your finger and it bounces right back. No chemical smell, pure mountain-like taste. Regular customer now.",
-  },
-];
-
 export default async function HomePage() {
-  const [reviewsData, { data: dbProducts }] = await Promise.all([
+  const [reviewsData, { settingsRows, invData: dbProducts, liveStock }, weatherPolicy] = await Promise.all([
     getGoogleReviewsData(),
-    supabase.from("inventory").select("*"),
+    getCachedShopCatalogData(),
+    getEffectiveServerWeatherPolicy(),
   ]);
-  const updatedProducts = products.map((p) => {
-    const dbItem = dbProducts?.find((item) => item.product_id === p.id);
-    const price = dbItem?.price_per_kg ? Number(dbItem.price_per_kg) : p.price;
-    const minQuantity = dbItem?.min_order_kg ? Number(dbItem.min_order_kg) : (p.minQuantity || 2);
-    const originalPrice = dbItem?.original_price_per_kg
-      ? Number(dbItem.original_price_per_kg)
-      : (p.originalPrice || (p.id === "gutted-trout" ? 650 : 600));
-    return {
-      ...p,
-      price,
-      minQuantity,
-      originalPrice,
-    };
+
+  const settingsMap: Record<string, string> = {};
+  settingsRows.forEach((r) => {
+    if (r.key && r.value !== undefined) settingsMap[r.key] = r.value;
   });
+
+  const hoursInfo = getBusinessHoursInfo(new Date(), {
+    storeManuallyClosed: settingsMap.store_manually_closed === "true",
+    farmMaintenanceActive: settingsMap.farm_maintenance_active === "true",
+    allowFridayOrders: true,
+    forceStoreOpen: settingsMap.force_store_open === "true",
+  });
+  const aquariumStockKg: number | undefined = liveStock ? liveStock.remainingKg : undefined;
+  const schedulingBlocked = isAdvanceSchedulingBlocked(weatherPolicy);
+
+  const updatedProducts = products
+    .filter((p) => p.id !== "whole-trout")
+    .map((p) => {
+      const dbItem = dbProducts?.find((item: any) => item.product_id === p.id);
+      const price = dbItem?.price_per_kg ? Number(dbItem.price_per_kg) : p.price;
+      const minQuantity = dbItem?.min_order_kg ? Number(dbItem.min_order_kg) : (p.minQuantity || 2);
+      const originalPrice = dbItem?.original_price_per_kg
+        ? Number(dbItem.original_price_per_kg)
+        : (p.originalPrice || (p.id === "gutted-trout" ? 650 : 600));
+      return {
+        ...p,
+        price,
+        minQuantity,
+        originalPrice,
+        stockKg: aquariumStockKg,
+        isOpen: hoursInfo.isOpen,
+      };
+    });
+  const mainTroutPrice = updatedProducts[0]?.price || 580;
+  const mainTroutOrigPrice = updatedProducts[0]?.originalPrice || 650;
 
   const schemaJsonLd = {
     "@context": "https://schema.org",
@@ -271,13 +278,17 @@ export default async function HomePage() {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <WeatherEffectOverlay
+        active={Boolean(weatherPolicy.isBadWeather)}
+        condition={weatherPolicy.condition}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schemaJsonLd) }}
       />
 
       {/* ── Hero ── */}
-      <section className="relative min-h-[92vh] flex items-center justify-center overflow-hidden pt-28 pb-16" aria-label="Hero — Fresh Rainbow Trout in Srinagar, Kashmir">
+      <section className="relative min-h-[78vh] flex items-center justify-center overflow-hidden pt-28 pb-14" aria-label="Hero — Fresh Rainbow Trout in Srinagar, Kashmir">
         {/* Background image */}
         <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden="true">
           <Image
@@ -310,11 +321,27 @@ export default async function HomePage() {
 
         {/* Hero Content */}
         <div style={{ position: "relative", zIndex: 10, textAlign: "center", padding: "0 1.5rem", maxWidth: "940px", margin: "0 auto" }}>
-          {/* Eyebrow */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-4 backdrop-blur-md">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span style={{ fontFamily: '"Space Grotesk", sans-serif', letterSpacing: "0.08em" }} className="uppercase text-[11px] font-bold">
-              Malabagh Farm &amp; Live Vending Center • Srinagar, Kashmir
+          {/* Dynamic Weather / Open Hours Status Eyebrow */}
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-950/75 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-4 backdrop-blur-md">
+            <span
+              className={`w-2 h-2 rounded-full animate-pulse ${
+                weatherPolicy.deliveriesPaused
+                  ? "bg-rose-400"
+                  : weatherPolicy.isBadWeather
+                  ? "bg-amber-400"
+                  : hoursInfo.isOpen
+                  ? "bg-emerald-400"
+                  : "bg-sky-400"
+              }`}
+            />
+            <span style={{ fontFamily: '"Space Grotesk", sans-serif', letterSpacing: "0.06em" }} className="uppercase text-[11px] font-bold">
+              {weatherPolicy.deliveriesPaused
+                ? `${weatherPolicy.mode === "snow_halt" ? "❄️" : "⏸️"} Express Deliveries Paused · Malabagh Counter Open 9 AM–8 PM`
+                : weatherPolicy.isBadWeather
+                ? `${weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} ${weatherPolicy.maxRadiusKm} km Express Zone Active · Malabagh Counter Open`
+                : hoursInfo.isOpen
+                ? "Malabagh Farm & Live Counter Open · 9 AM – 8 PM Daily"
+                : `Farm Closed Now · Opens ${hoursInfo.nextOpenLabel || "at 9:00 AM"}`}
             </span>
           </div>
 
@@ -323,12 +350,12 @@ export default async function HomePage() {
             className="font-headline"
             style={{
               fontFamily: 'var(--font-space-grotesk), "Space Grotesk", sans-serif',
-              fontSize: "clamp(2.3rem, 6vw, 5rem)",
+              fontSize: "clamp(2.3rem, 6vw, 4.75rem)",
               fontWeight: 800,
               letterSpacing: "-0.04em",
-              lineHeight: 1.05,
+              lineHeight: 1.04,
               color: "#dfedf9",
-              marginBottom: "1.25rem",
+              marginBottom: "1rem",
               textRendering: "optimizeSpeed",
             }}
           >
@@ -338,30 +365,70 @@ export default async function HomePage() {
             </span>
           </h1>
 
+          {/* High-Conversion Trust & Pricing Strip Above CTAs */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-xs font-mono font-bold text-emerald-300">
+              ₹{mainTroutPrice}/kg Cleaned <span className="line-through text-slate-400 font-normal">₹{mainTroutOrigPrice}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/12 border border-cyan-500/30 text-xs font-mono font-semibold text-cyan-200">
+              🛵 {weatherPolicy.deliveriesPaused ? "Walk-In Pickup ₹0 Fee" : "Free Delivery ≤4 km (2+ kg)"}
+            </span>
+            <a
+              href="#reviews"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/12 border border-amber-400/35 text-xs font-mono font-bold text-amber-300 hover:bg-amber-400/20 transition-colors"
+              style={{ textDecoration: "none" }}
+            >
+              ★ {Number(reviewsData.rating).toFixed(1)} ({reviewsData.reviewCount}+ Google Reviews)
+            </a>
+          </div>
+
           {/* Value Hook with Concise, Transparent Pricing & Delivery Terms */}
           <p
             style={{
               fontFamily: '"Manrope", sans-serif',
-              fontSize: "clamp(1rem, 2vw, 1.15rem)",
+              fontSize: "clamp(0.95rem, 1.9vw, 1.1rem)",
               color: C.onSurfaceVariant,
-              maxWidth: "700px",
-              margin: "0 auto 2.25rem",
-              lineHeight: 1.75,
+              maxWidth: "680px",
+              margin: "0 auto 1.75rem",
+              lineHeight: 1.7,
             }}
           >
-            Urban Trout delivers fresh cold-water Rainbow Trout (<em>Oncorhynchus mykiss</em>) directly from our Malabagh farm tanks to your kitchen in under 2 hours. Swimming in pure 10°C subterranean borewell water until you order, expertly cleaned &amp; gutted (<strong style={{ color: "#72ddfd" }}>₹580/kg</strong> incl. cleaning), packed in 100% food-grade biodegradable polythene (0% ice), and delivered fresh across Srinagar up to 16 km.
+            Farmed in pure 10°C Himalayan groundwater at Malabagh and harvested only after you order. Descaled, gutted &amp; pan-ready with <strong style={{ color: "#72ddfd" }}>0% ice weight</strong>{weatherPolicy.deliveriesPaused ? " — walk-in pickup open daily 9 AM–8 PM." : " — delivered within 2 hours across Srinagar (2 kg min)."}
           </p>
+
+          {/* Snow / Ops Pause Alert Banner */}
+          {weatherPolicy.deliveriesPaused && (
+            <div className="max-w-2xl mx-auto mb-6 p-4 rounded-2xl bg-rose-950/45 border border-rose-400/45 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-md">
+              <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <strong className="text-rose-300 block font-['Space_Grotesk'] text-sm mb-0.5">
+                  {weatherPolicy.mode === "snow_halt"
+                    ? "❄️ Heavy Snowfall — Express Deliveries & Advance Bookings Paused"
+                    : "⏸️ Express Deliveries & Advance Bookings Paused"}
+                </strong>
+                {weatherPolicy.pauseReason || "Express dispatch is paused right now."} Visit our <strong>Malabagh Live Counter (9 AM – 8 PM Daily)</strong> for fresh walk-in catch.
+              </div>
+              <a
+                href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold whitespace-nowrap text-center hover:bg-emerald-500/30 transition-colors"
+                style={{ textDecoration: "none" }}
+              >
+                📍 Malabagh Directions
+              </a>
+            </div>
+          )}
 
           {/* CTAs */}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "1rem" }}>
             <Link
-              href="/shop"
+              href={weatherPolicy.deliveriesPaused ? "/shop" : "/shop/gutted-trout"}
               className="hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer select-none"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "10px",
-                padding: "15px 36px",
+                padding: "15px 34px",
                 borderRadius: "12px",
                 background: "linear-gradient(135deg, #3aadcc 0%, #72ddfd 100%)",
                 color: "#002730",
@@ -374,7 +441,7 @@ export default async function HomePage() {
                 boxShadow: "0 0 30px rgba(58,173,204,0.45), 0 4px 20px rgba(0,0,0,0.3)",
               }}
             >
-              Order Fresh Trout
+              {weatherPolicy.deliveriesPaused ? "View Live Counter & Menu" : `Order Cleaned Trout — ₹${mainTroutPrice}/kg`}
               <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: "18px", height: "18px" }} aria-hidden="true">
                 <line x1="5" y1="12" x2="19" y2="12" />
                 <polyline points="12 5 19 12 12 19" />
@@ -456,7 +523,14 @@ export default async function HomePage() {
 
           <div className={updatedProducts.length === 1 ? "grid grid-cols-1 gap-8 max-w-md mx-auto" : "grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto"}>
             {updatedProducts.map((p) => (
-              <ProductCard key={p.id} p={p} />
+              <ProductCard
+                key={p.id}
+                p={p}
+                deliveriesPaused={Boolean(weatherPolicy.deliveriesPaused)}
+                pauseMode={weatherPolicy.mode}
+                pauseReason={weatherPolicy.pauseReason}
+                schedulingBlocked={schedulingBlocked}
+              />
             ))}
           </div>
 
@@ -546,7 +620,7 @@ export default async function HomePage() {
                 <tr className="hover:bg-slate-900/30 transition-colors">
                   <td className="p-4 md:p-5 font-medium text-white">Express Delivery (Up to 16km Zone)</td>
                   <td className="p-4 md:p-5 text-cyan-200 bg-cyan-950/30 border-x border-cyan-500/20 font-semibold text-emerald-400">
-                    100% FREE within 2 Hours (Biodegradable polythene, 0% ice)
+                    FREE within 4 km (2+ kg) · Free Tiers up to 16 km (0% ice)
                   </td>
                   <td className="p-4 md:p-5 text-slate-400">Self-pickup required or ₹100+ local courier.</td>
                   <td className="p-4 md:p-5 text-slate-400">₹200–₹400 extra thermocol box &amp; shipping; frozen delays.</td>
@@ -589,6 +663,34 @@ export default async function HomePage() {
               <span>Read Full Srinagar Trout Price Guide</span>
               <span>→</span>
             </Link>
+          </div>
+
+          {/* Mid-Page High-Intent Conversion Bar */}
+          <div className="mt-6 p-5 rounded-2xl bg-gradient-to-r from-cyan-950/60 via-slate-900/80 to-emerald-950/50 border border-cyan-500/25 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="text-center sm:text-left">
+              <strong className="text-sm sm:text-base text-white font-['Space_Grotesk'] block">
+                Ready to taste farm-direct Rainbow Trout today?
+              </strong>
+              <span className="text-xs text-slate-300">
+                ₹{mainTroutPrice}/kg Cleaned &amp; Gutted · Pan-Ready Steaks · {weatherPolicy.deliveriesPaused ? "Malabagh Walk-In Pickup Open" : "Free Delivery ≤4 km"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/shop/gutted-trout"
+                className="px-5 py-2.5 rounded-xl bg-[#3aadcc] hover:bg-[#72ddfd] text-[#002730] font-extrabold text-xs uppercase tracking-wider transition-all"
+                style={{ textDecoration: "none" }}
+              >
+                Buy Cleaned Trout →
+              </Link>
+              <Link
+                href="/bulk"
+                className="px-4 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-cyan-300 font-bold text-xs uppercase tracking-wider transition-all"
+                style={{ textDecoration: "none" }}
+              >
+                Dawat / Bulk Enquiry
+              </Link>
+            </div>
           </div>
 
           {/* Farm-Direct vs. Government Fisheries Sale Counters Callout */}
@@ -1079,7 +1181,7 @@ export default async function HomePage() {
       </section>
 
       {/* ── Verified Local Reviews (Dynamic Floating Google Reviews Marquee) ── */}
-      <section style={{ padding: "5rem 0", background: C.bg }} aria-label="Customer Reviews and Testimonials">
+      <section id="reviews" style={{ padding: "5rem 0", background: C.bg }} aria-label="Customer Reviews and Testimonials">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-2xl mx-auto mb-8">
             <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "10px", letterSpacing: "0.25em", textTransform: "uppercase", color: C.primary, fontWeight: 700 }}>
@@ -1121,25 +1223,16 @@ export default async function HomePage() {
             </h2>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            {faqs.map((faq, i) => (
-              <div
-                key={i}
-                style={{
-                  padding: "1.75rem",
-                  borderRadius: "16px",
-                  background: "rgba(16,33,44,0.7)",
-                  border: "1px solid rgba(61,74,83,0.45)",
-                }}
-              >
-                <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.1rem", fontWeight: 700, color: C.onSurface, margin: "0 0 0.75rem", letterSpacing: "-0.01em" }}>
-                  {faq.q}
-                </h3>
-                <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.9rem", color: C.onSurfaceVariant, lineHeight: 1.75, margin: 0 }}>
-                  {faq.a}
-                </p>
-              </div>
-            ))}
+          <HomeFaqAccordion faqs={faqs} />
+
+          <div className="mt-8 text-center">
+            <Link
+              href="/shop/gutted-trout"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#3aadcc] hover:bg-[#72ddfd] text-[#002730] font-extrabold text-xs uppercase tracking-wider transition-all shadow-lg"
+              style={{ textDecoration: "none" }}
+            >
+              Order Fresh Cleaned Trout — ₹{mainTroutPrice}/kg →
+            </Link>
           </div>
         </div>
       </section>

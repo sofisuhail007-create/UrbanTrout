@@ -101,9 +101,9 @@ export default function InstallPwaPrompt() {
 
   return (
     <>
-      {/* ── Floating PWA Install Banner (Bottom Left on Desktop, Bottom Center on Mobile) ── */}
+      {/* ── Floating PWA Install Banner (Positioned above bottom FABs on mobile so widgets never collide) ── */}
       <div
-        className="fixed bottom-6 left-4 sm:left-6 z-40 max-w-[340px] sm:max-w-[380px] w-[90vw] p-3.5 sm:p-4 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-cyan-500/40 text-white shadow-2xl animate-slide-in-right"
+        className="fixed bottom-24 left-4 right-4 sm:right-auto sm:bottom-6 sm:left-24 z-40 sm:max-w-[360px] p-3.5 sm:p-4 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-cyan-500/40 text-white shadow-2xl animate-slide-in-right"
         style={{
           boxShadow: "0 12px 36px -4px rgba(6, 182, 212, 0.35), 0 0 25px rgba(0,0,0,0.9)",
           fontFamily: '"Manrope", sans-serif',

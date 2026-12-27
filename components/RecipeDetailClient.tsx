@@ -111,12 +111,12 @@ export default function RecipeDetailClient({ recipe, relatedRecipes, initialRati
     }
   };
 
-  // WhatsApp express order calculation
-  const orderWeightKg = Math.max(1, Math.round((servings / 4) * 2));
+  // WhatsApp express order calculation (min 2 kg for express delivery)
+  const orderWeightKg = Math.max(2, Math.round((servings / 4) * 2));
   const waOrderText = encodeURIComponent(
     `Hello Urban Trout! I am cooking "${recipe.title}" for ${servings} people. I would like to order ${orderWeightKg} kg of Cleaned & Gutted Pan-Ready Trout (400–500g fish) for express delivery.`
   );
-  const waOrderUrl = `https://wa.me/919419900004?text=${waOrderText}`;
+  const waOrderUrl = `https://wa.me/918491006127?text=${waOrderText}`;
 
   const [heroImage, setHeroImage] = useState(
     `/images/recipes/${recipe.slug}.webp`
@@ -263,26 +263,26 @@ export default function RecipeDetailClient({ recipe, relatedRecipes, initialRati
                   </span>
                 </div>
                 <span className="text-[11px] text-[#9fadb8] block">
-                  ({orderWeightKg * 2} x 400–500g pan-ready gutted fish • 100% meat yield)
+                  ({orderWeightKg * 2} x 400–500g pan-ready gutted fish • 2 kg express min)
                 </span>
               </div>
             </div>
 
             <div className="space-y-3">
+              <Link
+                href="/shop/gutted-trout"
+                className="w-full py-3.5 px-4 rounded-xl bg-[#3aadcc] hover:bg-[#72ddfd] text-[#002730] font-extrabold text-sm transition-all shadow-lg hover:shadow-cyan-500/25 flex items-center justify-center gap-2 text-center"
+              >
+                <span>🛒 Order Pan-Ready Trout Online</span>
+              </Link>
               <a
                 href={waOrderUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full py-3.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#031018] font-bold text-sm transition-all shadow-lg hover:shadow-green-500/25 flex items-center justify-center gap-2 text-center"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366] text-[#25D366] hover:text-[#031018] border border-[#25D366]/35 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 text-center"
               >
-                <span>💬 Order Fresh Trout on WhatsApp</span>
+                <span>💬 Or Quick Order {orderWeightKg} kg on WhatsApp</span>
               </a>
-              <Link
-                href="/shop/gutted-trout"
-                className="w-full py-2.5 px-4 rounded-xl bg-[#091a26] hover:bg-[#102434] text-[#72ddfd] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 border border-[#153448] text-center"
-              >
-                <span>🛒 View in Store</span>
-              </Link>
             </div>
           </div>
         </div>
@@ -406,14 +406,20 @@ export default function RecipeDetailClient({ recipe, relatedRecipes, initialRati
             </div>
 
             {/* Bottom In-Card Order CTA */}
-            <div className="mt-8 pt-6 border-t border-[#142e40]">
+            <div className="mt-8 pt-6 border-t border-[#142e40] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Link
+                href="/shop/gutted-trout"
+                className="w-full py-3 px-4 rounded-xl bg-[#3aadcc] hover:bg-[#72ddfd] text-[#002730] font-bold text-xs transition-colors flex items-center justify-center gap-1.5 text-center shadow-sm"
+              >
+                <span>🛒 Buy {orderWeightKg}kg Trout Online</span>
+              </Link>
               <a
                 href={waOrderUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full py-3 px-4 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366] text-[#25D366] hover:text-[#031018] border border-[#25D366]/30 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 text-center shadow-sm"
               >
-                <span>🛒 Order {orderWeightKg}kg Trout For This Dish</span>
+                <span>💬 WhatsApp ({orderWeightKg}kg)</span>
               </a>
             </div>
           </div>
@@ -644,19 +650,28 @@ export default function RecipeDetailClient({ recipe, relatedRecipes, initialRati
       </div>
 
       {/* Floating Mobile Bottom Booking Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 p-3.5 bg-[#031018]/95 backdrop-blur-md border-t border-[#16364c] z-40 flex items-center justify-between gap-3 shadow-2xl">
-        <div className="flex flex-col">
-          <span className="text-[10px] text-[#9fadb8]">Fresh Trout for {servings}P</span>
-          <span className="text-xs font-bold text-white">{orderWeightKg} kg (₹{orderWeightKg * 580})</span>
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 p-3 bg-[#031018]/95 backdrop-blur-md border-t border-[#16364c] z-50 flex items-center justify-between gap-2.5 shadow-2xl">
+        <div className="flex flex-col min-w-0">
+          <span className="text-[10px] text-[#9fadb8]">Fresh Trout ({servings}P)</span>
+          <span className="text-xs font-bold text-white">{orderWeightKg} kg · ₹{(orderWeightKg * 580).toLocaleString("en-IN")}</span>
         </div>
-        <a
-          href={waOrderUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="py-2.5 px-4 rounded-xl bg-[#25D366] text-[#031018] font-bold text-xs flex items-center gap-1.5 shadow-lg"
-        >
-          <span>💬 Order on WhatsApp</span>
-        </a>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Link
+            href="/shop/gutted-trout"
+            className="py-2.5 px-3.5 rounded-xl bg-[#3aadcc] text-[#002730] font-extrabold text-xs flex items-center gap-1 shadow-lg"
+          >
+            <span>🛒 Order Online</span>
+          </Link>
+          <a
+            href={waOrderUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Order via WhatsApp"
+            className="py-2.5 px-3 rounded-xl bg-[#25D366] text-[#031018] font-bold text-xs flex items-center gap-1 shadow-lg"
+          >
+            <span>💬</span>
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -26,6 +26,8 @@ export default function DeliveryZoneChecker() {
   const [isLocating, setIsLocating] = useState(false);
   const [isNavigatingToShop, setIsNavigatingToShop] = useState(false);
   const [activeZoneTab, setActiveZoneTab] = useState<"all" | "zone1" | "zone2" | "zone3" | "zone4" | "zone4b" | "out_of_zone">("all");
+  const [checkWeightKg, setCheckWeightKg] = useState<number>(2);
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null);
   const [checkResult, setCheckResult] = useState<DeliveryCheckResult | null>(null);
   const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
   const [storeIsOpen, setStoreIsOpen] = useState(true);
@@ -52,7 +54,7 @@ export default function DeliveryZoneChecker() {
             setCheckResult(
               evaluateDeliveryZone({
                 ...lastCheckInputRef.current,
-                weightKg: 2,
+                weightKg: checkWeightKg,
                 maxRadiusKm: nextPerim.maxRadiusKm,
                 cutoffReason: nextPerim.reason,
               })
@@ -107,10 +109,11 @@ export default function DeliveryZoneChecker() {
   const handleSelectLocality = (loc: LocalityData) => {
     setQuery(loc.name);
     setShowDropdown(false);
+    setGpsErrorMsg(null);
     lastCheckInputRef.current = { localityInput: loc.name };
     const res = evaluateDeliveryZone({
       localityInput: loc.name,
-      weightKg: 2,
+      weightKg: checkWeightKg,
       maxRadiusKm: perimeter.maxRadiusKm,
       cutoffReason: perimeter.reason,
     });
@@ -122,24 +125,37 @@ export default function DeliveryZoneChecker() {
     if (e) e.preventDefault();
     if (!query.trim()) return;
     setShowDropdown(false);
-    setIsSearching(true);
-    setTimeout(() => {
-      lastCheckInputRef.current = { localityInput: query };
-      const res = evaluateDeliveryZone({
-        localityInput: query,
-        weightKg: 2,
-        maxRadiusKm: perimeter.maxRadiusKm,
-        cutoffReason: perimeter.reason,
-      });
-      setCheckResult(res);
-      setIsSearching(false);
-    }, 150);
+    setGpsErrorMsg(null);
+    lastCheckInputRef.current = { localityInput: query };
+    const res = evaluateDeliveryZone({
+      localityInput: query,
+      weightKg: checkWeightKg,
+      maxRadiusKm: perimeter.maxRadiusKm,
+      cutoffReason: perimeter.reason,
+    });
+    setCheckResult(res);
+    setIsSearching(false);
+  };
+
+  const handleWeightChange = (w: number) => {
+    setCheckWeightKg(w);
+    if (lastCheckInputRef.current) {
+      setCheckResult(
+        evaluateDeliveryZone({
+          ...lastCheckInputRef.current,
+          weightKg: w,
+          maxRadiusKm: perimeter.maxRadiusKm,
+          cutoffReason: perimeter.reason,
+        })
+      );
+    }
   };
 
   // Handle browser GPS detection
   const handleDetectGPS = () => {
+    setGpsErrorMsg(null);
     if (!navigator.geolocation) {
-      alert("Geolocation is not supported by your browser. Please type your locality name.");
+      setGpsErrorMsg("GPS location is unavailable in this browser. Please type your Srinagar locality above.");
       return;
     }
     setIsLocating(true);
@@ -150,16 +166,16 @@ export default function DeliveryZoneChecker() {
         lastCheckInputRef.current = { coords: { lat: latitude, lng: longitude } };
         const res = evaluateDeliveryZone({
           coords: { lat: latitude, lng: longitude },
-          weightKg: 2,
+          weightKg: checkWeightKg,
           maxRadiusKm: perimeter.maxRadiusKm,
           cutoffReason: perimeter.reason,
         });
         setQuery(res.localityDisplayName);
         setCheckResult(res);
       },
-      (err) => {
+      () => {
         setIsLocating(false);
-        alert("Could not detect location. Please type your Srinagar area / locality name.");
+        setGpsErrorMsg("Location access denied or timed out. Please type your Srinagar locality instead.");
       },
       { timeout: 10000, enableHighAccuracy: true }
     );
@@ -222,13 +238,37 @@ export default function DeliveryZoneChecker() {
             </div>
           </div>
 
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-full p-1">
+              <span className="text-[10px] font-mono text-slate-400 px-2">Order Qty:</span>
+              {[2, 3, 4, 5, 6].map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => handleWeightChange(w)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                    checkWeightKg === w
+                      ? "bg-cyan-400 text-slate-950 shadow-sm"
+                      : "text-slate-300 hover:text-cyan-300"
+                  }`}
+                >
+                  {w}kg
+                </button>
+              ))}
+            </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
               <span>🏪</span>
               <span>Counter Pickup: All Srinagar</span>
             </span>
           </div>
         </div>
+
+        {gpsErrorMsg && (
+          <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>⚠️ {gpsErrorMsg}</span>
+            <button type="button" onClick={() => setGpsErrorMsg(null)} className="text-amber-400 hover:text-white text-xs cursor-pointer">✕</button>
+          </div>
+        )}
 
         {/* ── Interactive Search & GPS Bar ── */}
         <div className="relative mb-5" ref={dropdownRef}>
@@ -620,7 +660,11 @@ export default function DeliveryZoneChecker() {
                       ? "bg-sky-950/40 border-sky-500/30 text-sky-300 hover:bg-sky-900/50"
                       : loc.tier === "zone3"
                       ? "bg-purple-950/40 border-purple-500/30 text-purple-300 hover:bg-purple-900/50"
-                      : "bg-slate-900/60 border-slate-700 text-slate-400 hover:bg-slate-800"
+                      : loc.tier === "zone4"
+                      ? "bg-amber-950/40 border-amber-500/30 text-amber-300 hover:bg-amber-900/50"
+                      : loc.tier === "zone4b"
+                      ? "bg-orange-950/40 border-orange-500/30 text-orange-300 hover:bg-orange-900/50"
+                      : "bg-rose-950/35 border-rose-500/25 text-rose-300/80 hover:bg-rose-900/40"
                   }`}
                 >
                   <span>{loc.name}</span>

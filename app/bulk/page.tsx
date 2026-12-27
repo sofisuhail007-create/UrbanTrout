@@ -88,10 +88,32 @@ export default function BulkSupplyPage() {
           </h1>
           <p
             style={{ fontFamily: '"Manrope", sans-serif', color: C.onSurfVar }}
-            className="text-base md:text-lg leading-relaxed"
+            className="text-base md:text-lg leading-relaxed mb-6"
           >
             Direct commercial aquaculture partnership for Srinagar restaurateurs, hotel chefs, wazwan caterers, and wedding planners. Freshly harvested live to schedule from pure 10°C borewell water, packed in food-grade biodegradable polythene (0% ice) with GST invoicing.
           </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-3.5 px-6 rounded-xl text-xs font-extrabold font-['Space_Grotesk'] bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors uppercase tracking-wider shadow-lg"
+            >
+              Request Bulk Quote on WhatsApp ⚡
+            </a>
+            <a
+              href="tel:+918491006127"
+              className="py-3.5 px-5 rounded-xl text-xs font-bold font-['Space_Grotesk'] bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-400 transition-colors font-mono"
+            >
+              📞 Call +91 84910 06127
+            </a>
+            <Link
+              href="/shop/gutted-trout"
+              className="py-3.5 px-5 rounded-xl text-xs font-bold font-['Space_Grotesk'] bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 hover:bg-cyan-500/25 transition-colors"
+            >
+              Order 5–10 kg Trial Pack →
+            </Link>
+          </div>
         </header>
 
         {/* Benefits Grid */}

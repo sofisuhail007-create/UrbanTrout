@@ -281,7 +281,7 @@ export default function TroutPriceSrinagarPage() {
               Learn our authentic mustard oil (Kaeshur Tiel) crispy pan-fry and classic Muji Gaad recipes.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/recipes"
               className="py-2.5 px-5 rounded-lg text-xs font-bold font-['Space_Grotesk'] bg-slate-800 text-cyan-300 hover:bg-slate-700 transition-colors"
@@ -289,13 +289,33 @@ export default function TroutPriceSrinagarPage() {
               50 Trout Recipes →
             </Link>
             <Link
-              href="/shop"
+              href="/bulk"
+              className="py-2.5 px-5 rounded-lg text-xs font-bold font-['Space_Grotesk'] bg-slate-800 text-emerald-300 hover:bg-slate-700 transition-colors"
+            >
+              Dawat / Bulk Rates →
+            </Link>
+            <Link
+              href="/shop/gutted-trout"
               className="py-2.5 px-5 rounded-lg text-xs font-bold font-['Space_Grotesk'] bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors"
             >
-              Order Now →
+              Order Now (₹580/kg) →
             </Link>
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Conversion Bar */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 p-3 bg-[#031018]/95 backdrop-blur-md border-t border-cyan-500/25 flex items-center justify-between gap-3">
+        <div>
+          <span className="text-[10px] font-mono text-slate-400 block">Cleaned &amp; Pan-Ready</span>
+          <span className="text-sm font-extrabold text-[#72ddfd] font-['Space_Grotesk']">₹580/kg · Free ≤4 km</span>
+        </div>
+        <Link
+          href="/shop/gutted-trout"
+          className="px-4 py-2.5 rounded-xl bg-[#3aadcc] text-[#002730] font-extrabold text-xs uppercase tracking-wider"
+        >
+          Order Online →
+        </Link>
       </div>
     </div>
   );

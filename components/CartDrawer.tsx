@@ -36,7 +36,7 @@ export default function CartDrawer() {
   const cartNutrition = calculateTroutNutrition(totalTroutKg, true);
 
   useEffect(() => {
-    fetch("/api/store-status")
+    fetch("/api/store-status", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (data && typeof data.isOpen === "boolean") {
@@ -456,7 +456,7 @@ export default function CartDrawer() {
               </div>
             )}
 
-            {deliveriesPaused || (!storeStatus.isOpen && (isBadWeather || !canScheduleWhenClosed)) ? (
+            {deliveriesPaused || (!storeStatus.isOpen && (isBadWeather || !canScheduleWhenClosed)) || aquariumStockKg === 0 ? (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -476,6 +476,8 @@ export default function CartDrawer() {
                     ? pauseMode === "snow_halt"
                       ? "❄️ Online Checkout Paused (Snowfall)"
                       : "⏸️ Online Checkout Paused"
+                    : aquariumStockKg === 0
+                    ? "⛔ Sold Out for Today"
                     : "⛔ Advance Scheduling Paused"}
                 </button>
                 <a

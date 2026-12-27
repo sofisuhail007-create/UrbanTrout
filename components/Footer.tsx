@@ -73,7 +73,7 @@ export default function Footer() {
               marginBottom: "0.75rem",
             }}
           >
-            Fresh, locally farmed Rainbow Trout in Srinagar. Freshly harvested to order and delivered chilled across our 16km express zone.
+            Fresh, locally farmed Rainbow Trout in Srinagar. Harvested live to order and delivered fresh in 100% food-grade biodegradable packaging (0% ice) across our 16km express zone.
           </p>
           <span
             style={{
@@ -119,12 +119,14 @@ export default function Footer() {
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "10px" }}>
             {[
               { href: "/shop", label: "Shop Fresh Catch" },
+              { href: "/shop/gutted-trout", label: "Cleaned & Gutted Trout" },
+              { href: "/account", label: "Track Order & My Account" },
+              { href: "/delivery-calculator", label: "Delivery Fee Calculator" },
               { href: "/recipes", label: "50 Trout Recipes Hub" },
               { href: "/our-farm", label: "About Our Farm" },
               { href: "/trout-price-srinagar", label: "Trout Rates (2026 Guide)" },
               { href: "/fresh-trout-guide", label: "Freshness & Species Guide" },
               { href: "/bulk", label: "Bulk Wholesale Supply" },
-              { href: "/shop/gutted-trout", label: "Cleaned & Gutted Trout" },
               { href: "/farm-visits", label: "Pre-Notify Farm Visit" },
               { href: "/contact", label: "Contact Us" },
             ].map((link) => (
@@ -346,7 +348,7 @@ export default function Footer() {
 
       {/* ─── BOTTOM COMPLIANCE & ATTRIBUTION BAR ─── */}
       <div
-        className="max-w-7xl mx-auto px-6 sm:px-8 py-6 flex flex-col items-center gap-3.5 text-center"
+        className="max-w-7xl mx-auto px-6 sm:px-8 pt-6 pb-24 sm:pb-6 flex flex-col items-center gap-3.5 text-center"
         style={{ borderTop: "1px solid rgba(61,74,83,0.25)" }}
       >
         {/* Row 1: Policy Compliance Links */}

@@ -483,8 +483,8 @@ export default function LiveChatWidget() {
 
   return (
     <>
-      {/* ─── FLOATING TOGGLE BUTTON (Bottom Left - Telegram Staff Chat) ─── */}
-      <div className="fixed bottom-6 left-6 z-40 flex items-center gap-3">
+      {/* ─── FLOATING TOGGLE BUTTON (Bottom Left - Telegram Staff Chat; stacked vertically so toasts never hit WhatsApp FAB) ─── */}
+      <div className={`fixed left-6 z-40 flex flex-col items-start gap-2.5 ${(pathname?.startsWith("/recipes/") || pathname === "/trout-price-srinagar") ? "bottom-20 lg:bottom-6" : "bottom-6"}`}>
         {/* Floating Reply Notification Toast */}
         {!isOpen && toastNotification && (
           <div

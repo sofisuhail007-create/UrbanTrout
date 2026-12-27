@@ -15,8 +15,10 @@ export default function WhatsAppButton() {
   );
   const waUrl = `https://wa.me/${phone}?text=${defaultMsg}`;
 
+  const hasStickyMobileBar = (pathname?.startsWith("/recipes/") && pathname !== "/recipes") || pathname === "/trout-price-srinagar";
+
   return (
-    <div className="fixed bottom-6 right-6 z-40 flex items-center flex-row-reverse gap-3">
+    <div className={`fixed right-6 z-40 flex items-center flex-row-reverse gap-3 ${hasStickyMobileBar ? "bottom-20 lg:bottom-6" : "bottom-6"}`}>
       {/* Floating Action Button */}
       <a
         href={waUrl}

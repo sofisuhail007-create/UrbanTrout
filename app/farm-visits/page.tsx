@@ -353,8 +353,8 @@ export default function FarmVisitsPage() {
                   </div>
                 </div>
 
-                {/* WhatsApp button */}
-                <div className="pt-2">
+                {/* WhatsApp + Order Online buttons */}
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   <a
                     href={`https://wa.me/918491006127?text=Hi%20Farm%20Manager!%20I%20have%20submitted%20a%20visit%20request%20for%20${encodeURIComponent(submittedVisit.visit_date)}%20(${encodeURIComponent(submittedVisit.time_slot)}).%20Application%20ID:%20${submittedVisit.id}`}
                     target="_blank"
@@ -364,6 +364,12 @@ export default function FarmVisitsPage() {
                     <span className="material-symbols-outlined text-base">chat</span>
                     <span>Contact Farm Manager on WhatsApp</span>
                   </a>
+                  <Link
+                    href="/shop/gutted-trout"
+                    className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-wider text-cyan-200 bg-cyan-500/15 border border-cyan-500/35 hover:bg-cyan-500/25 transition-all"
+                  >
+                    <span>🛒 Order Trout Online</span>
+                  </Link>
                 </div>
 
                 <div className="pt-2">
@@ -870,13 +876,21 @@ export default function FarmVisitsPage() {
           <p style={{ fontFamily: '"Manrope", sans-serif' }} className="text-xs sm:text-sm text-slate-300 max-w-lg mx-auto mb-6">
             Skip the visit and order fresh Rainbow Trout harvested to order, packed in food-grade biodegradable polythene (0% ice) with express delivery to your shared GPS location across our 16km zone within 2 hours.
           </p>
-          <Link
-            href="/shop"
-            className="inline-flex items-center gap-2 py-3 px-6 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/20"
-          >
-            <span>Order Fresh Catch Online</span>
-            <span className="material-symbols-outlined text-base">shopping_bag</span>
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/shop/gutted-trout"
+              className="inline-flex items-center gap-2 py-3 px-6 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/20"
+            >
+              <span>Order Fresh Catch Online</span>
+              <span className="material-symbols-outlined text-base">shopping_bag</span>
+            </Link>
+            <Link
+              href="/bulk"
+              className="inline-flex items-center gap-2 py-3 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 font-bold text-xs uppercase tracking-wider transition-all"
+            >
+              <span>Commercial / Bulk Supply →</span>
+            </Link>
+          </div>
         </div>
 
       </div>

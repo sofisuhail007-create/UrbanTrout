@@ -12,11 +12,13 @@ export default function ProductCard({
   deliveriesPaused = false,
   pauseMode = "auto",
   pauseReason = null,
+  schedulingBlocked = false,
 }: {
   p: Product;
   deliveriesPaused?: boolean;
   pauseMode?: string;
   pauseReason?: string | null;
+  schedulingBlocked?: boolean;
 }) {
   const { addItem } = useCart();
   const effectiveMin = Math.max(1, Number(p.minQuantity) || 1);
@@ -24,6 +26,8 @@ export default function ProductCard({
   const isOutOfStock = (p.stockKg !== undefined && p.stockKg <= 0) || (maxStock < effectiveMin);
   const [qty, setQty] = useState(() => Math.min(maxStock, effectiveMin));
   const [added, setAdded] = useState(false);
+  const [storeIsOpen, setStoreIsOpen] = useState<boolean>(p.isOpen !== false);
+  const [schedBlocked, setSchedBlocked] = useState<boolean>(Boolean(schedulingBlocked));
   const [pauseState, setPauseState] = useState({
     paused: Boolean(deliveriesPaused),
     mode: pauseMode,
@@ -31,24 +35,40 @@ export default function ProductCard({
   });
 
   useEffect(() => {
+    setStoreIsOpen(p.isOpen !== false);
+  }, [p.isOpen]);
+
+  useEffect(() => {
+    setSchedBlocked(Boolean(schedulingBlocked));
     setPauseState({
       paused: Boolean(deliveriesPaused),
       mode: pauseMode,
       reason: pauseReason,
     });
-  }, [deliveriesPaused, pauseMode, pauseReason]);
+  }, [deliveriesPaused, pauseMode, pauseReason, schedulingBlocked]);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/store-status")
+    fetch("/api/store-status", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!active || !data?.weatherPolicy) return;
-        setPauseState({
-          paused: Boolean(data.weatherPolicy.deliveriesPaused || data.effectiveMaxRadiusKm === 0),
-          mode: String(data.weatherPolicy.mode || "auto"),
-          reason: data.weatherPolicy.pauseReason || null,
-        });
+        if (!active || !data) return;
+        if (typeof data.isOpen === "boolean") {
+          setStoreIsOpen(data.isOpen);
+        }
+        if (typeof data.canSchedule === "boolean" && !data.isOpen) {
+          setSchedBlocked(!data.canSchedule);
+        }
+        if (data.weatherPolicy) {
+          setPauseState({
+            paused: Boolean(data.weatherPolicy.deliveriesPaused || data.effectiveMaxRadiusKm === 0),
+            mode: String(data.weatherPolicy.mode || "auto"),
+            reason: data.weatherPolicy.pauseReason || null,
+          });
+          if (data.weatherPolicy.isBadWeather || data.weatherPolicy.deliveriesPaused) {
+            setSchedBlocked(true);
+          }
+        }
       })
       .catch(() => {});
     return () => {
@@ -64,7 +84,7 @@ export default function ProductCard({
   }, [p.minQuantity, maxStock]);
 
   const handleAdd = () => {
-    if (isOutOfStock || pauseState.paused) return;
+    if (isOutOfStock || pauseState.paused || (!storeIsOpen && schedBlocked)) return;
     addItem({
       id: p.id,
       name: p.name,
@@ -83,7 +103,7 @@ export default function ProductCard({
   const hasDiscount = Boolean(p.originalPrice && p.originalPrice > p.price);
   const discountAmount = hasDiscount ? (p.originalPrice! - p.price) : 0;
   const discountPercent = hasDiscount ? Math.round(((p.originalPrice! - p.price) / p.originalPrice!) * 100) : 0;
-  const isOpen = p.isOpen !== false; // default to open if not specified
+  const isOpen = storeIsOpen;
   const isGutted = p.id === "gutted-trout" || p.name.toLowerCase().includes("gutted");
 
   return (
@@ -320,6 +340,21 @@ export default function ProductCard({
             >
               <span>📍</span> Visit Malabagh Live Counter
             </a>
+          </div>
+        ) : !isOpen && schedBlocked ? (
+          <div
+            className="space-y-2 p-3.5 rounded-xl"
+            style={{
+              background: "rgba(245,158,11,0.08)",
+              border: "1px solid rgba(251,191,36,0.35)",
+            }}
+          >
+            <p style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "0.82rem", fontWeight: 700, color: "#fcd34d", margin: 0 }}>
+              🌧️ Closed &amp; Advance Scheduling Paused
+            </p>
+            <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.73rem", color: "#cbd5e1", margin: 0, lineHeight: 1.5 }}>
+              Next-day scheduling is paused during inclement weather. Check back at 9:00 AM IST!
+            </p>
           </div>
         ) : !isOpen ? (
           /* ── Store Closed: Schedule Pre-Order Mode ── */

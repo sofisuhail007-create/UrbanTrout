@@ -183,14 +183,22 @@ export default function RecipesDirectoryPage() {
                 </p>
               </div>
             </div>
-            <a
-              href="https://wa.me/919419900004?text=Hi%20Urban%20Trout%2C%20I%20am%20exploring%20your%20recipes%20and%20want%20to%20order%202kg%20fresh%20cleaned%20trout%20for%20express%20delivery!"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#031018] font-bold text-sm tracking-wide transition-all shadow-lg hover:shadow-green-500/20 text-center flex-shrink-0 flex items-center justify-center gap-2"
-            >
-              <span>💬 Order Trout on WhatsApp</span>
-            </a>
+            <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto flex-shrink-0">
+              <Link
+                href="/shop/gutted-trout"
+                className="px-5 py-3 rounded-xl bg-[#3aadcc] hover:bg-[#72ddfd] text-[#002730] font-extrabold text-sm tracking-wide transition-all shadow-lg text-center flex items-center justify-center gap-2"
+              >
+                <span>🛒 Order Fresh Trout (₹580/kg)</span>
+              </Link>
+              <a
+                href="https://wa.me/918491006127?text=Hi%20Urban%20Trout%2C%20I%20am%20exploring%20your%20recipes%20and%20want%20to%20order%202kg%20fresh%20cleaned%20trout%20for%20express%20delivery!"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#031018] font-bold text-sm tracking-wide transition-all shadow-lg hover:shadow-green-500/20 text-center flex items-center justify-center gap-2"
+              >
+                <span>💬 WhatsApp</span>
+              </a>
+            </div>
           </div>
         </header>
 
@@ -518,24 +526,32 @@ function RecipeCard({ recipe }: { recipe: RecipeItem }) {
           </div>
 
           {/* Action Links */}
-          <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center justify-between gap-2.5 pt-1">
             <Link
               href={`/recipes/${recipe.slug}`}
               className="flex-1 py-2.5 rounded-xl bg-[#102434] hover:bg-[#72ddfd] hover:text-[#031018] text-[#72ddfd] text-xs font-semibold transition-all text-center"
             >
               View Recipe →
             </Link>
+            <Link
+              href="/shop/gutted-trout"
+              aria-label={`Buy fresh trout for ${recipe.title}`}
+              className="px-3 py-2.5 rounded-xl bg-[#3aadcc]/15 hover:bg-[#3aadcc] text-[#72ddfd] hover:text-[#002730] border border-[#72ddfd]/25 text-xs font-bold transition-colors flex items-center justify-center"
+              title="Order Gutted Trout Online"
+            >
+              🛒
+            </Link>
             <a
-              href={`https://wa.me/919419900004?text=Hi%20Urban%20Trout%2C%20I%20am%20making%20${encodeURIComponent(
+              href={`https://wa.me/918491006127?text=Hi%20Urban%20Trout%2C%20I%20am%20making%20${encodeURIComponent(
                 recipe.title
-              )}%20and%20want%20to%20order%20fresh%20trout!`}
+              )}%20and%20want%20to%20order%202kg%20fresh%20trout!`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Order trout for ${recipe.title} on WhatsApp`}
               className="p-2.5 rounded-xl bg-[#1f382a] hover:bg-[#25D366] text-green-400 hover:text-[#031018] text-xs transition-colors flex items-center justify-center"
               title="Order Trout for this recipe on WhatsApp"
             >
-              🛒
+              💬
             </a>
           </div>
         </div>
