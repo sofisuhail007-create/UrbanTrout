@@ -1,5 +1,5 @@
 import { unstable_cache, revalidateTag } from "next/cache";
-import { supabase } from "@/lib/supabase";
+import { getAquariumDbClient } from "@/lib/aquariumStock";
 import { getLiveAquariumStock, type AquariumStockSummary } from "@/lib/aquariumStock";
 
 export interface ShopCatalogData {
@@ -16,8 +16,9 @@ export interface ShopCatalogData {
  */
 export const getCachedShopCatalogData = unstable_cache(
   async (): Promise<ShopCatalogData> => {
+    const db = getAquariumDbClient();
     const [settingsRes, invRes, metaRes, liveStockRes] = await Promise.all([
-      supabase
+      db
         .from("app_settings")
         .select("key, value")
         .in("key", [
@@ -29,16 +30,16 @@ export const getCachedShopCatalogData = unstable_cache(
           "google_rating",
           "google_reviews_count",
         ]),
-      supabase
+      db
         .from("inventory")
         .select("*")
         .eq("available", true)
         .order("product_name"),
-      supabase
+      db
         .from("app_settings")
         .select("key, value")
         .like("key", "product_meta_%"),
-      getLiveAquariumStock().catch((err) => {
+      getLiveAquariumStock(db).catch((err) => {
         console.error("Failed to calculate live aquarium stock:", err);
         return null;
       }),

@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { getAquariumDbClient } from "@/lib/aquariumStock";
 import {
   buildWeatherPolicyFromMode,
   CLEAR_DELIVERY_RADIUS_KM,
@@ -10,7 +10,7 @@ import {
 
 const FARM_LAT = 34.144709;
 const FARM_LNG = 74.824525;
-const POLICY_CACHE_TTL_MS = 30 * 1000;
+const POLICY_CACHE_TTL_MS = 10 * 1000;
 const AUTO_STALE_THRESHOLD_MS = 30 * 60 * 1000;
 const RADAR_FALLBACK_CACHE_TTL_MS = 3 * 60 * 1000;
 
@@ -104,7 +104,8 @@ export async function getEffectiveServerWeatherPolicy(options?: {
   let rawValue = options?.rawPolicyValue;
   if (rawValue === undefined) {
     try {
-      const { data } = await supabase
+      const db = getAquariumDbClient();
+      const { data } = await db
         .from("app_settings")
         .select("value")
         .eq("key", "weather_delivery_policy")

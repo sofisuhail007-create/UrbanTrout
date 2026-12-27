@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { getAquariumDbClient } from "@/lib/aquariumStock";
 import { products, Product } from "@/lib/data";
 
 const PRODUCT_META: Record<string, { label: string; desc: string; img: string }> = {
@@ -11,19 +11,20 @@ const PRODUCT_META: Record<string, { label: string; desc: string; img: string }>
 
 export async function getCatalogProducts(aquariumStockKg?: number, isOpen = true): Promise<Product[]> {
   try {
-    const { data: invData } = await supabase
+    const db = getAquariumDbClient();
+    const { data: invData } = await db
       .from("inventory")
       .select("*")
       .eq("available", true)
       .order("product_name");
 
-    const { data: metaRows } = await supabase
+    const { data: metaRows } = await db
       .from("app_settings")
       .select("*")
       .like("key", "product_meta_%");
 
     const metaMap: Record<string, any> = {};
-    (metaRows || []).forEach((r) => {
+    (metaRows || []).forEach((r: any) => {
       try {
         metaMap[r.key.replace("product_meta_", "")] = JSON.parse(r.value);
       } catch (e) {}
@@ -31,8 +32,8 @@ export async function getCatalogProducts(aquariumStockKg?: number, isOpen = true
 
     if (invData && invData.length > 0) {
       return invData
-        .filter((item) => item.product_id !== "whole-trout")
-        .map((item) => {
+        .filter((item: any) => item.product_id !== "whole-trout")
+        .map((item: any) => {
         const hardcoded = PRODUCT_META[item.product_id];
         const savedMeta = metaMap[item.product_id] || {};
         const price = Number(item.price_per_kg);

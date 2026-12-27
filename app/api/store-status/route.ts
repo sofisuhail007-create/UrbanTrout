@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { getAquariumDbClient } from "@/lib/aquariumStock";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
 import { getEffectivePerimeterKm, isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
 import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
@@ -25,7 +25,8 @@ export async function GET() {
       overrides = { ...cachedOverrides };
     } else {
       try {
-        const { data: rows } = await supabase
+        const db = getAquariumDbClient();
+        const { data: rows } = await db
           .from("app_settings")
           .select("key, value")
           .in("key", [
