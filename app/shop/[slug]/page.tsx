@@ -4,9 +4,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { supabase } from "@/lib/supabase";
 import { products } from "@/lib/data";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
+import { isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 
 // Always evaluate live IST business hours, Supabase store overrides, and live aquarium stock per request
 export const dynamic = "force-dynamic";
@@ -72,7 +75,7 @@ export default async function DynamicProductPage({ params }: Props) {
   }
 
   // Fetch inventory + all product/store/rating settings in ONE parallel batch (no external HTTP blocking)
-  const [{ data: invItem }, { data: settingsRows }] = await Promise.all([
+  const [{ data: invItem }, { data: settingsRows }, weatherPolicy] = await Promise.all([
     supabase.from("inventory").select("*").eq("product_id", slug).single(),
     supabase
       .from("app_settings")
@@ -87,6 +90,7 @@ export default async function DynamicProductPage({ params }: Props) {
         "force_store_open",
         "primary_phone",
       ]),
+    getEffectiveServerWeatherPolicy(),
   ]);
 
   const settingsMap: Record<string, string> = {};
@@ -239,13 +243,53 @@ export default async function DynamicProductPage({ params }: Props) {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <WeatherEffectOverlay
+        active={Boolean(weatherPolicy.isBadWeather)}
+        condition={weatherPolicy.condition}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema).replace(/</g, "\\u003c") }}
       />
 
-      {/* ── Scheduled Pre-Order Announcement Banner when paused ── */}
-      {!effectiveHoursInfo.isOpen && (
+      {/* ── Scheduled Pre-Order / Delivery Pause Announcement Banner ── */}
+      {weatherPolicy.deliveriesPaused ? (
+        <div
+          style={{
+            background: weatherPolicy.mode === "snow_halt"
+              ? "linear-gradient(135deg, rgba(239,68,68,0.18) 0%, rgba(16,33,44,0.95) 100%)"
+              : "linear-gradient(135deg, rgba(245,158,11,0.18) 0%, rgba(16,33,44,0.95) 100%)",
+            borderBottom: "1px solid rgba(248,113,113,0.35)",
+            padding: "1rem 1.5rem",
+            paddingTop: "6.5rem",
+          }}
+        >
+          <div style={{ maxWidth: "1280px", margin: "0 auto", display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ fontSize: "20px" }}>{weatherPolicy.mode === "snow_halt" ? "❄️" : "⏸️"}</span>
+            <p style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "0.92rem", fontWeight: 700, color: "#ffffff", margin: 0 }}>
+              {weatherPolicy.mode === "snow_halt"
+                ? "Heavy Snowfall Across Srinagar — All express deliveries & advance scheduling paused (Walk-in pickup at Malabagh open 9 AM – 8 PM)."
+                : `Express deliveries & advance scheduling paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}) — Walk-in pickup at Malabagh open 9 AM – 8 PM.`}
+            </p>
+          </div>
+        </div>
+      ) : !effectiveHoursInfo.isOpen && isAdvanceSchedulingBlocked(weatherPolicy) ? (
+        <div
+          style={{
+            background: "linear-gradient(135deg, rgba(245,158,11,0.18) 0%, rgba(16,33,44,0.95) 100%)",
+            borderBottom: "1px solid rgba(251,191,36,0.35)",
+            padding: "1rem 1.5rem",
+            paddingTop: "6.5rem",
+          }}
+        >
+          <div style={{ maxWidth: "1280px", margin: "0 auto", display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ fontSize: "20px" }}>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+            <p style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "0.92rem", fontWeight: 700, color: "#ffffff", margin: 0 }}>
+              Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} in Srinagar — Tomorrow/advance scheduling is paused. Express delivery within 0–{weatherPolicy.maxRadiusKm} km &amp; Malabagh pickup resume during open hours (9 AM – 8 PM).
+            </p>
+          </div>
+        </div>
+      ) : !effectiveHoursInfo.isOpen && (
         <div
           style={{
             background: "linear-gradient(135deg, rgba(58,173,204,0.18) 0%, rgba(16,33,44,0.95) 100%)",

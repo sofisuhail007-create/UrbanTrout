@@ -178,6 +178,9 @@ export default function AdminSettingsPage() {
   const [forceStoreOpen, setForceStoreOpen] = useState(false);
   const [isTogglingForceOpen, setIsTogglingForceOpen] = useState(false);
   const [weatherPolicy, setWeatherPolicy] = useState<WeatherDeliveryPolicy>(DEFAULT_WEATHER_POLICY);
+  const [opsPauseReasonDraft, setOpsPauseReasonDraft] = useState<string>(
+    "Temporary rider dispatch unavailability across Srinagar"
+  );
   const [isSavingWeather, setIsSavingWeather] = useState(false);
   const [lowStockThreshold, setLowStockThreshold] = useState("15");
   const [lowStockAlertsEnabled, setLowStockAlertsEnabled] = useState(true);
@@ -302,7 +305,11 @@ export default function AdminSettingsPage() {
             setForceStoreOpen(map.force_store_open === "true");
           }
           if (map.weather_delivery_policy) {
-            setWeatherPolicy(parseWeatherPolicy(map.weather_delivery_policy));
+            const parsedW = parseWeatherPolicy(map.weather_delivery_policy);
+            setWeatherPolicy(parsedW);
+            if (parsedW.mode === "ops_halt" && parsedW.pauseReason) {
+              setOpsPauseReasonDraft(parsedW.pauseReason);
+            }
           }
           if (map.low_stock_threshold_kg) {
             setLowStockThreshold(map.low_stock_threshold_kg);
@@ -744,9 +751,16 @@ export default function AdminSettingsPage() {
   };
 
   // Update Weather Delivery Mode (2-way synced with WhatsApp AI Agent via Supabase app_settings)
-  const handleUpdateWeatherMode = async (mode: WeatherMode) => {
+  const handleUpdateWeatherMode = async (mode: WeatherMode, customReason?: string) => {
     setIsSavingWeather(true);
+    const reasonToUse =
+      mode === "ops_halt"
+        ? (customReason ?? opsPauseReasonDraft).trim() || "Temporary rider dispatch unavailability across Srinagar"
+        : mode === "snow_halt"
+        ? "Heavy snowfall and slippery road conditions across Srinagar"
+        : undefined;
     const nextPolicy = buildWeatherPolicyFromMode(mode, {
+      pauseReason: reasonToUse,
       updatedBy: "Admin Panel",
       source: "website_admin",
     });
@@ -775,17 +789,118 @@ export default function AdminSettingsPage() {
       setSavedMsg(
         mode === "auto"
           ? "🌦️ Weather Delivery synced to Auto (Live Radar) across Website & WhatsApp Agent."
+          : mode === "snow_halt"
+          ? "❄️ FULL SNOWFALL HALT ACTIVE (0 km) — All express deliveries paused across Website & WhatsApp Agent (Malabagh Pickup stays open)."
+          : mode === "ops_halt"
+          ? `⏸️ OPERATIONAL DELIVERY PAUSE ACTIVE (0 km) — Clear weather with deliveries paused (${nextPolicy.pauseReason}). Synced to Website & WhatsApp Agent.`
           : nextPolicy.isBadWeather
           ? `🌧️ Weather Override ACTIVE (${nextPolicy.label}) — Express delivery restricted to 0–${nextPolicy.maxRadiusKm} km across Website & WhatsApp Agent.`
           : "☀️ Weather Override set to CLEAR — Express 0–16 km restored across Website & WhatsApp Agent."
       );
-      setTimeout(() => setSavedMsg(""), 4500);
+      setTimeout(() => setSavedMsg(""), 5000);
     } catch (err) {
       console.warn("Weather mode update notice:", err);
     } finally {
       setIsSavingWeather(false);
     }
   };
+
+  const renderWeatherControlPanel = () => (
+    <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/75 border border-cyan-500/25 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <span>🌦️</span>
+              <span>Weather Delivery Radar &amp; Radius Control</span>
+            </h3>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                weatherPolicy.deliveriesPaused
+                  ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                  : weatherPolicy.isBadWeather
+                  ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                  : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+              }`}
+            >
+              {weatherPolicy.deliveriesPaused
+                ? weatherPolicy.mode === "snow_halt"
+                  ? "❄️ All Paused (Snow · 0 km)"
+                  : "⏸️ All Paused (Clear · 0 km)"
+                : weatherPolicy.isBadWeather
+                ? `${weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} · 0–${weatherPolicy.maxRadiusKm} km`
+                : "Clear · 0–16 km"}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400 mt-1">
+            Two-way synced with WhatsApp AI Agent (<code className="text-cyan-300">#weather auto / clear / rain / snow / snowoff / pause</code>). Malabagh Pickup remains open in all modes.
+          </p>
+        </div>
+        <div className="text-right text-[11px] text-slate-400">
+          <div>
+            Mode: <span className="text-cyan-300 font-semibold uppercase">{weatherPolicy.mode.replace("_", " ")}</span>
+            {weatherPolicy.tempC !== null && <span className="ml-2 text-slate-300">({weatherPolicy.tempC}°C)</span>}
+          </div>
+          <div className="text-[10px] text-slate-500">
+            Source: {weatherPolicy.source === "website_admin" ? "Website Admin" : weatherPolicy.source === "website_radar" ? "Live Radar" : "WhatsApp Agent"}
+            {weatherPolicy.updatedAt ? ` · ${new Date(weatherPolicy.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        {[
+          { mode: "auto" as WeatherMode, label: "🌦️ Auto Radar", sub: "METAR / Open-Meteo" },
+          { mode: "clear" as WeatherMode, label: "☀️ Clear (16 km)", sub: "Full Express Zone" },
+          { mode: "rain" as WeatherMode, label: "🌧️ Rain (7 km)", sub: "Hold > 7 km · +15–20m" },
+          { mode: "snow" as WeatherMode, label: "❄️ Snow (7 km)", sub: "Hold > 7 km · +15–20m" },
+          { mode: "snow_halt" as WeatherMode, label: "❄️ Snow Halt (0 km)", sub: "Disable All Deliveries" },
+          { mode: "ops_halt" as WeatherMode, label: "⏸️ Ops Pause (0 km)", sub: "Clear Day · No Riders" },
+        ].map((btn) => {
+          const isActive = weatherPolicy.mode === btn.mode;
+          const isHalt = btn.mode === "snow_halt" || btn.mode === "ops_halt";
+          return (
+            <button
+              key={btn.mode}
+              type="button"
+              disabled={isSavingWeather}
+              onClick={() => handleUpdateWeatherMode(btn.mode)}
+              className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 ${
+                isActive
+                  ? isHalt
+                    ? "bg-rose-500/20 border-rose-400 text-rose-200 shadow-lg shadow-rose-950/30"
+                    : btn.mode === "rain" || btn.mode === "snow"
+                    ? "bg-amber-500/20 border-amber-400 text-amber-200 shadow-lg shadow-amber-950/30"
+                    : "bg-cyan-500/20 border-cyan-400 text-cyan-100 shadow-lg shadow-cyan-950/30"
+                  : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-600"
+              }`}
+            >
+              <div className="text-xs font-bold">{btn.label}</div>
+              <div className="text-[10px] opacity-75 mt-0.5">{btn.sub}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2 pt-1">
+        <input
+          type="text"
+          value={opsPauseReasonDraft}
+          onChange={(e) => setOpsPauseReasonDraft(e.target.value)}
+          placeholder="Valid reason for Clear-Day Delivery Pause (e.g. Riders unavailable today)"
+          className="flex-1 bg-slate-900/90 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-rose-400"
+        />
+        <button
+          type="button"
+          disabled={isSavingWeather}
+          onClick={() => handleUpdateWeatherMode("ops_halt", opsPauseReasonDraft)}
+          className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+        >
+          ⏸️ Pause Deliveries With Reason
+        </button>
+      </div>
+    </div>
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1520,71 +1635,7 @@ export default function AdminSettingsPage() {
                 </div>
 
                 {/* 🌦️ Srinagar Weather Delivery Policy (2-Way Sync with WhatsApp AI Agent) */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/75 border border-cyan-500/25 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-                          <span>🌦️</span>
-                          <span>Weather Delivery Radar &amp; Radius Control</span>
-                        </h3>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                            weatherPolicy.isBadWeather
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                          }`}
-                        >
-                          {weatherPolicy.isBadWeather
-                            ? `${weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} · 0–${weatherPolicy.maxRadiusKm} km`
-                            : "Clear · 0–16 km"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Two-way synced with WhatsApp AI Agent (<code className="text-cyan-300">#weather auto / clear / rain / snow</code>). Rain/snow pauses express dispatch beyond 7 km while Malabagh Pickup remains open.
-                      </p>
-                    </div>
-                    <div className="text-right text-[11px] text-slate-400">
-                      <div>
-                        Mode: <span className="text-cyan-300 font-semibold uppercase">{weatherPolicy.mode}</span>
-                        {weatherPolicy.tempC !== null && <span className="ml-2 text-slate-300">({weatherPolicy.tempC}°C)</span>}
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        Source: {weatherPolicy.source === "website_admin" ? "Website Admin" : weatherPolicy.source === "website_radar" ? "Live Radar" : "WhatsApp Agent"}
-                        {weatherPolicy.updatedAt ? ` · ${new Date(weatherPolicy.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { mode: "auto" as WeatherMode, label: "🌦️ Auto (Live Radar)", sub: "METAR / Open-Meteo" },
-                      { mode: "clear" as WeatherMode, label: "☀️ Clear (16 km)", sub: "Full Express Zone" },
-                      { mode: "rain" as WeatherMode, label: "🌧️ Rain (7 km)", sub: "Hold > 7 km · +15–20m" },
-                      { mode: "snow" as WeatherMode, label: "❄️ Snow (7 km)", sub: "Hold > 7 km · +15–20m" },
-                    ].map((btn) => {
-                      const isActive = weatherPolicy.mode === btn.mode;
-                      return (
-                        <button
-                          key={btn.mode}
-                          type="button"
-                          disabled={isSavingWeather}
-                          onClick={() => handleUpdateWeatherMode(btn.mode)}
-                          className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 ${
-                            isActive
-                              ? btn.mode === "rain" || btn.mode === "snow"
-                                ? "bg-amber-500/20 border-amber-400 text-amber-200 shadow-lg shadow-amber-950/30"
-                                : "bg-cyan-500/20 border-cyan-400 text-cyan-100 shadow-lg shadow-cyan-950/30"
-                              : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-600"
-                          }`}
-                        >
-                          <div className="text-xs font-bold">{btn.label}</div>
-                          <div className="text-[10px] opacity-75 mt-0.5">{btn.sub}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                {renderWeatherControlPanel()}
               </div>
             );
           })()}
@@ -2739,71 +2790,7 @@ export default function AdminSettingsPage() {
                 </div>
 
                 {/* 🌦️ Srinagar Weather Delivery Policy (2-Way Sync with WhatsApp AI Agent) */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/75 border border-cyan-500/25 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-                          <span>🌦️</span>
-                          <span>Weather Delivery Radar &amp; Radius Control</span>
-                        </h3>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                            weatherPolicy.isBadWeather
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                          }`}
-                        >
-                          {weatherPolicy.isBadWeather
-                            ? `${weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} · 0–${weatherPolicy.maxRadiusKm} km`
-                            : "Clear · 0–16 km"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Two-way synced with WhatsApp AI Agent (<code className="text-cyan-300">#weather auto / clear / rain / snow</code>). Rain/snow pauses express dispatch beyond 7 km while Malabagh Pickup remains open.
-                      </p>
-                    </div>
-                    <div className="text-right text-[11px] text-slate-400">
-                      <div>
-                        Mode: <span className="text-cyan-300 font-semibold uppercase">{weatherPolicy.mode}</span>
-                        {weatherPolicy.tempC !== null && <span className="ml-2 text-slate-300">({weatherPolicy.tempC}°C)</span>}
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        Source: {weatherPolicy.source === "website_admin" ? "Website Admin" : weatherPolicy.source === "website_radar" ? "Live Radar" : "WhatsApp Agent"}
-                        {weatherPolicy.updatedAt ? ` · ${new Date(weatherPolicy.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { mode: "auto" as WeatherMode, label: "🌦️ Auto (Live Radar)", sub: "METAR / Open-Meteo" },
-                      { mode: "clear" as WeatherMode, label: "☀️ Clear (16 km)", sub: "Full Express Zone" },
-                      { mode: "rain" as WeatherMode, label: "🌧️ Rain (7 km)", sub: "Hold > 7 km · +15–20m" },
-                      { mode: "snow" as WeatherMode, label: "❄️ Snow (7 km)", sub: "Hold > 7 km · +15–20m" },
-                    ].map((btn) => {
-                      const isActive = weatherPolicy.mode === btn.mode;
-                      return (
-                        <button
-                          key={btn.mode}
-                          type="button"
-                          disabled={isSavingWeather}
-                          onClick={() => handleUpdateWeatherMode(btn.mode)}
-                          className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 ${
-                            isActive
-                              ? btn.mode === "rain" || btn.mode === "snow"
-                                ? "bg-amber-500/20 border-amber-400 text-amber-200 shadow-lg shadow-amber-950/30"
-                                : "bg-cyan-500/20 border-cyan-400 text-cyan-100 shadow-lg shadow-cyan-950/30"
-                              : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-600"
-                          }`}
-                        >
-                          <div className="text-xs font-bold">{btn.label}</div>
-                          <div className="text-[10px] opacity-75 mt-0.5">{btn.sub}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                {renderWeatherControlPanel()}
               </div>
             )}
 

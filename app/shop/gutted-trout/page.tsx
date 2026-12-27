@@ -5,10 +5,13 @@ import BreadcrumbJsonLd from "@/components/BreadcrumbJsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { supabase } from "@/lib/supabase";
 import { getCatalogProducts } from "@/lib/catalog";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getCachedShopCatalogData } from "@/lib/shopCache";
+import { isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 
 export const metadata: Metadata = {
   title: "Gutted & Chef-Cut Rainbow Trout (₹580/kg)",
@@ -49,8 +52,10 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function GuttedTroutPage() {
-  const { settingsRows, invData, liveStock: liveStockRes } =
-    await getCachedShopCatalogData();
+  const [{ settingsRows, invData, liveStock: liveStockRes }, weatherPolicy] = await Promise.all([
+    getCachedShopCatalogData(),
+    getEffectiveServerWeatherPolicy(),
+  ]);
 
   const settingsMap: Record<string, string> = {};
   settingsRows.forEach((r) => {
@@ -181,6 +186,10 @@ export default async function GuttedTroutPage() {
     const productList = await getCatalogProducts(aquariumStockKg, false);
     return (
       <div style={{ background: C.bg, minHeight: "100vh" }}>
+        <WeatherEffectOverlay
+          active={Boolean(weatherPolicy.isBadWeather)}
+          condition={weatherPolicy.condition}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
@@ -192,18 +201,25 @@ export default async function GuttedTroutPage() {
           primaryPhone={primaryPhone}
           isFridayMaintenance={effectiveHoursInfo.isFridayMaintenance}
           closedReason={effectiveHoursInfo.closedReason}
+          weatherPolicy={weatherPolicy}
         />
-        <ScheduledCatalog
-          productList={productList}
-          nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
-          pageTitle={`Fresh Gutted & Chef-Cut Rainbow Trout (₹${price}/Kg)`}
-        />
+        {!isAdvanceSchedulingBlocked(weatherPolicy) && (
+          <ScheduledCatalog
+            productList={productList}
+            nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
+            pageTitle={`Fresh Gutted & Chef-Cut Rainbow Trout (₹${price}/Kg)`}
+          />
+        )}
       </div>
     );
   }
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <WeatherEffectOverlay
+        active={Boolean(weatherPolicy.isBadWeather)}
+        condition={weatherPolicy.condition}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}

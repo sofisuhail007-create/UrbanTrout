@@ -135,10 +135,14 @@ export async function getEffectiveServerWeatherPolicy(options?: {
     }
   }
 
-  // Ensure maxRadiusKm invariant matches weather state
+  // Ensure maxRadiusKm invariant matches weather / delivery pause state
   policy = {
     ...policy,
-    maxRadiusKm: policy.isBadWeather ? WEATHER_RESTRICT_RADIUS_KM : CLEAR_DELIVERY_RADIUS_KM,
+    maxRadiusKm: policy.deliveriesPaused
+      ? 0
+      : policy.isBadWeather
+      ? WEATHER_RESTRICT_RADIUS_KM
+      : CLEAR_DELIVERY_RADIUS_KM,
   };
 
   cachedServerPolicy = policy;

@@ -301,6 +301,7 @@ export interface DeliveryCheckResult {
   maxRadiusKm?: number;
   weatherHoldActive?: boolean;
   eveningCutoffHoldActive?: boolean;
+  allDeliveriesPausedActive?: boolean;
 }
 
 /**
@@ -324,11 +325,13 @@ export function evaluateDeliveryZone(params: {
   weightKg?: number;
   now?: Date;
   maxRadiusKm?: number;
-  cutoffReason?: "clear" | "weather" | "evening_cutoff";
+  cutoffReason?: "clear" | "weather" | "evening_cutoff" | "snow_halt" | "ops_halt";
 }): DeliveryCheckResult {
   const { localityInput = "", coords, weightKg = 2, now, maxRadiusKm, cutoffReason } = params;
-  const effectiveMaxRadius =
-    typeof maxRadiusKm === "number" && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
+  const isFullPauseReason = cutoffReason === "snow_halt" || cutoffReason === "ops_halt" || maxRadiusKm === 0;
+  const effectiveMaxRadius = isFullPauseReason
+    ? 0
+    : typeof maxRadiusKm === "number" && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
       ? Math.min(16.0, maxRadiusKm)
       : 16.0;
   let dist = 0;
@@ -362,12 +365,16 @@ export function evaluateDeliveryZone(params: {
     isDeliverable = false;
   }
 
-  // Determine tier based on exact distance AND resolved deliverability (tightened if weather hold or 5 PM cutoff active)
+  // Determine tier based on exact distance AND resolved deliverability (tightened if full pause, weather hold, or 5 PM cutoff active)
+  const allDeliveriesPausedActive = Boolean(isFullPauseReason || effectiveMaxRadius === 0);
   const restrictedOut = Boolean(
-    isDeliverable && effectiveMaxRadius < 16.0 && dist > effectiveMaxRadius
+    allDeliveriesPausedActive || (isDeliverable && effectiveMaxRadius < 16.0 && dist > effectiveMaxRadius)
   );
-  const eveningCutoffHoldActive = Boolean(restrictedOut && cutoffReason === "evening_cutoff");
-  const weatherHoldActive = Boolean(restrictedOut && !eveningCutoffHoldActive);
+  const eveningCutoffHoldActive = Boolean(!allDeliveriesPausedActive && restrictedOut && cutoffReason === "evening_cutoff");
+  const weatherHoldActive = Boolean(
+    (allDeliveriesPausedActive && cutoffReason === "snow_halt") ||
+    (!allDeliveriesPausedActive && restrictedOut && !eveningCutoffHoldActive)
+  );
   if (restrictedOut) {
     isDeliverable = false;
   }
@@ -522,6 +529,14 @@ export function evaluateDeliveryZone(params: {
     deliveryMessage = isRush && fee > 0
       ? `Deliverable within 2 hours to your shared GPS location. Included on 6 kg+, ₹69 flat on 5 kg, or ₹${fee} express delivery fee for ${effectiveKg} kg (includes ₹40 evening rush surcharge 3–8 PM).`
       : `Deliverable within 2 hours to your shared GPS location in food-grade biodegradable polythene (0% ice). Included on 6 kg+, ₹69 flat on 5 kg, or express delivery fee (₹139 for 4 kg / ₹169 for 3 kg / ₹189 for 2 kg minimum).`;
+  } else if (allDeliveriesPausedActive) {
+    if (cutoffReason === "snow_halt") {
+      statusHeadline = `❄️ All Express Deliveries Paused — Heavy Snowfall Across Srinagar`;
+      deliveryMessage = `Due to heavy snowfall and slippery roads across Srinagar, all express deliveries are temporarily paused for rider safety. Walk-in pickup at our Live Vending Center in Malabagh remains open daily (9 AM – 8 PM)!`;
+    } else {
+      statusHeadline = `⏸️ Express Deliveries Temporarily Paused Today`;
+      deliveryMessage = `Weather is clear, but express deliveries across Srinagar are temporarily paused today due to operational / rider unavailability. Walk-in pickup at our Live Vending Center in Malabagh remains open daily (9 AM – 8 PM)!`;
+    }
   } else if (eveningCutoffHoldActive) {
     statusHeadline = `🕔 5:00 PM Evening Cutoff — 0–${effectiveMaxRadius} km Same-Day Express Only (~${dist.toFixed(1)} km)`;
     deliveryMessage = `After 5:00 PM IST, same-day express delivery is limited to 0–${effectiveMaxRadius} km from Malabagh (~${dist.toFixed(1)} km is outside the evening window). You can visit our Live Vending Center in Malabagh until 8:00 PM or order tomorrow morning from 9:00 AM!`;
@@ -553,5 +568,6 @@ export function evaluateDeliveryZone(params: {
     maxRadiusKm: effectiveMaxRadius,
     weatherHoldActive,
     eveningCutoffHoldActive,
+    allDeliveriesPausedActive,
   };
 }

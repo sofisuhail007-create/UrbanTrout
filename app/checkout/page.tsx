@@ -40,6 +40,7 @@ import { resolveLocationFromText } from "@/lib/geolocationEngine";
 import {
   DEFAULT_WEATHER_POLICY,
   getEffectivePerimeterKm,
+  isAdvanceSchedulingBlocked,
   parseWeatherPolicy,
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
@@ -503,13 +504,20 @@ export default function CheckoutPage() {
     [weatherPolicy, storeStatus.isOpen]
   );
 
-  const effectiveDeliveryRadiusKm = Math.min(deliveryRadiusKm, perimeter.maxRadiusKm);
+  const isAllDeliveriesPaused = Boolean(weatherPolicy.deliveriesPaused || perimeter.maxRadiusKm === 0);
+  const isSchedulingBlocked = isAdvanceSchedulingBlocked(weatherPolicy);
+  const showScheduledUi = !storeStatus.isOpen && !isSchedulingBlocked;
+  const effectiveDeliveryRadiusKm = isAllDeliveriesPaused ? 0 : Math.min(deliveryRadiusKm, perimeter.maxRadiusKm);
+  const isSnowHaltActive = Boolean(isAllDeliveriesPaused && perimeter.reason === "snow_halt");
+  const isOpsHaltActive = Boolean(isAllDeliveriesPaused && perimeter.reason === "ops_halt");
   const isWeatherHoldBlocked = Boolean(
-    weatherPolicy.isBadWeather &&
+    isSnowHaltActive ||
+    (weatherPolicy.isBadWeather &&
       calculatedDistance !== null &&
-      calculatedDistance > effectiveDeliveryRadiusKm
+      calculatedDistance > effectiveDeliveryRadiusKm)
   );
   const isEveningCutoffBlocked = Boolean(
+    !isAllDeliveriesPaused &&
     !weatherPolicy.isBadWeather &&
       perimeter.eveningCutoffActive &&
       calculatedDistance !== null &&
@@ -542,14 +550,18 @@ export default function CheckoutPage() {
     } else if (!withinEffective && deliveryMode === "under5") {
       setDeliveryMode("unavailable");
       setLocationMsg(
-        weatherPolicy.isBadWeather
+        isSnowHaltActive
+          ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • All express deliveries paused due to heavy snowfall across Srinagar.`
+          : isOpsHaltActive
+          ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Express deliveries temporarily paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}).`
+          : weatherPolicy.isBadWeather
           ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
           : perimeter.eveningCutoffActive
           ? `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
           : `${calculatedDistance.toFixed(1)} km from Urban Trout Hub • Outside our ${effectiveDeliveryRadiusKm}km live harvest delivery perimeter.`
       );
     }
-  }, [detectedCoords, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.isDeliverable, deliveryMode, weatherPolicy.isBadWeather, weatherPolicy.condition, perimeter.eveningCutoffActive]);
+  }, [detectedCoords, calculatedDistance, effectiveDeliveryRadiusKm, currentZoneEvaluation.isDeliverable, deliveryMode, weatherPolicy.isBadWeather, weatherPolicy.condition, weatherPolicy.pauseReason, perimeter.eveningCutoffActive, isSnowHaltActive, isOpsHaltActive]);
 
   const grandTotal = total + deliveryFee;
 
@@ -902,7 +914,11 @@ export default function CheckoutPage() {
               } else {
                 setDeliveryMode("unavailable");
                 setLocationMsg(
-                  weatherPolicy.isBadWeather
+                  isSnowHaltActive
+                    ? `${roadD.toFixed(1)} km road • All express deliveries paused due to heavy snowfall across Srinagar.`
+                    : isOpsHaltActive
+                    ? `${roadD.toFixed(1)} km road • Express deliveries temporarily paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}).`
+                    : weatherPolicy.isBadWeather
                     ? `${roadD.toFixed(1)} km road • Temporarily paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
                     : perimeter.eveningCutoffActive
                     ? `${roadD.toFixed(1)} km road • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
@@ -916,7 +932,11 @@ export default function CheckoutPage() {
         setDeliveryMode("unavailable");
         setLocatingStep("locked");
         setLocationMsg(
-          weatherPolicy.isBadWeather
+          isSnowHaltActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • All express deliveries paused due to heavy snowfall across Srinagar.`
+            : isOpsHaltActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • Express deliveries temporarily paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}).`
+            : weatherPolicy.isBadWeather
             ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
             : perimeter.eveningCutoffActive
             ? `${dist.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
@@ -1156,7 +1176,11 @@ export default function CheckoutPage() {
         setDeliveryMode("unavailable");
         setLocatingStep("locked");
         setLocationMsg(
-          weatherPolicy.isBadWeather
+          isSnowHaltActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • All express deliveries paused due to heavy snowfall across Srinagar.`
+            : isOpsHaltActive
+            ? `${dist.toFixed(1)} km from Urban Trout Hub • Express deliveries temporarily paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}).`
+            : weatherPolicy.isBadWeather
             ? `${dist.toFixed(1)} km from Urban Trout Hub • Express paused beyond ${effectiveDeliveryRadiusKm} km due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"}.`
             : perimeter.eveningCutoffActive
             ? `${dist.toFixed(1)} km from Urban Trout Hub • After 5:00 PM same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km.`
@@ -1251,14 +1275,18 @@ export default function CheckoutPage() {
       alert("Please auto-detect your delivery location using device GPS or select your Srinagar delivery area first.");
       return;
     }
-    if (deliveryMode === "unavailable" && (!allowOutsideRadius || isWeatherHoldBlocked || isEveningCutoffBlocked)) {
+    if (deliveryMode === "unavailable" && (!allowOutsideRadius || isAllDeliveriesPaused || isWeatherHoldBlocked || isEveningCutoffBlocked)) {
       phCapture("checkout_location_blocked", {
-        reason: isWeatherHoldBlocked ? "weather_hold_radius" : isEveningCutoffBlocked ? "evening_cutoff_7km" : "out_of_radius",
+        reason: isSnowHaltActive ? "snow_halt_0km" : isOpsHaltActive ? "ops_halt_0km" : isWeatherHoldBlocked ? "weather_hold_radius" : isEveningCutoffBlocked ? "evening_cutoff_7km" : "out_of_radius",
         distance_km: calculatedDistance ? Number(calculatedDistance.toFixed(1)) : null,
         cart_total: grandTotal,
       });
       alert(
-        isWeatherHoldBlocked
+        isSnowHaltActive
+          ? `Due to heavy snowfall and slippery roads across Srinagar, all express deliveries are temporarily paused. Please check back once weather clears or select Malabagh Farm Pickup.`
+          : isOpsHaltActive
+          ? `Express deliveries across Srinagar are temporarily paused today (${weatherPolicy.pauseReason || "rider dispatch unavailable"}). Please check back later or select Malabagh Farm Pickup.`
+          : isWeatherHoldBlocked
           ? `Due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond ${effectiveDeliveryRadiusKm} km. Please check back when weather clears or select Malabagh Farm Pickup.`
           : isEveningCutoffBlocked
           ? `After 5:00 PM IST, same-day express delivery is limited to 0–${effectiveDeliveryRadiusKm} km. Please select Malabagh Farm Pickup until 8:00 PM or order tomorrow morning from 9:00 AM.`
@@ -1554,7 +1582,21 @@ export default function CheckoutPage() {
   const handleCashfreePayment = async () => {
     setGatewayError("");
 
-    const isScheduledOrder = !storeStatus.isOpen;
+    const isScheduledOrder = !storeStatus.isOpen && !isSchedulingBlocked;
+    if (isAllDeliveriesPaused && deliveryMode !== "farm_pickup") {
+      setGatewayError(
+        isSnowHaltActive
+          ? "All express deliveries and future scheduled orders are temporarily paused due to heavy snowfall across Srinagar. Please select Malabagh Farm Pickup or check back once weather clears."
+          : `Express deliveries and future scheduled orders are temporarily paused today (${weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}). Please select Malabagh Farm Pickup or check back later.`
+      );
+      return;
+    }
+    if (!storeStatus.isOpen && isSchedulingBlocked && deliveryMode !== "farm_pickup") {
+      setGatewayError(
+        `Due to active ${weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, advance delivery scheduling for tomorrow or upcoming dates is paused. Please check back during open hours (9 AM – 8 PM) for 0–${effectiveDeliveryRadiusKm} km express delivery or select Malabagh Farm Pickup.`
+      );
+      return;
+    }
     if (isScheduledOrder && !selectedScheduledSlot) {
       setGatewayError("Please select a delivery time slot for your scheduled order.");
       return;
@@ -2073,7 +2115,7 @@ export default function CheckoutPage() {
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
       <WeatherEffectOverlay
-        active={Boolean(isWeatherHoldBlocked && deliveryMode !== "farm_pickup")}
+        active={Boolean(weatherPolicy.isBadWeather && (isSnowHaltActive || (isWeatherHoldBlocked && deliveryMode !== "farm_pickup")))}
         condition={weatherPolicy.condition}
       />
       {/* ─── Cashfree Checkout SDK v3 Script ─── */}
@@ -2083,8 +2125,86 @@ export default function CheckoutPage() {
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-32 pb-24">
 
-        {/* ─── Scheduled Order Mode Banner (Visible when store operations are paused) ─── */}
-        {!storeStatus.isOpen && (
+        {/* ─── Full Delivery Pause OR Scheduled Order Mode Banner ─── */}
+        {isAllDeliveriesPaused ? (
+          <div className="max-w-3xl mx-auto mb-8">
+            <div
+              className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row items-start sm:items-center gap-4 relative overflow-hidden"
+              style={{
+                background: isSnowHaltActive
+                  ? "linear-gradient(135deg, rgba(239,68,68,0.16) 0%, rgba(14,165,233,0.10) 50%, rgba(16,33,44,0.95) 100%)"
+                  : "linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(16,33,44,0.95) 100%)",
+                border: isSnowHaltActive
+                  ? "1px solid rgba(248,113,113,0.45)"
+                  : "1px solid rgba(251,191,36,0.45)",
+                boxShadow: "0 8px 30px rgba(0,0,0,0.28)",
+              }}
+            >
+              <div
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                style={{
+                  background: isSnowHaltActive ? "rgba(239,68,68,0.18)" : "rgba(245,158,11,0.18)",
+                  border: isSnowHaltActive ? "1px solid rgba(248,113,113,0.4)" : "1px solid rgba(251,191,36,0.4)",
+                }}
+              >
+                <span className="text-2xl">{isSnowHaltActive ? "❄️" : "⏸️"}</span>
+              </div>
+              <div className="flex-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className={`inline-block w-2.5 h-2.5 rounded-full animate-pulse ${isSnowHaltActive ? "bg-rose-400" : "bg-amber-400"}`} />
+                  <span className={`text-xs uppercase font-extrabold tracking-wider ${isSnowHaltActive ? "text-rose-300" : "text-amber-300"}`}>
+                    All Deliveries &amp; Advance Scheduling Paused
+                  </span>
+                </div>
+                <h4 className="font-bold text-base sm:text-lg text-white mb-1" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                  {isSnowHaltActive
+                    ? "Heavy Snowfall Across Srinagar — Express & Tomorrow Bookings Disabled"
+                    : "Express Deliveries & Tomorrow Bookings Temporarily Paused"}
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {isSnowHaltActive
+                    ? `Due to ${weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery roads across Srinagar"}, express delivery and advance/tomorrow scheduling are paused for safety. Please check back once weather clears — or select Malabagh Farm Walk-In Pickup (9 AM – 8 PM).`
+                    : `Weather is clear, but express delivery and advance/tomorrow scheduling are temporarily paused (${weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}). Please check back later — or select Malabagh Farm Walk-In Pickup (9 AM – 8 PM).`}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : !storeStatus.isOpen && isSchedulingBlocked ? (
+          <div className="max-w-3xl mx-auto mb-8">
+            <div
+              className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row items-start sm:items-center gap-4 relative overflow-hidden"
+              style={{
+                background: "linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(16,33,44,0.95) 100%)",
+                border: "1px solid rgba(251,191,36,0.45)",
+                boxShadow: "0 8px 30px rgba(0,0,0,0.28)",
+              }}
+            >
+              <div
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                style={{
+                  background: "rgba(245,158,11,0.18)",
+                  border: "1px solid rgba(251,191,36,0.4)",
+                }}
+              >
+                <span className="text-2xl">{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+              </div>
+              <div className="flex-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                  <span className="text-xs uppercase font-extrabold tracking-wider text-amber-300">
+                    Advance Delivery Scheduling Paused
+                  </span>
+                </div>
+                <h4 className="font-bold text-base sm:text-lg text-white mb-1" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                  Active {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} — Tomorrow / Future Delivery Scheduling Disabled
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, advance scheduling for tomorrow or upcoming dates is paused while weather remains uncertain. Live express delivery (0–{effectiveDeliveryRadiusKm} km) and Malabagh Farm Pickup operate during open hours (9 AM – 8 PM).
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : showScheduledUi && (
           <div className="max-w-3xl mx-auto mb-8">
             <div
               className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row items-start sm:items-center gap-4 relative overflow-hidden"
@@ -2426,8 +2546,8 @@ export default function CheckoutPage() {
                     </div>
                   )}
 
-                  {/* Scheduled Delivery Date & Slot Selector (Active when store operations are paused) */}
-                  {!storeStatus.isOpen && (
+                  {/* Scheduled Delivery Date & Slot Selector (ONLY when store is paused AND deliveries are not halted) */}
+                  {showScheduledUi && (
                     <div
                       className="p-5 rounded-2xl space-y-4"
                       style={{
@@ -3239,14 +3359,26 @@ export default function CheckoutPage() {
                       <div className="space-y-4 pt-2">
                         <div className="p-4 rounded-xl text-left text-xs bg-slate-950/80 border border-red-500/30 space-y-2">
                           <strong className="text-red-400 block font-semibold text-sm">
-                            {isWeatherHoldBlocked
+                            {isSnowHaltActive
+                              ? `❄️ Heavy Snowfall Across Srinagar — All Deliveries Paused (Self-Pickup Open):`
+                              : isOpsHaltActive
+                              ? `⏸️ Express Deliveries Temporarily Paused Today — Self-Pickup Open:`
+                              : isWeatherHoldBlocked
                               ? `${weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond ${effectiveDeliveryRadiusKm} km — Self-Pickup Open:`
                               : isEveningCutoffBlocked
                               ? `🕔 5:00 PM Evening Cutoff (0–${effectiveDeliveryRadiusKm} km Express Only) — Self-Pickup Open:`
                               : "🏪 Live Vending Center Self-Pickup Available:"}
                           </strong>
                           <p className="text-slate-300">
-                            {isWeatherHoldBlocked ? (
+                            {isSnowHaltActive ? (
+                              <>
+                                Due to {weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery road conditions across Srinagar"}, all express rider deliveries are temporarily paused for safety and freshness. Please check back once weather clears, or pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
+                              </>
+                            ) : isOpsHaltActive ? (
+                              <>
+                                Weather in Srinagar is clear, but express deliveries are temporarily paused today ({weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}). Please check back later, or pick up freshly harvested catch directly from our Live Trout Vending Center:
+                              </>
+                            ) : isWeatherHoldBlocked ? (
                               <>
                                 Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, rider dispatch is temporarily limited to 0–{effectiveDeliveryRadiusKm} km for safety. Please check back once weather clears, or pick up freshly harvested catch directly from our dedicated Live Trout Vending Center:
                               </>

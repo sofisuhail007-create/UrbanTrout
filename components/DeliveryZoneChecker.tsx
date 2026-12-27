@@ -170,8 +170,8 @@ export default function DeliveryZoneChecker() {
       <WeatherEffectOverlay
         active={Boolean(
           weatherPolicy.isBadWeather &&
-            checkResult &&
-            checkResult.distanceKm > weatherPolicy.maxRadiusKm
+            ((perimeter.deliveriesPaused && perimeter.reason === "snow_halt") ||
+              (checkResult && checkResult.distanceKm > weatherPolicy.maxRadiusKm))
         )}
         condition={weatherPolicy.condition}
       />
@@ -192,7 +192,14 @@ export default function DeliveryZoneChecker() {
                 <span className="text-[10px] font-mono uppercase tracking-widest font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded-full border border-cyan-500/30">
                   Live Harvest Cold-Chain
                 </span>
-                {weatherPolicy.isBadWeather ? (
+                {perimeter.deliveriesPaused ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
+                    {perimeter.reason === "snow_halt"
+                      ? "❄️ Heavy Snowfall: All Express Deliveries Paused (Pickup Open)"
+                      : `⏸️ Express Paused Today (${weatherPolicy.pauseReason || "Riders Unavailable"}) · Pickup Open`}
+                  </span>
+                ) : weatherPolicy.isBadWeather ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
                     {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{perimeter.maxRadiusKm} km Express (+15–20m)

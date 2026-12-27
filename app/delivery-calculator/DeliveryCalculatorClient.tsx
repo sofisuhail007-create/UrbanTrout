@@ -462,10 +462,13 @@ function CalculatorInner() {
   const distance = selectedPlace?.distKm ?? 7.2;
   const perimeter = getEffectivePerimeterKm(weatherPolicy, new Date(), { storeIsOpen });
   const effectiveMaxRadiusKm = perimeter.maxRadiusKm;
-  const isWeatherHoldOut = weatherPolicy.isBadWeather && distance > effectiveMaxRadiusKm;
-  const isEveningCutoffHoldOut = !weatherPolicy.isBadWeather && perimeter.eveningCutoffActive && distance > effectiveMaxRadiusKm;
+  const isAllDeliveriesPaused = Boolean(perimeter.deliveriesPaused || effectiveMaxRadiusKm === 0);
+  const isSnowHaltOut = Boolean(isAllDeliveriesPaused && perimeter.reason === "snow_halt");
+  const isOpsHaltOut = Boolean(isAllDeliveriesPaused && perimeter.reason === "ops_halt");
+  const isWeatherHoldOut = Boolean(isSnowHaltOut || (weatherPolicy.isBadWeather && distance > effectiveMaxRadiusKm));
+  const isEveningCutoffHoldOut = Boolean(!isAllDeliveriesPaused && !weatherPolicy.isBadWeather && perimeter.eveningCutoffActive && distance > effectiveMaxRadiusKm);
   const rawTier = selectedPlace?.tier ?? "zone3";
-  const tier = (isWeatherHoldOut || isEveningCutoffHoldOut) ? "out_of_zone" : rawTier;
+  const tier = (isAllDeliveriesPaused || isWeatherHoldOut || isEveningCutoffHoldOut) ? "out_of_zone" : rawTier;
   const isOutOfZone = tier === "out_of_zone";
 
   const ratePerKg = PRICE_CLEANED;
@@ -990,7 +993,15 @@ function CalculatorInner() {
             {/* Out of zone note */}
             {isOutOfZone && (
               <div className="mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm">
-                {isWeatherHoldOut ? (
+                {isSnowHaltOut ? (
+                  <>
+                    <strong>❄️ All Express Deliveries Paused (Heavy Snowfall Across Srinagar):</strong> Due to {weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery road conditions across Srinagar"}, express rider dispatch is temporarily paused for safety. Walk-in pickup at our Malabagh Live Vending Center remains open daily (9 AM – 8 PM)!
+                  </>
+                ) : isOpsHaltOut ? (
+                  <>
+                    <strong>⏸️ Express Deliveries Temporarily Paused Today:</strong> Weather is clear, but express dispatches across Srinagar are temporarily paused ({weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}). Please check back later or visit our Malabagh Live Vending Center for walk-in pickup (9 AM – 8 PM)!
+                  </>
+                ) : isWeatherHoldOut ? (
                   <>
                     <strong>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} Weather Express Hold Beyond {effectiveMaxRadiusKm} km:</strong> Due to active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar, express delivery is temporarily paused beyond {effectiveMaxRadiusKm} km (~{distance.toFixed(1)} km). Please check back once weather clears, or visit our Malabagh Farm Live Vending Center for walk-in pickup with ZERO delivery fee!
                   </>

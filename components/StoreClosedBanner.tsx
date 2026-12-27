@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { isAdvanceSchedulingBlocked, parseWeatherPolicy, type WeatherDeliveryPolicy } from "@/lib/weatherPolicy";
 
 interface Props {
   nextOpenISO: string;   // ISO string of next open time (UTC)
@@ -8,6 +9,7 @@ interface Props {
   primaryPhone: string;
   isFridayMaintenance?: boolean;
   closedReason?: "friday_maintenance" | "farm_maintenance" | "outside_hours" | "manual";
+  weatherPolicy?: WeatherDeliveryPolicy | null;
 }
 
 const C = {
@@ -41,11 +43,13 @@ export default function StoreClosedBanner({
   primaryPhone,
   isFridayMaintenance,
   closedReason,
+  weatherPolicy,
 }: Props) {
   const [countdown, setCountdown] = useState(() => getCountdown(nextOpenISO));
   const [isOpeningNow, setIsOpeningNow] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [liveWeatherPolicy, setLiveWeatherPolicy] = useState<WeatherDeliveryPolicy | null>(weatherPolicy ?? null);
   const [liveOverride, setLiveOverride] = useState<{
     nextOpenISO?: string;
     nextOpenLabel?: string;
@@ -57,6 +61,12 @@ export default function StoreClosedBanner({
   const effectiveNextOpenLabel = liveOverride?.nextOpenLabel ?? nextOpenLabel;
   const effectiveClosedReason = liveOverride?.closedReason ?? closedReason;
   const effectiveIsFridayMaint = liveOverride?.isFridayMaintenance ?? isFridayMaintenance;
+
+  const isDeliveriesPaused = Boolean(liveWeatherPolicy?.deliveriesPaused || liveWeatherPolicy?.maxRadiusKm === 0);
+  const isSchedulingBlocked = Boolean(liveWeatherPolicy && isAdvanceSchedulingBlocked(liveWeatherPolicy));
+  const isSnowHalt = Boolean(isDeliveriesPaused && (liveWeatherPolicy?.mode === "snow_halt" || liveWeatherPolicy?.condition === "snow"));
+  const isOpsHalt = Boolean(isDeliveriesPaused && !isSnowHalt);
+  const isWeatherModeClosed = Boolean(!isDeliveriesPaused && liveWeatherPolicy?.isBadWeather);
 
   const isFarmMaintenance = effectiveClosedReason === "farm_maintenance";
   // 7-day operations: Fridays are open like every other day unless farm maintenance is manually activated
@@ -152,6 +162,9 @@ export default function StoreClosedBanner({
             closedReason: data.closedReason,
             isFridayMaintenance: Boolean(data.isFridayMaintenance),
           });
+          if (data.weatherPolicy) {
+            setLiveWeatherPolicy(parseWeatherPolicy(data.weatherPolicy));
+          }
           if (data.nextOpenISO) {
             setCountdown(getCountdown(data.nextOpenISO));
           }
@@ -689,7 +702,85 @@ export default function StoreClosedBanner({
 
         {/* CTA */}
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", width: "100%" }}>
-          {/* Schedule Pre-Order Card */}
+          {isSchedulingBlocked ? (
+            <div
+              style={{
+                width: "100%",
+                maxWidth: "480px",
+                padding: "1.35rem 1.5rem",
+                borderRadius: "16px",
+                background: isSnowHalt
+                  ? "linear-gradient(135deg, rgba(239,68,68,0.16) 0%, rgba(16,33,44,0.95) 100%)"
+                  : "linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(16,33,44,0.95) 100%)",
+                border: isSnowHalt
+                  ? "1.5px solid rgba(248,113,113,0.45)"
+                  : "1.5px solid rgba(251,191,36,0.45)",
+                backdropFilter: "blur(12px)",
+                boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "0.65rem",
+                textAlign: "center",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "1.25rem" }}>
+                  {isSnowHalt ? "❄️" : isOpsHalt ? "⏸️" : liveWeatherPolicy?.condition === "snow" ? "❄️" : "🌧️"}
+                </span>
+                <span
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    fontSize: "1.02rem",
+                    fontWeight: 800,
+                    color: "#ffffff",
+                  }}
+                >
+                  {isSnowHalt
+                    ? "Heavy Snowfall — All Deliveries & Scheduling Paused"
+                    : isOpsHalt
+                    ? "Express Deliveries & Scheduling Paused Today"
+                    : `Active ${liveWeatherPolicy?.condition === "snow" ? "Snowfall" : "Rain"} — Advance Scheduling Paused`}
+                </span>
+              </div>
+
+              <p
+                style={{
+                  fontFamily: '"Manrope", sans-serif',
+                  fontSize: "0.84rem",
+                  color: "#e2e8f0",
+                  lineHeight: 1.6,
+                  margin: 0,
+                }}
+              >
+                {isSnowHalt ? (
+                  <>
+                    Due to {liveWeatherPolicy?.pauseReason ? liveWeatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery road conditions across Srinagar"}, all express deliveries and tomorrow/advance scheduled orders are temporarily disabled for rider safety. Please check back once weather clears!
+                  </>
+                ) : isOpsHalt ? (
+                  <>
+                    Weather is clear, but express deliveries and advance scheduled orders are temporarily paused today ({liveWeatherPolicy?.pauseReason || "temporary rider dispatch unavailability"}). Please check back later once dispatch resumes!
+                  </>
+                ) : (
+                  <>
+                    Due to active {liveWeatherPolicy?.condition === "snow" ? "snowfall" : "rain"} in Srinagar, tomorrow/advance delivery scheduling is temporarily paused while weather remains uncertain. Check back during open hours (9 AM – 8 PM) for 0–{liveWeatherPolicy?.maxRadiusKm ?? 7} km live express delivery if weather permits!
+                  </>
+                )}
+              </p>
+
+              <p
+                style={{
+                  fontFamily: '"Space Grotesk", sans-serif',
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  color: "#6ee7b7",
+                  margin: 0,
+                }}
+              >
+                📍 Malabagh Live Vending Center Walk-In Pickup stays open daily (9 AM – 8 PM)
+              </p>
+            </div>
+          ) : (
           <div
             style={{
               width: "100%",
@@ -768,6 +859,7 @@ export default function StoreClosedBanner({
               Browse Products &amp; Schedule Order ↓
             </a>
           </div>
+          )}
 
           <a
             href={whatsappUrl}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
-import { getEffectivePerimeterKm } from "@/lib/weatherPolicy";
+import { getEffectivePerimeterKm, isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
 import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 
 export const dynamic = "force-dynamic";
@@ -81,8 +81,8 @@ export async function GET() {
         currentISTMinute: hoursInfo.currentISTMinute,
         currentISTDay: hoursInfo.currentISTDay,
         serverTimeISO: new Date().toISOString(),
-        canSchedule: !hoursInfo.isOpen,
-        scheduleInfo: !hoursInfo.isOpen ? scheduleInfo : null,
+        canSchedule: !hoursInfo.isOpen && !isAdvanceSchedulingBlocked(weatherPolicy),
+        scheduleInfo: !hoursInfo.isOpen && !isAdvanceSchedulingBlocked(weatherPolicy) ? scheduleInfo : null,
         weatherPolicy,
         eveningCutoffActive: perimeter.eveningCutoffActive,
         effectiveMaxRadiusKm: perimeter.maxRadiusKm,

@@ -1,11 +1,16 @@
-export type WeatherMode = "auto" | "clear" | "rain" | "snow";
+export type WeatherMode = "auto" | "clear" | "rain" | "snow" | "snow_halt" | "ops_halt";
 export type WeatherCondition = "clear" | "rain" | "snow";
 export type WeatherPolicySource = "agent" | "website_admin" | "website_radar";
+
+export const DEFAULT_SNOW_HALT_REASON = "Heavy snowfall and slippery road conditions across Srinagar";
+export const DEFAULT_OPS_HALT_REASON = "Temporary rider dispatch unavailability across Srinagar";
 
 export interface WeatherDeliveryPolicy {
   mode: WeatherMode;
   condition: WeatherCondition;
   isBadWeather: boolean;
+  deliveriesPaused: boolean;
+  pauseReason: string | null;
   maxRadiusKm: number;
   label: string;
   tempC: number | null;
@@ -27,20 +32,35 @@ export function isEvening7KmCutoffIst(now?: Date): boolean {
   return hour >= EVENING_CUTOFF_HOUR_IST && hour < 20;
 }
 
+export function isAdvanceSchedulingBlocked(policy: WeatherDeliveryPolicy): boolean {
+  return Boolean(policy.deliveriesPaused || policy.maxRadiusKm === 0 || policy.isBadWeather);
+}
+
 export function getEffectivePerimeterKm(
   policy: WeatherDeliveryPolicy,
   now?: Date,
   opts?: { isScheduledAdvance?: boolean; storeIsOpen?: boolean }
 ): {
   maxRadiusKm: number;
-  reason: "clear" | "weather" | "evening_cutoff";
+  reason: "clear" | "weather" | "evening_cutoff" | "snow_halt" | "ops_halt";
   eveningCutoffActive: boolean;
+  deliveriesPaused: boolean;
 } {
+  if (policy.deliveriesPaused || policy.maxRadiusKm === 0 || policy.mode === "snow_halt" || policy.mode === "ops_halt") {
+    const isSnowHalt = policy.mode === "snow_halt" || policy.condition === "snow" || policy.isBadWeather;
+    return {
+      maxRadiusKm: 0,
+      reason: isSnowHalt ? "snow_halt" : "ops_halt",
+      eveningCutoffActive: false,
+      deliveriesPaused: true,
+    };
+  }
   if (policy.isBadWeather) {
     return {
       maxRadiusKm: policy.maxRadiusKm || WEATHER_RESTRICT_RADIUS_KM,
       reason: "weather",
       eveningCutoffActive: false,
+      deliveriesPaused: false,
     };
   }
   const cutoffClock = isEvening7KmCutoffIst(now);
@@ -50,12 +70,14 @@ export function getEffectivePerimeterKm(
       maxRadiusKm: EVENING_CUTOFF_RADIUS_KM,
       reason: "evening_cutoff",
       eveningCutoffActive: true,
+      deliveriesPaused: false,
     };
   }
   return {
     maxRadiusKm: CLEAR_DELIVERY_RADIUS_KM,
     reason: "clear",
     eveningCutoffActive: false,
+    deliveriesPaused: false,
   };
 }
 
@@ -63,6 +85,8 @@ export const DEFAULT_WEATHER_POLICY: WeatherDeliveryPolicy = {
   mode: "auto",
   condition: "clear",
   isBadWeather: false,
+  deliveriesPaused: false,
+  pauseReason: null,
   maxRadiusKm: CLEAR_DELIVERY_RADIUS_KM,
   label: "Clear Weather",
   tempC: null,
@@ -74,14 +98,14 @@ export const DEFAULT_WEATHER_POLICY: WeatherDeliveryPolicy = {
 
 function normalizeMode(val: unknown): WeatherMode {
   const s = String(val ?? "").trim().toLowerCase();
-  if (s === "clear" || s === "rain" || s === "snow" || s === "auto") return s;
+  if (s === "clear" || s === "rain" || s === "snow" || s === "auto" || s === "snow_halt" || s === "ops_halt") return s;
   return "auto";
 }
 
 function normalizeCondition(val: unknown, mode: WeatherMode): WeatherCondition {
-  if (mode === "clear") return "clear";
+  if (mode === "clear" || mode === "ops_halt") return "clear";
   if (mode === "rain") return "rain";
-  if (mode === "snow") return "snow";
+  if (mode === "snow" || mode === "snow_halt") return "snow";
   const s = String(val ?? "").trim().toLowerCase();
   if (s === "rain" || s === "snow" || s === "clear") return s;
   return "clear";
@@ -107,7 +131,7 @@ export function parseWeatherPolicy(raw: unknown): WeatherDeliveryPolicy {
       }
     } catch {
       const lower = trimmed.toLowerCase();
-      if (lower === "rain" || lower === "snow" || lower === "clear" || lower === "auto") {
+      if (lower === "rain" || lower === "snow" || lower === "clear" || lower === "auto" || lower === "snow_halt" || lower === "ops_halt") {
         return buildWeatherPolicyFromMode(lower as WeatherMode);
       }
       return { ...DEFAULT_WEATHER_POLICY };
@@ -120,23 +144,41 @@ export function parseWeatherPolicy(raw: unknown): WeatherDeliveryPolicy {
 
   const mode = normalizeMode(obj.mode);
   const condition = normalizeCondition(obj.condition, mode);
-  const isBadWeather =
-    mode === "clear"
-      ? false
-      : mode === "rain" || mode === "snow"
+  const deliveriesPaused =
+    mode === "snow_halt" || mode === "ops_halt"
       ? true
+      : mode === "clear" || mode === "rain" || mode === "snow"
+      ? false
+      : Boolean(obj.deliveriesPaused || Number(obj.maxRadiusKm) === 0);
+
+  const isBadWeather =
+    mode === "snow_halt" || mode === "rain" || mode === "snow"
+      ? true
+      : mode === "clear" || mode === "ops_halt"
+      ? false
       : typeof obj.isBadWeather === "boolean"
       ? obj.isBadWeather
       : condition === "rain" || condition === "snow";
 
   const parsedRadius = Number(obj.maxRadiusKm);
-  const maxRadiusKm = isBadWeather
+  const maxRadiusKm = deliveriesPaused
+    ? 0
+    : isBadWeather
     ? Number.isFinite(parsedRadius) && parsedRadius > 0 && parsedRadius <= CLEAR_DELIVERY_RADIUS_KM
       ? parsedRadius
       : WEATHER_RESTRICT_RADIUS_KM
     : CLEAR_DELIVERY_RADIUS_KM;
 
-  const fallbackLabel = isBadWeather
+  const pauseReasonRaw = typeof obj.pauseReason === "string" && obj.pauseReason.trim() ? obj.pauseReason.trim() : null;
+  const pauseReason = deliveriesPaused
+    ? pauseReasonRaw || (mode === "snow_halt" || condition === "snow" ? DEFAULT_SNOW_HALT_REASON : DEFAULT_OPS_HALT_REASON)
+    : null;
+
+  const fallbackLabel = mode === "snow_halt"
+    ? "Heavy Snowfall · All Deliveries Paused"
+    : mode === "ops_halt"
+    ? "Express Deliveries Paused"
+    : isBadWeather
     ? condition === "snow"
       ? "Active Snowfall"
       : "Active Rain"
@@ -150,6 +192,8 @@ export function parseWeatherPolicy(raw: unknown): WeatherDeliveryPolicy {
     mode,
     condition,
     isBadWeather,
+    deliveriesPaused,
+    pauseReason,
     maxRadiusKm,
     label: typeof obj.label === "string" && obj.label.trim() ? obj.label.trim() : fallbackLabel,
     tempC: tempNum !== null && Number.isFinite(tempNum) ? tempNum : null,
@@ -169,6 +213,8 @@ export function buildWeatherPolicyFromMode(
   opts?: {
     condition?: WeatherCondition;
     isBadWeather?: boolean;
+    deliveriesPaused?: boolean;
+    pauseReason?: string | null;
     label?: string;
     tempC?: number | null;
     metarSummary?: string | null;
@@ -179,15 +225,28 @@ export function buildWeatherPolicyFromMode(
 ): WeatherDeliveryPolicy {
   const normalizedMode = normalizeMode(mode);
   const condition = normalizeCondition(opts?.condition, normalizedMode);
-  const isBadWeather =
-    normalizedMode === "clear"
-      ? false
-      : normalizedMode === "rain" || normalizedMode === "snow"
+  const deliveriesPaused =
+    normalizedMode === "snow_halt" || normalizedMode === "ops_halt"
       ? true
+      : normalizedMode === "clear" || normalizedMode === "rain" || normalizedMode === "snow"
+      ? false
+      : Boolean(opts?.deliveriesPaused);
+  const isBadWeather =
+    normalizedMode === "snow_halt" || normalizedMode === "rain" || normalizedMode === "snow"
+      ? true
+      : normalizedMode === "clear" || normalizedMode === "ops_halt"
+      ? false
       : typeof opts?.isBadWeather === "boolean"
       ? opts.isBadWeather
       : condition !== "clear";
-  const maxRadiusKm = isBadWeather ? WEATHER_RESTRICT_RADIUS_KM : CLEAR_DELIVERY_RADIUS_KM;
+  const maxRadiusKm = deliveriesPaused ? 0 : isBadWeather ? WEATHER_RESTRICT_RADIUS_KM : CLEAR_DELIVERY_RADIUS_KM;
+  const pauseReason = deliveriesPaused
+    ? (opts?.pauseReason && opts.pauseReason.trim()
+        ? opts.pauseReason.trim()
+        : normalizedMode === "snow_halt" || condition === "snow"
+        ? DEFAULT_SNOW_HALT_REASON
+        : DEFAULT_OPS_HALT_REASON)
+    : null;
 
   let defaultLabel = "Clear Weather";
   if (normalizedMode === "clear") {
@@ -196,6 +255,10 @@ export function buildWeatherPolicyFromMode(
     defaultLabel = "Active Rain (Manual Override)";
   } else if (normalizedMode === "snow") {
     defaultLabel = "Active Snowfall (Manual Override)";
+  } else if (normalizedMode === "snow_halt") {
+    defaultLabel = "All Deliveries Paused — Heavy Snowfall";
+  } else if (normalizedMode === "ops_halt") {
+    defaultLabel = "All Deliveries Paused (Operational Hold)";
   } else {
     defaultLabel = isBadWeather
       ? condition === "snow"
@@ -208,6 +271,8 @@ export function buildWeatherPolicyFromMode(
     mode: normalizedMode,
     condition,
     isBadWeather,
+    deliveriesPaused,
+    pauseReason,
     maxRadiusKm,
     label: opts?.label?.trim() || defaultLabel,
     tempC: opts?.tempC ?? null,
@@ -228,6 +293,21 @@ export function getWeatherBannerCopy(
   headline: string;
   detail: string;
 } {
+  if (policy.deliveriesPaused || policy.maxRadiusKm === 0) {
+    const isSnow = policy.mode === "snow_halt" || policy.condition === "snow" || policy.isBadWeather;
+    const reasonText = policy.pauseReason?.trim() || (isSnow ? DEFAULT_SNOW_HALT_REASON : DEFAULT_OPS_HALT_REASON);
+    return {
+      isHold: true,
+      isDelayedWithinZone: false,
+      badgeText: isSnow
+        ? "❄️ Snowfall Hold · All Express Deliveries Paused"
+        : "⏸️ Express Delivery Paused · Pickup Open",
+      headline: isSnow
+        ? "All Express Deliveries Paused — Heavy Snowfall Across Srinagar"
+        : "Express Deliveries Temporarily Paused Today",
+      detail: `${isSnow ? `Due to ${reasonText.toLowerCase()}, all express dispatches are temporarily paused for rider safety and freshness.` : `Weather is clear, but express dispatches are temporarily paused today due to ${reasonText.toLowerCase()}.`} Walk-in pickup at our Malabagh Live Vending Center remains open daily (9 AM – 8 PM).`,
+    };
+  }
   if (!policy.isBadWeather) {
     return {
       isHold: false,

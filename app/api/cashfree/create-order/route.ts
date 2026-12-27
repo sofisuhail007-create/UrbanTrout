@@ -4,7 +4,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { getBusinessHoursInfo, StoreSettingsOverrides } from "@/lib/businessHours";
 import { getLiveAquariumStock } from "@/lib/aquariumStock";
 import { evaluateDeliveryZone } from "@/lib/deliveryZones";
-import { getEffectivePerimeterKm } from "@/lib/weatherPolicy";
+import { getEffectivePerimeterKm, isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
 import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 import { cashfreeFetch, getCashfreeMode, normalizeIndianPhone } from "@/lib/cashfree";
 
@@ -229,6 +229,24 @@ export async function POST(request: Request) {
         storeIsOpen: hours.isOpen,
       });
 
+      if (perimeter.deliveriesPaused) {
+        const isSnowHalt = perimeter.reason === "snow_halt";
+        const pauseDetail = weatherPolicy.pauseReason?.trim();
+        const pauseErr = isSnowHalt
+          ? `Due to ${pauseDetail ? pauseDetail.toLowerCase() : "heavy snowfall across Srinagar"}, all express deliveries and tomorrow/advance scheduled orders are temporarily paused for safety. Please check back once weather clears, or visit our Malabagh Farm for walk-in pickup.`
+          : `Express deliveries and tomorrow/advance scheduled orders across Srinagar are temporarily paused today${pauseDetail ? ` (${pauseDetail})` : ""}. Please check back later or visit our Malabagh Farm for walk-in pickup.`;
+        return NextResponse.json({ error: pauseErr }, { status: 400 });
+      }
+      if (isScheduledAdvance && isAdvanceSchedulingBlocked(weatherPolicy)) {
+        const wNoun = weatherPolicy.condition === "snow" ? "snowfall" : "rain";
+        return NextResponse.json(
+          {
+            error: `Due to active ${wNoun} in Srinagar, advance scheduled deliveries for tomorrow or upcoming dates are paused. During open hours (9 AM – 8 PM), same-day express delivery runs within 0–${perimeter.maxRadiusKm} km or you can visit our Malabagh Farm for walk-in pickup.`,
+          },
+          { status: 400 }
+        );
+      }
+
       const zone = evaluateDeliveryZone({
         localityInput: String(localityInput || ""),
         coords: verifiedLat !== null && verifiedLng !== null ? { lat: verifiedLat, lng: verifiedLng } : null,
@@ -238,7 +256,14 @@ export async function POST(request: Request) {
       });
 
       if (!zone.isDeliverable) {
-        const errorMsg = zone.eveningCutoffHoldActive
+        const isSnowHalt = perimeter.deliveriesPaused && perimeter.reason === "snow_halt";
+        const isOpsHalt = perimeter.deliveriesPaused && perimeter.reason === "ops_halt";
+        const pauseDetail = weatherPolicy.pauseReason?.trim();
+        const errorMsg = isSnowHalt
+          ? `Due to ${pauseDetail ? pauseDetail.toLowerCase() : "heavy snowfall across Srinagar"}, all express deliveries are temporarily paused for rider safety. Please check back once roads clear, or select Malabagh Farm Pickup.`
+          : isOpsHalt
+          ? `Express deliveries across Srinagar are temporarily paused today${pauseDetail ? ` (${pauseDetail})` : ""}. Please check back later or select Malabagh Farm Pickup.`
+          : zone.eveningCutoffHoldActive
           ? `After 5:00 PM IST, same-day express delivery is limited to 0–${perimeter.maxRadiusKm} km (${zone.distanceKm.toFixed(
               1
             )} km). Please select Malabagh Farm Pickup until 8:00 PM or order tomorrow morning from 9:00 AM.`

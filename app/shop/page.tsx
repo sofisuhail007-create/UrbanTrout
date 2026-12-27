@@ -5,9 +5,12 @@ import { products } from "@/lib/data";
 import ProductCard from "@/components/ProductCard";
 import StoreClosedBanner from "@/components/StoreClosedBanner";
 import ScheduledCatalog from "@/components/ScheduledCatalog";
+import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { supabase } from "@/lib/supabase";
 import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { getCachedShopCatalogData } from "@/lib/shopCache";
+import { isAdvanceSchedulingBlocked } from "@/lib/weatherPolicy";
+import { getEffectiveServerWeatherPolicy } from "@/lib/weatherServer";
 
 export const metadata: Metadata = {
   title: "Shop Fresh Rainbow Trout Online in Srinagar",
@@ -55,8 +58,10 @@ const PRODUCT_META: Record<string, { img: string; label: string; desc: string }>
 };
 
 export default async function ShopPage() {
-  const { settingsRows, invData, metaRows, liveStock: liveStockRes } =
-    await getCachedShopCatalogData();
+  const [{ settingsRows, invData, metaRows, liveStock: liveStockRes }, weatherPolicy] = await Promise.all([
+    getCachedShopCatalogData(),
+    getEffectiveServerWeatherPolicy(),
+  ]);
 
   const overrides: Record<string, boolean> = {};
   let primaryPhone = "+918491006127";
@@ -138,10 +143,14 @@ export default async function ShopPage() {
           isOpen: effectiveHoursInfo.isOpen,
         }));
 
-  // ── If store is closed, render the closed banner + scheduled catalog ──────
+  // ── If store is closed, render the closed banner (+ scheduled catalog ONLY if deliveries are not halted) ──
   if (!effectiveHoursInfo.isOpen) {
     return (
       <div style={{ background: C.bg, minHeight: "100vh" }}>
+        <WeatherEffectOverlay
+          active={Boolean(weatherPolicy.isBadWeather)}
+          condition={weatherPolicy.condition}
+        />
         <BreadcrumbJsonLd
           items={[
             { name: "Home", item: "https://urbantrout.in" },
@@ -154,18 +163,25 @@ export default async function ShopPage() {
           primaryPhone={primaryPhone}
           isFridayMaintenance={effectiveHoursInfo.isFridayMaintenance}
           closedReason={effectiveHoursInfo.closedReason}
+          weatherPolicy={weatherPolicy}
         />
-        <ScheduledCatalog
-          productList={productList}
-          nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
-          pageTitle="Fresh Rainbow Trout Shop in Srinagar — Schedule Order"
-        />
+        {!isAdvanceSchedulingBlocked(weatherPolicy) && (
+          <ScheduledCatalog
+            productList={productList}
+            nextOpenLabel={effectiveHoursInfo.nextOpenLabel}
+            pageTitle="Fresh Rainbow Trout Shop in Srinagar — Schedule Order"
+          />
+        )}
       </div>
     );
   }
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh" }}>
+      <WeatherEffectOverlay
+        active={Boolean(weatherPolicy.isBadWeather)}
+        condition={weatherPolicy.condition}
+      />
       <BreadcrumbJsonLd
         items={[
           { name: "Home", item: "https://urbantrout.in" },
@@ -174,6 +190,51 @@ export default async function ShopPage() {
       />
       {/* ── Header ── */}
       <section style={{ padding: "9rem 1.5rem 4rem", maxWidth: "1280px", margin: "0 auto" }}>
+        {weatherPolicy.deliveriesPaused && (
+          <div
+            style={{
+              marginBottom: "2rem",
+              padding: "1.25rem 1.5rem",
+              borderRadius: "18px",
+              background:
+                weatherPolicy.mode === "snow_halt"
+                  ? "linear-gradient(135deg, rgba(239,68,68,0.16) 0%, rgba(14,165,233,0.12) 50%, rgba(16,33,44,0.95) 100%)"
+                  : "linear-gradient(135deg, rgba(245,158,11,0.18) 0%, rgba(16,33,44,0.95) 100%)",
+              border:
+                weatherPolicy.mode === "snow_halt"
+                  ? "1.5px solid rgba(248,113,113,0.45)"
+                  : "1.5px solid rgba(251,191,36,0.45)",
+              color: "#e2e8f0",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+              <span style={{ fontSize: "1.6rem", lineHeight: 1 }}>
+                {weatherPolicy.mode === "snow_halt" ? "❄️" : "⏸️"}
+              </span>
+              <div>
+                <div
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    fontSize: "1rem",
+                    fontWeight: 800,
+                    color: "#ffffff",
+                    marginBottom: "4px",
+                  }}
+                >
+                  {weatherPolicy.mode === "snow_halt"
+                    ? "Heavy Snowfall Across Srinagar — All Deliveries & Advance Scheduling Paused"
+                    : "Express Deliveries & Advance Scheduling Temporarily Paused Today"}
+                </div>
+                <p style={{ fontFamily: '"Manrope", sans-serif', fontSize: "0.86rem", color: "#cbd5e1", margin: 0, lineHeight: 1.6 }}>
+                  {weatherPolicy.mode === "snow_halt"
+                    ? `Due to ${weatherPolicy.pauseReason ? weatherPolicy.pauseReason.toLowerCase() : "heavy snowfall and slippery roads across Srinagar"}, all express deliveries and tomorrow/advance orders are paused for safety.`
+                    : `Weather is clear, but all express deliveries and advance orders are temporarily paused today (${weatherPolicy.pauseReason || "temporary rider dispatch unavailability"}).`}{" "}
+                  <strong style={{ color: "#6ee7b7" }}>Walk-in pickup at our Malabagh Live Vending Center remains OPEN (9 AM – 8 PM Daily, ₹0 delivery fee).</strong>
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: "2rem", marginBottom: "3.5rem" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "1.25rem" }}>
@@ -195,13 +256,44 @@ export default async function ShopPage() {
                 alignItems: "center",
                 gap: "6px",
                 padding: "0.5rem 0.9rem",
-                background: "rgba(16,185,129,0.12)",
-                border: "1px solid rgba(16,185,129,0.35)",
+                background: weatherPolicy.deliveriesPaused
+                  ? "rgba(244,63,94,0.14)"
+                  : weatherPolicy.isBadWeather
+                  ? "rgba(245,158,11,0.14)"
+                  : "rgba(16,185,129,0.12)",
+                border: weatherPolicy.deliveriesPaused
+                  ? "1px solid rgba(244,63,94,0.4)"
+                  : weatherPolicy.isBadWeather
+                  ? "1px solid rgba(245,158,11,0.4)"
+                  : "1px solid rgba(16,185,129,0.35)",
                 borderRadius: "100px",
               }}>
-                <span className="text-xs">🛵</span>
-                <span style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "11px", fontWeight: 700, letterSpacing: "0.05em", color: "#34d399", textTransform: "uppercase" }}>
-                  Express Delivery (16km Zone)
+                <span className="text-xs">
+                  {weatherPolicy.deliveriesPaused
+                    ? weatherPolicy.mode === "snow_halt"
+                      ? "❄️"
+                      : "⏸️"
+                    : weatherPolicy.isBadWeather
+                    ? weatherPolicy.condition === "snow"
+                      ? "❄️"
+                      : "🌧️"
+                    : "🛵"}
+                </span>
+                <span
+                  style={{
+                    fontFamily: '"Space Grotesk", sans-serif',
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    letterSpacing: "0.05em",
+                    color: weatherPolicy.deliveriesPaused ? "#fda4af" : weatherPolicy.isBadWeather ? "#fcd34d" : "#34d399",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {weatherPolicy.deliveriesPaused
+                    ? "Deliveries Paused (Pickup Open)"
+                    : weatherPolicy.isBadWeather
+                    ? `${weatherPolicy.condition === "snow" ? "Snow" : "Rain"} Mode (${weatherPolicy.maxRadiusKm}km Zone)`
+                    : "Express Delivery (16km Zone)"}
                 </span>
               </div>
               <div style={{
