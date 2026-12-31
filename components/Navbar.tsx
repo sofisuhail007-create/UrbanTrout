@@ -4,7 +4,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useCustomerAuth } from "@/context/CustomerAuthContext";
-import { useState } from "react";
+import { useState, useRef, useCallback, useLayoutEffect, useEffect } from "react";
 
 const navLinks = [
   { href: "/", label: "Home" },
@@ -19,7 +19,48 @@ export default function Navbar() {
   const { openCart, itemCount } = useCart();
   const { user } = useCustomerAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/invoice")) return null;
+  const navRef = useRef<HTMLElement | null>(null);
+  const [pillRect, setPillRect] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const isHiddenRoute =
+    Boolean(pathname?.startsWith("/admin") || pathname?.startsWith("/invoice"));
+
+  const measurePill = useCallback(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const active = navEl.querySelector<HTMLElement>('[data-store-nav-active="true"]');
+    if (!active) {
+      setPillRect((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const nextLeft = active.offsetLeft;
+    const nextWidth = active.offsetWidth;
+    setPillRect((prev) =>
+      prev.ready && prev.left === nextLeft && prev.width === nextWidth
+        ? prev
+        : { left: nextLeft, width: nextWidth, ready: true }
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isHiddenRoute) return;
+    measurePill();
+  }, [isHiddenRoute, measurePill, pathname]);
+
+  useEffect(() => {
+    if (isHiddenRoute) return;
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measurePill());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [isHiddenRoute, measurePill]);
+
+  if (isHiddenRoute) return null;
 
   return (
     <>
@@ -48,34 +89,49 @@ export default function Navbar() {
             />
           </Link>
 
-          {/* Desktop Nav */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="Primary navigation">
+          {/* Desktop Nav (Gliding Active Pill) */}
+          <nav
+            ref={navRef}
+            className="relative hidden md:flex items-center gap-1"
+            aria-label="Primary navigation"
+          >
+            {pillRect.ready && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-lg"
+                style={{
+                  width: `${pillRect.width}px`,
+                  transform: `translate3d(${pillRect.left}px, 0, 0)`,
+                  background: "rgba(114,221,253,0.1)",
+                  border: "1px solid rgba(114,221,253,0.18)",
+                  transition:
+                    "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }}
+              >
+                <span
+                  className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full"
+                  style={{ background: "#72ddfd", boxShadow: "0 0 8px #72ddfd" }}
+                />
+              </span>
+            )}
             {navLinks.map((link) => {
-              const isActive = pathname === link.href;
+              const isActive =
+                link.href === "/"
+                  ? pathname === "/"
+                  : pathname === link.href || pathname?.startsWith(link.href + "/");
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="relative px-4 py-2 text-sm font-medium transition-all duration-300"
+                  data-store-nav-active={isActive ? "true" : undefined}
+                  className="relative z-10 px-4 py-2 text-sm font-medium transition-colors duration-200"
                   style={{
                     fontFamily: '"Space Grotesk", sans-serif',
                     color: isActive ? "#72ddfd" : "#9fadb8",
                     letterSpacing: "-0.01em",
                   }}
                 >
-                  {isActive && (
-                    <span
-                      className="absolute inset-0 rounded-lg"
-                      style={{ background: "rgba(114,221,253,0.08)" }}
-                    />
-                  )}
-                  <span className="relative z-10">{link.label}</span>
-                  {isActive && (
-                    <span
-                      className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-[2px] rounded-full"
-                      style={{ background: "#72ddfd", boxShadow: "0 0 8px #72ddfd" }}
-                    />
-                  )}
+                  <span>{link.label}</span>
                 </Link>
               );
             })}

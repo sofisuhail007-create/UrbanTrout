@@ -6,6 +6,11 @@ import toast from "react-hot-toast";
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import NutritionModal from "@/components/NutritionModal";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
+import {
+  ProgressActionButton,
+  RollingNumber,
+  captureSharedOrigin,
+} from "@/components/ui/MotionPrimitives";
 
 type Props = {
   productId: string;
@@ -173,7 +178,7 @@ export default function AddToCartButton({
                 lineHeight: 1,
               }}
             >
-              {(price * qty).toLocaleString("en-IN")}
+              <RollingNumber value={price * qty} flashOnChange />
             </span>
 
             {/* Strikethrough Original Total */}
@@ -186,7 +191,7 @@ export default function AddToCartButton({
                   textDecorationColor: "#ef4444",
                 }}
               >
-                ₹{(originalPrice! * qty).toLocaleString("en-IN")}
+                <RollingNumber value={originalPrice! * qty} prefix="₹" />
               </span>
             )}
 
@@ -214,7 +219,7 @@ export default function AddToCartButton({
                   fontFamily: '"Space Grotesk", sans-serif',
                 }}
               >
-                ✓ Save ₹{discountAmount.toLocaleString("en-IN")} ({discountPercent}% OFF)
+                ✓ Save <RollingNumber value={discountAmount} prefix="₹" /> ({discountPercent}% OFF)
               </span>
               <span className="text-xs text-slate-500 font-mono">
                 (Original: ₹{originalPrice}/kg → Special: ₹{price}/kg)
@@ -360,7 +365,10 @@ export default function AddToCartButton({
               </span>
               <button
                 type="button"
-                onClick={() => setShowNutritionModal(true)}
+                onClick={(e) => {
+                  captureSharedOrigin(e, "nutrition-modal");
+                  setShowNutritionModal(true);
+                }}
                 className="relative flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-tr from-cyan-400 to-teal-300 text-slate-950 font-black text-[11px] shadow-[0_0_12px_rgba(114,221,253,0.7)] hover:shadow-[0_0_18px_rgba(114,221,253,0.9)] hover:scale-110 active:scale-95 transition-all cursor-pointer ring-1 ring-cyan-200"
                 title="The Nutrition Game: Click to view complete science breakdown"
                 aria-label="View Nutrition Science Breakdown"
@@ -398,7 +406,10 @@ export default function AddToCartButton({
           </div>
 
           <div
-            onClick={() => setShowNutritionModal(true)}
+            onClick={(e) => {
+              captureSharedOrigin(e, "nutrition-modal");
+              setShowNutritionModal(true);
+            }}
             className="mt-2 p-2 rounded-xl bg-cyan-950/30 hover:bg-cyan-950/60 border border-cyan-500/20 hover:border-cyan-500/40 transition-all cursor-pointer group flex items-center justify-between gap-2"
             title="Click to explore the complete Nutrition Game flash card"
           >
@@ -430,54 +441,25 @@ export default function AddToCartButton({
           {pauseState.mode === "snow_halt" ? "❄️ Online Ordering Paused (Snowfall)" : "⏸️ Online Ordering Paused"}
         </button>
       ) : variant === "primary" ? (
-        <button
+        <ProgressActionButton
           onClick={handleAdd}
-          className="relative overflow-hidden rounded-xl font-bold uppercase tracking-widest text-sm transition-all duration-200 active:scale-[0.98] w-full"
-          style={{
-            height: "52px",
-            fontFamily: '"Space Grotesk", sans-serif',
-            background: added ? "rgba(114,221,253,0.12)" : "#3aadcc",
-            color: added ? "#72ddfd" : "#002730",
-            border: added ? "1px solid rgba(114,221,253,0.35)" : "1px solid transparent",
-            boxShadow: added ? "none" : "0 0 28px rgba(58,173,204,0.4), 0 4px 16px rgba(0,0,0,0.2)",
-            transition: "all 0.2s ease",
-          }}
-          onMouseEnter={(e) => {
-            if (!added) (e.currentTarget as HTMLElement).style.boxShadow = "0 0 40px rgba(58,173,204,0.6), 0 4px 16px rgba(0,0,0,0.3)";
-          }}
-          onMouseLeave={(e) => {
-            if (!added) (e.currentTarget as HTMLElement).style.boxShadow = "0 0 28px rgba(58,173,204,0.4), 0 4px 16px rgba(0,0,0,0.2)";
-          }}
+          phase={added ? "success" : "idle"}
+          successLabel="Added to Cart!"
+          successClassName="!bg-emerald-500/20 !text-emerald-300 !border-emerald-400/50"
+          className="relative overflow-hidden rounded-xl font-bold uppercase tracking-widest text-sm transition-all duration-200 active:scale-[0.98] w-full h-[52px] font-['Space_Grotesk'] bg-[#3aadcc] hover:bg-[#49bce0] text-[#002730] shadow-[0_0_28px_rgba(58,173,204,0.4),0_4px_16px_rgba(0,0,0,0.2)] cursor-pointer"
         >
-          {/* Shimmer */}
-          {!added && (
-            <div
-              className="absolute inset-0 opacity-0 hover:opacity-100 transition-opacity duration-300"
-              style={{
-                background: "linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.18) 50%, transparent 60%)",
-              }}
-            />
-          )}
-          <span className="relative z-10">
-            {added ? "✓ Added to Cart" : "Add to Cart"}
-          </span>
-        </button>
+          <span>Add to Cart</span>
+        </ProgressActionButton>
       ) : (
-        <button
+        <ProgressActionButton
           onClick={handleAdd}
-          className="w-full rounded-xl font-bold uppercase tracking-widest text-sm transition-all duration-200 active:scale-[0.98]"
-          style={{
-            height: "52px",
-            fontFamily: '"Space Grotesk", sans-serif',
-            background: "rgba(114,221,253,0.07)",
-            color: "#72ddfd",
-            border: "1px solid rgba(114,221,253,0.2)",
-          }}
-          onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.14)")}
-          onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.07)")}
+          phase={added ? "success" : "idle"}
+          successLabel="Added!"
+          successClassName="!bg-emerald-500/20 !text-emerald-300 !border-emerald-400/50"
+          className="w-full rounded-xl font-bold uppercase tracking-widest text-sm transition-all duration-200 active:scale-[0.98] h-[52px] font-['Space_Grotesk'] bg-[rgba(114,221,253,0.07)] hover:bg-[rgba(114,221,253,0.14)] text-[#72ddfd] border border-[rgba(114,221,253,0.2)] cursor-pointer"
         >
-          {added ? "✓ Added" : "Add to Selection"}
-        </button>
+          <span>Add to Selection</span>
+        </ProgressActionButton>
       )}
 
       {/* Immersive Nutrition Science Flash Card */}

@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { calculateTroutNutrition } from "@/lib/nutrition";
+import { GlidingTabBar, RollingNumber, SharedModalSurface } from "@/components/ui/MotionPrimitives";
 
 interface NutritionModalProps {
   isOpen: boolean;
@@ -53,12 +54,16 @@ export default function NutritionModal({
       />
 
       {/* Main Flash Card Container */}
-      <div
-        className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl overflow-hidden border border-cyan-500/35 shadow-[0_0_60px_rgba(6,182,212,0.25)] transition-all transform scale-100 z-10"
-        style={{
-          background: "linear-gradient(165deg, #051622 0%, #082030 50%, #030e16 100%)",
-        }}
+      <SharedModalSurface
+        originKey="nutrition-modal"
+        className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl overflow-hidden border border-cyan-500/35 shadow-[0_0_60px_rgba(6,182,212,0.25)] z-10"
       >
+        <div
+          className="flex flex-col flex-1 min-h-0"
+          style={{
+            background: "linear-gradient(165deg, #051622 0%, #082030 50%, #030e16 100%)",
+          }}
+        >
         {/* Glow Accents */}
         <div className="absolute top-0 right-1/4 w-72 h-72 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/4 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -99,43 +104,36 @@ export default function NutritionModal({
           </span>
           <div className="flex items-center gap-3 font-mono text-[11px]">
             <span className="text-cyan-300 font-bold bg-cyan-950/90 px-2 py-0.5 rounded border border-cyan-500/30">
-              ~{nutrition.proteinGrams}g Protein
+              ~<RollingNumber value={nutrition.proteinGrams} />g Protein
             </span>
             <span className="text-emerald-300 font-bold bg-emerald-950/90 px-2 py-0.5 rounded border border-emerald-500/30">
-              ~{(nutrition.omega3Mg / 1000).toFixed(1)}g EPA+DHA
+              ~<RollingNumber value={nutrition.omega3Mg / 1000} decimals={1} />g EPA+DHA
             </span>
             <span className="text-amber-300 font-bold bg-amber-950/90 px-2 py-0.5 rounded border border-amber-500/30">
-              ~{nutrition.vitaminDIU.toLocaleString("en-IN")} IU D3
+              ~<RollingNumber value={nutrition.vitaminDIU} /> IU D3
             </span>
           </div>
         </div>
 
-        {/* Tab Navigation (Zero horizontal scrolling - responsive grid) */}
-        <div className="px-4 sm:px-7 py-2.5 border-b border-slate-800/60 grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-          {[
-            { id: "protein", icon: "🥩", label: "Protein" },
-            { id: "omega3", icon: "🧠", label: "Omega-3" },
-            { id: "vitd", icon: "☀️", label: "Vitamin D3" },
-            { id: "comparison", icon: "⚖️", label: "Vs Others" },
-            { id: "purity", icon: "🏔️", label: "Purity" },
-          ].map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`py-2 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold transition-all text-center flex items-center justify-center gap-1 cursor-pointer ${
-                  active
-                    ? "bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(6,182,212,0.4)]"
-                    : "bg-slate-900/60 border border-slate-800/80 text-slate-400 hover:text-cyan-300 hover:bg-slate-800/50"
-                }`}
-              >
-                <span>{tab.icon}</span>
-                <span className="truncate">{tab.label}</span>
-              </button>
-            );
-          })}
+        {/* Tab Navigation with spring Tab Pill Glide */}
+        <div className="px-4 sm:px-7 py-2.5 border-b border-slate-800/60 overflow-x-auto">
+          <GlidingTabBar<"protein" | "omega3" | "vitd" | "comparison" | "purity">
+            size="sm"
+            className="w-full justify-between !bg-slate-900/70 !border-slate-800/80"
+            pillClassName="bg-cyan-500 shadow-[0_0_16px_rgba(6,182,212,0.45)]"
+            activeTextClassName="text-slate-950 font-bold"
+            inactiveTextClassName="text-slate-400 hover:text-cyan-300 font-bold"
+            tabClassName="flex-1 justify-center font-mono"
+            value={activeTab}
+            onChange={(next) => setActiveTab(next)}
+            options={[
+              { id: "protein", icon: <span>🥩</span>, label: "Protein" },
+              { id: "omega3", icon: <span>🧠</span>, label: "Omega-3" },
+              { id: "vitd", icon: <span>☀️</span>, label: "Vitamin D3" },
+              { id: "comparison", icon: <span>⚖️</span>, label: "Vs Others" },
+              { id: "purity", icon: <span>🏔️</span>, label: "Purity" },
+            ]}
+          />
         </div>
 
         {/* Modal Scrollable Body */}
@@ -411,7 +409,8 @@ export default function NutritionModal({
             Got It • Back to Cart
           </button>
         </div>
-      </div>
+        </div>
+      </SharedModalSurface>
     </div>
   );
 }

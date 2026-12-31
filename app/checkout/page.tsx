@@ -27,6 +27,7 @@ import { calculateTroutNutrition } from "@/lib/nutrition";
 import { computeGuttedYieldSummary } from "@/lib/invoiceBreakdown";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
+import { ProgressActionButton, RollingNumber } from "@/components/ui/MotionPrimitives";
 import {
   SRINAGAR_LOCALITY_CATALOG,
   DELIVERY_ZONES,
@@ -3917,51 +3918,29 @@ export default function CheckoutPage() {
                 )}
 
                 {/* Pay Now CTA */}
-                <button
-                  type="button"
+                <ProgressActionButton
                   onClick={handleCashfreePayment}
+                  phase={isSubmitting ? "loading" : "idle"}
+                  loadingLabel="Processing..."
+                  successLabel="Opening Payment..."
                   disabled={isSubmitting}
-                  className="w-full flex items-center justify-center gap-3 font-bold uppercase tracking-widest transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl py-5 cursor-pointer"
-                  style={{
-                    fontFamily: '"Space Grotesk", sans-serif',
-                    fontSize: "1rem",
-                    background: isSubmitting
-                      ? "rgba(58,173,204,0.6)"
-                      : !storeStatus.isOpen
-                      ? "linear-gradient(135deg, #0284c7 0%, #0d9488 50%, #10b981 100%)"
-                      : "linear-gradient(135deg, #3aadcc 0%, #72ddfd 100%)",
-                    color: !storeStatus.isOpen ? "#ffffff" : "#002730",
-                    border: "none",
-                    boxShadow: isSubmitting
-                      ? "none"
-                      : !storeStatus.isOpen
-                      ? "0 0 35px rgba(16,185,129,0.35)"
-                      : "0 0 35px rgba(114,221,253,0.45)",
-                  }}
+                  className="w-full flex items-center justify-center gap-3 font-bold uppercase tracking-widest transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl py-5 cursor-pointer font-['Space_Grotesk'] text-[1rem] border-0"
                 >
-                  {isSubmitting ? (
-                    <span className="flex items-center gap-2">
-                      <svg className="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                      </svg>
-                      Processing…
-                    </span>
-                  ) : !storeStatus.isOpen ? (
-                    <>
+                  {!storeStatus.isOpen ? (
+                    <span className="inline-flex items-center justify-center gap-2 w-full py-5 px-4 -my-5 rounded-xl bg-gradient-to-r from-sky-600 via-teal-600 to-emerald-500 text-white shadow-[0_0_35px_rgba(16,185,129,0.35)]">
                       <span>📅</span>
                       <span>Pay ₹{grandTotal.toLocaleString("en-IN")} · Confirm Pre-Order ({selectedScheduledSlot})</span>
-                    </>
+                    </span>
                   ) : (
-                    <>
+                    <span className="inline-flex items-center justify-center gap-2.5 w-full py-5 px-4 -my-5 rounded-xl bg-gradient-to-r from-[#3aadcc] to-[#72ddfd] text-[#002730] shadow-[0_0_35px_rgba(114,221,253,0.45)]">
                       <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                         <rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
                         <line x1="1" y1="10" x2="23" y2="10" />
                       </svg>
-                      Pay ₹{grandTotal.toLocaleString("en-IN")} Securely
-                    </>
+                      <span>Pay ₹{grandTotal.toLocaleString("en-IN")} Securely</span>
+                    </span>
                   )}
-                </button>
+                </ProgressActionButton>
 
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-[11px] text-slate-400 font-mono">
                   <span className="flex items-center gap-1 text-emerald-400">
@@ -3999,7 +3978,7 @@ export default function CheckoutPage() {
               <div className="min-w-0">
                 <span className="text-[10px] font-mono uppercase text-slate-400 block">Total Payable</span>
                 <span className="text-base font-extrabold text-[#72ddfd] font-['Space_Grotesk']">
-                  ₹{grandTotal.toLocaleString("en-IN")}
+                  <RollingNumber value={grandTotal} prefix="₹" flashOnChange />
                 </span>
               </div>
               {currentStep === 1 ? (
@@ -4339,7 +4318,7 @@ export default function CheckoutPage() {
                         margin: 0,
                       }}
                     >
-                      ₹{grandTotal.toLocaleString("en-IN")}
+                      <RollingNumber value={grandTotal} prefix="₹" flashOnChange />
                     </h3>
                   </div>
                 </div>

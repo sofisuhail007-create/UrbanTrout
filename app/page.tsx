@@ -4,6 +4,7 @@ import Image from "next/image";
 import { products } from "@/lib/data";
 import ProductCard from "@/components/ProductCard";
 import DeliveryZoneChecker from "@/components/DeliveryZoneChecker";
+import HomeHeroScene from "@/components/HomeHeroScene";
 import HomeFaqAccordion from "@/components/HomeFaqAccordion";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { getGoogleReviewsData } from "@/lib/reviews";
@@ -287,38 +288,8 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schemaJsonLd) }}
       />
 
-      {/* ── Hero ── */}
-      <section className="relative min-h-[78vh] flex items-center justify-center overflow-hidden pt-28 pb-14" aria-label="Hero — Fresh Rainbow Trout in Srinagar, Kashmir">
-        {/* Background image */}
-        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          <Image
-            src="/images/hero-trout-bg.webp"
-            alt="Fresh Rainbow Trout in Srinagar Kashmir - Urban Trout Farm"
-            fill
-            priority
-            fetchPriority="high"
-            unoptimized
-            sizes="100vw"
-            className="animate-hero-drift object-cover"
-            style={{ filter: "brightness(0.32) saturate(0.85)" }}
-          />
-        </div>
-
-        {/* Ambient Bubbles */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none z-0" aria-hidden="true">
-          <div className="ambient-bubble" style={{ left: "10%", width: "30px", height: "30px", animationDelay: "0s", animationDuration: "15s" }} />
-          <div className="ambient-bubble" style={{ left: "85%", width: "45px", height: "45px", animationDelay: "2s", animationDuration: "18s" }} />
-          <div className="ambient-bubble" style={{ left: "45%", width: "25px", height: "25px", animationDelay: "5s", animationDuration: "12s" }} />
-          <div className="ambient-bubble" style={{ left: "70%", width: "50px", height: "50px", animationDelay: "8s", animationDuration: "20s" }} />
-          <div className="ambient-bubble" style={{ left: "25%", width: "35px", height: "35px", animationDelay: "11s", animationDuration: "16s" }} />
-        </div>
-
-        {/* Gradient overlays */}
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to bottom, transparent 30%, #031018 100%)" }} aria-hidden="true" />
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to right, rgba(3,16,24,0.7) 0%, transparent 40%, rgba(3,16,24,0.7) 100%)" }} aria-hidden="true" />
-        {/* Neon radial glow */}
-        <div style={{ position: "absolute", top: "30%", left: "50%", transform: "translate(-50%,-50%)", width: "600px", height: "600px", background: "radial-gradient(circle, rgba(114,221,253,0.06) 0%, transparent 70%)", pointerEvents: "none" }} aria-hidden="true" />
-
+      {/* ── Hero (Full Bleed + Low-Key Lighting + Type in the Scene + Depth of Field) ── */}
+      <HomeHeroScene>
         {/* Hero Content */}
         <div style={{ position: "relative", zIndex: 10, textAlign: "center", padding: "0 1.5rem", maxWidth: "940px", margin: "0 auto" }}>
           {/* Dynamic Weather / Open Hours Status Eyebrow */}
@@ -496,11 +467,11 @@ export default async function HomePage() {
         </div>
 
         {/* Scroll hint */}
-        <div style={{ position: "absolute", bottom: "1.5rem", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", opacity: 0.5 }} aria-hidden="true">
+        <div style={{ position: "absolute", bottom: "1.5rem", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", opacity: 0.55 }} aria-hidden="true">
           <span style={{ fontFamily: '"Inter", sans-serif', fontSize: "9px", letterSpacing: "0.25em", textTransform: "uppercase", color: "#72ddfd" }}>Fresh Catch Below</span>
           <div style={{ width: "1px", height: "30px", background: "linear-gradient(to bottom, #72ddfd, transparent)" }} />
         </div>
-      </section>
+      </HomeHeroScene>
 
       {/* ── Direct Fresh Catch Product Section (Promoted Above the Fold for Immediate Conversion) ── */}
       <section style={{ padding: "5rem 1.5rem", background: C.bg }} aria-label="Fresh Rainbow Trout Products and Live Pricing">

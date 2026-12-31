@@ -7,6 +7,11 @@ import { getBusinessHoursInfo } from "@/lib/businessHours";
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import NutritionModal from "@/components/NutritionModal";
 import CleanedWeightDisclosure from "@/components/CleanedWeightDisclosure";
+import {
+  HoldToConfirmButton,
+  RollingNumber,
+  captureSharedOrigin,
+} from "@/components/ui/MotionPrimitives";
 
 const C = {
   bg: "#031018", bgHigh: "#10212c", bgHighest: "#152834",
@@ -15,7 +20,7 @@ const C = {
 };
 
 export default function CartDrawer() {
-  const { isOpen, closeCart, items, removeItem, updateQuantity, total, totalSavings, aquariumStockKg } = useCart();
+  const { isOpen, closeCart, items, removeItem, updateQuantity, clearCart, total, totalSavings, aquariumStockKg } = useCart();
   const pathname = usePathname();
   const [storeStatus, setStoreStatus] = useState(() => getBusinessHoursInfo());
   const [deliveriesPaused, setDeliveriesPaused] = useState(false);
@@ -61,6 +66,19 @@ export default function CartDrawer() {
       .catch(() => {});
   }, [isOpen]);
 
+  useEffect(() => {
+    if (pathname.startsWith("/admin")) return;
+    const root = document.documentElement;
+    if (isOpen || showNutritionModal) {
+      root.setAttribute("data-store-overlay-open", "true");
+    } else {
+      root.removeAttribute("data-store-overlay-open");
+    }
+    return () => {
+      root.removeAttribute("data-store-overlay-open");
+    };
+  }, [isOpen, showNutritionModal, pathname]);
+
   if (pathname.startsWith("/admin")) return null;
 
   return (
@@ -96,8 +114,23 @@ export default function CartDrawer() {
               Premium Srinagar Stock
             </p>
           </div>
-          <button
-            onClick={closeCart}
+          <div className="flex items-center gap-2">
+            {items.length > 0 && (
+              <HoldToConfirmButton
+                onConfirm={() => clearCart()}
+                holdingLabel="Hold..."
+                confirmedLabel="Cleared"
+                holdMs={800}
+                progressColorClassName="bg-rose-500/35"
+                barColorClassName="bg-rose-400"
+                title="Hold to clear your entire selection"
+                className="px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider text-rose-300 border border-rose-500/30 bg-rose-950/30 hover:bg-rose-950/55 cursor-pointer"
+              >
+                Clear Cart
+              </HoldToConfirmButton>
+            )}
+            <button
+              onClick={closeCart}
             className="flex items-center justify-center rounded-xl transition-colors"
             style={{ width: "38px", height: "38px", border: `1px solid rgba(61,74,83,0.5)`, color: C.onSurfVar, background: "transparent" }}
             onMouseEnter={(e) => {
@@ -116,6 +149,7 @@ export default function CartDrawer() {
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
+          </div>
         </div>
 
         {/* Items */}
@@ -243,7 +277,7 @@ export default function CartDrawer() {
                         </button>
                       </div>
                       <span style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "0.9rem", fontWeight: 800, color: C.primary }}>
-                        ₹{(item.price * item.quantity).toLocaleString("en-IN")}
+                        <RollingNumber value={item.price * item.quantity} prefix="₹" />
                       </span>
                     </div>
                   </div>
@@ -272,7 +306,10 @@ export default function CartDrawer() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setShowNutritionModal(true)}
+                    onClick={(e) => {
+                      captureSharedOrigin(e, "nutrition-modal");
+                      setShowNutritionModal(true);
+                    }}
                     className="relative flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-tr from-cyan-400 to-teal-300 text-slate-950 font-black text-[11px] shadow-[0_0_12px_rgba(114,221,253,0.7)] hover:shadow-[0_0_18px_rgba(114,221,253,0.9)] hover:scale-110 active:scale-95 transition-all cursor-pointer ring-1 ring-cyan-200"
                     title="The Nutrition Game: Click to view complete science breakdown"
                     aria-label="View Nutrition Science Breakdown"
@@ -310,7 +347,10 @@ export default function CartDrawer() {
               </div>
 
               <div
-                onClick={() => setShowNutritionModal(true)}
+                onClick={(e) => {
+                  captureSharedOrigin(e, "nutrition-modal");
+                  setShowNutritionModal(true);
+                }}
                 className="mt-2 p-2 rounded-xl bg-cyan-950/40 hover:bg-cyan-950/70 border border-cyan-500/25 hover:border-cyan-500/40 transition-all cursor-pointer group flex items-center justify-between gap-2"
                 title="Click to explore the complete Nutrition Game flash card"
               >
@@ -348,7 +388,7 @@ export default function CartDrawer() {
                 <span className="flex items-center gap-1.5">
                   <span>🎉</span> You Save on This Order:
                 </span>
-                <span className="text-sm">₹{totalSavings.toLocaleString("en-IN")}</span>
+                <RollingNumber value={totalSavings} prefix="₹" className="text-sm font-bold" />
               </div>
             )}
 
@@ -396,7 +436,7 @@ export default function CartDrawer() {
                   Product Total
                 </p>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.65rem", fontWeight: 800, color: C.primary, letterSpacing: "-0.04em", lineHeight: 1 }}>
-                  ₹{total.toLocaleString("en-IN")}
+                  <RollingNumber value={total} prefix="₹" flashOnChange />
                 </h3>
               </div>
               <div style={{ textAlign: "right" }}>

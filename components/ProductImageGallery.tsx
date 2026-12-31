@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
+import { SharedModalSurface, captureSharedOrigin } from "@/components/ui/MotionPrimitives";
 
 export interface GalleryImageItem {
   src: string;
@@ -18,13 +19,30 @@ export default function ProductImageGallery({
 }) {
   const safeImages = images.length > 0 ? images : [{ src: "/images/gutted-trout-v2.webp", alt: "Fresh Rainbow Trout" }];
   const [activeIdx, setActiveIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const current = safeImages[activeIdx] || safeImages[0];
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (lightboxOpen) {
+      root.setAttribute("data-store-overlay-open", "true");
+    } else {
+      root.removeAttribute("data-store-overlay-open");
+    }
+    return () => {
+      root.removeAttribute("data-store-overlay-open");
+    };
+  }, [lightboxOpen]);
 
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Main Hero Photo */}
+      {/* Main Hero Photo (Click to FLIP Zoom) */}
       <div
-        className="relative overflow-hidden rounded-2xl group"
+        onClick={(e) => {
+          captureSharedOrigin(e, "pdp-gallery-zoom");
+          setLightboxOpen(true);
+        }}
+        className="relative overflow-hidden rounded-2xl group cursor-zoom-in"
         style={{
           aspectRatio: "4/3",
           background: "#10212c",
@@ -51,7 +69,10 @@ export default function ProductImageGallery({
           <>
             <button
               type="button"
-              onClick={() => setActiveIdx((i) => (i - 1 + safeImages.length) % safeImages.length)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIdx((i) => (i - 1 + safeImages.length) % safeImages.length);
+              }}
               aria-label="Previous product photo"
               className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
             >
@@ -59,7 +80,10 @@ export default function ProductImageGallery({
             </button>
             <button
               type="button"
-              onClick={() => setActiveIdx((i) => (i + 1) % safeImages.length)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIdx((i) => (i + 1) % safeImages.length);
+              }}
               aria-label="Next product photo"
               className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
             >
@@ -129,6 +153,41 @@ export default function ProductImageGallery({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Shared Element Gallery Lightbox */}
+      {lightboxOpen && (
+        <div
+          onClick={() => setLightboxOpen(false)}
+          className="ut-backdrop-fade fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 cursor-zoom-out"
+        >
+          <SharedModalSurface
+            originKey="pdp-gallery-zoom"
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-3xl aspect-[4/3] rounded-2xl overflow-hidden bg-[#06131c] border border-cyan-500/35 shadow-2xl cursor-default"
+          >
+            <Image
+              src={current.src}
+              alt={current.alt}
+              fill
+              sizes="100vw"
+              className="object-cover"
+            />
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-black/75 border border-white/15 text-white flex items-center justify-center hover:bg-black cursor-pointer z-20"
+              aria-label="Close expanded photo"
+            >
+              ✕
+            </button>
+            {current.caption && (
+              <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/75 border border-white/10 text-xs font-mono text-cyan-200">
+                {current.caption}
+              </div>
+            )}
+          </SharedModalSurface>
         </div>
       )}
     </div>

@@ -345,9 +345,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               }}
             />
           <Navbar />
-          {children}
+          <div className="ut-store-recede-surface">
+            {children}
+            <Footer />
+          </div>
           <ClientWidgets />
-          <Footer />
           <Analytics />
           <SpeedInsights />
 
