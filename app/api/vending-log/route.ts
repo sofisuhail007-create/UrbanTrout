@@ -583,10 +583,13 @@ export async function POST(request: Request) {
     const resolvedLoggedByPre = explicitLoggedBy
       ? normalizeStaffName(explicitLoggedBy)
       : "";
+    const reqIncWorker = String(custom_fields?.incentive_worker || "").trim().toLowerCase();
     const isAbdulEntryServer =
       effectiveEntryDate >= "2027-01-01" ||
       (effectiveEntryDate === "2026-12-31" &&
-        (resolvedLoggedByPre.toLowerCase() === "abdul hamid" || resolvedLoggedByPre.toLowerCase() === "hamid"));
+        (reqIncWorker === "abdul_hamid" ||
+          resolvedLoggedByPre.toLowerCase() === "abdul hamid" ||
+          resolvedLoggedByPre.toLowerCase() === "hamid"));
     const guttingIncRate = isGuttedEntry && !isSelfEntry && isAbdulEntryServer ? 5 : 0;
     const guttingIncCost = parsedWeight * guttingIncRate;
     const netFishForRate = Math.max(0, parsedPaid - (isDeliv ? riderCost : 0) - guttingIncCost);

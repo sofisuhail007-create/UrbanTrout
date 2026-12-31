@@ -65,7 +65,8 @@ export const getIncentiveRateForDate = (
   dateStr?: string | null,
   _rules?: any,
   loggedBy?: string | null,
-  abdulRatePerKg: number = ABDUL_HAMID_INCENTIVE_PER_KG
+  abdulRatePerKg: number = ABDUL_HAMID_INCENTIVE_PER_KG,
+  incentiveWorker?: string | null
 ): number => {
   if (!dateStr) return 0;
   const cleanDate = String(dateStr).slice(0, 10);
@@ -77,10 +78,11 @@ export const getIncentiveRateForDate = (
     const staff = String(loggedBy || "").trim().toLowerCase();
     return staff === "mohd amin" || staff === "amin" ? INCENTIVE_RATE_PER_KG : 0;
   }
-  // On 2026-12-31 (New Year's Eve setup): apply Abdul Hamid ₹5/Kg only if explicitly logged under Abdul Hamid
+  // On 2026-12-31 (New Year's Eve setup): apply Abdul Hamid ₹5/Kg when attributed to Abdul Hamid
   if (cleanDate === TEAM_AB_CUTOFF_DATE) {
     const staff = String(loggedBy || "").trim().toLowerCase();
-    return staff === "abdul hamid" || staff === "hamid"
+    const incW = String(incentiveWorker || "").trim().toLowerCase();
+    return incW === "abdul_hamid" || staff === "abdul hamid" || staff === "hamid"
       ? (Number.isFinite(abdulRatePerKg) && abdulRatePerKg >= 0 ? abdulRatePerKg : ABDUL_HAMID_INCENTIVE_PER_KG)
       : 0;
   }
@@ -106,7 +108,7 @@ export interface EntrySellRateBreakdown {
   finalSellRatePerKg: number; // Final net farm realized rate after delivery & any historical costs
 }
 
-/** Computes net realized sell rate per kg starting from base rate, delivery cost, and any historical worker gutting incentive. */
+/** Computes net realized sell rate per kg starting from base rate, delivery cost, and any worker gutting incentive. */
 export const computeEntrySellRateBreakdown = (params: {
   weightKg: number;
   ratePerKg: number;
@@ -118,6 +120,7 @@ export const computeEntrySellRateBreakdown = (params: {
   riderPayout: number;
   entryDate?: string | null;
   loggedBy?: string | null;
+  incentiveWorker?: string | null;
   specialRules?: any;
   isCreditSale?: boolean;
   balanceAmount?: number;
@@ -131,7 +134,13 @@ export const computeEntrySellRateBreakdown = (params: {
 
   const workerIncentiveRatePerKg =
     params.isGutted && !params.isSelfCleaned
-      ? getIncentiveRateForDate(params.entryDate, params.specialRules, params.loggedBy)
+      ? getIncentiveRateForDate(
+          params.entryDate,
+          params.specialRules,
+          params.loggedBy,
+          ABDUL_HAMID_INCENTIVE_PER_KG,
+          params.incentiveWorker
+        )
       : 0;
   const workerIncentiveTotal = w * workerIncentiveRatePerKg;
 
@@ -2116,7 +2125,13 @@ export default function VendingCenterLoggerPage() {
       if (isGut && !isSelf) {
         const kg = Number(e.weight_kg) || 0;
         periodWorkerGuttedKg = Math.round((periodWorkerGuttedKg + kg) * 1000) / 1000;
-        const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
+        const rate = getIncentiveRateForDate(
+          e.entry_date,
+          specialRules,
+          e.logged_by,
+          abdulHamidConfig.gutting_rate_per_kg,
+          e.custom_fields?.incentive_worker
+        );
         periodWorkerLaborCostFloat += kg * rate;
       }
     });
@@ -2645,7 +2660,13 @@ export default function VendingCenterLoggerPage() {
           allTimeSelfCleanedKg = Math.round((allTimeSelfCleanedKg + kg) * 1000) / 1000;
         } else {
           allTimeGuttedKg = Math.round((allTimeGuttedKg + kg) * 1000) / 1000;
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
+          const rate = getIncentiveRateForDate(
+          e.entry_date,
+          specialRules,
+          e.logged_by,
+          abdulHamidConfig.gutting_rate_per_kg,
+          e.custom_fields?.incentive_worker
+        );
           const earnedFloat = kg * rate;
           allTimeEarnedFloat += earnedFloat;
 
@@ -2757,7 +2778,13 @@ export default function VendingCenterLoggerPage() {
           periodSelfCleanedKg = Math.round((periodSelfCleanedKg + kg) * 1000) / 1000;
         } else {
           periodGuttedKg = Math.round((periodGuttedKg + kg) * 1000) / 1000;
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
+          const rate = getIncentiveRateForDate(
+          e.entry_date,
+          specialRules,
+          e.logged_by,
+          abdulHamidConfig.gutting_rate_per_kg,
+          e.custom_fields?.incentive_worker
+        );
           periodEarnedFloat += kg * rate;
         }
       }
@@ -2861,7 +2888,8 @@ export default function VendingCenterLoggerPage() {
       const cleanDt = String(e.entry_date || "").slice(0, 10);
       const isAbdulDec31 =
         cleanDt === TEAM_AB_CUTOFF_DATE &&
-        doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name);
+        (e.custom_fields?.incentive_worker === "abdul_hamid" ||
+          doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name));
       if (!cleanDt || (cleanDt < startDt && !isAbdulDec31)) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
@@ -2874,7 +2902,13 @@ export default function VendingCenterLoggerPage() {
         return;
       }
       allTimeGuttedKg = Math.round((allTimeGuttedKg + kg) * 1000) / 1000;
-      const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, workerIncRate);
+      const rate = getIncentiveRateForDate(
+        e.entry_date,
+        specialRules,
+        e.logged_by,
+        workerIncRate,
+        e.custom_fields?.incentive_worker
+      );
       const earnedFloat = kg * rate;
       allTimeEarnedFloat += earnedFloat;
 
@@ -2964,7 +2998,8 @@ export default function VendingCenterLoggerPage() {
       const cleanDt = String(e.entry_date || "").slice(0, 10);
       const isAbdulDec31 =
         cleanDt === TEAM_AB_CUTOFF_DATE &&
-        doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name);
+        (e.custom_fields?.incentive_worker === "abdul_hamid" ||
+          doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name));
       if (!cleanDt || (cleanDt < startDt && !isAbdulDec31)) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
@@ -2976,7 +3011,13 @@ export default function VendingCenterLoggerPage() {
           periodSelfCleanedKg = Math.round((periodSelfCleanedKg + kg) * 1000) / 1000;
         } else {
           periodGuttedKg = Math.round((periodGuttedKg + kg) * 1000) / 1000;
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, workerIncRate);
+          const rate = getIncentiveRateForDate(
+        e.entry_date,
+        specialRules,
+        e.logged_by,
+        workerIncRate,
+        e.custom_fields?.incentive_worker
+      );
           periodEarnedFloat += kg * rate;
         }
       }
@@ -3290,7 +3331,13 @@ export default function VendingCenterLoggerPage() {
           monthMap[mKey].regularGuttedKg = Math.round((monthMap[mKey].regularGuttedKg + sInfo.regularKg) * 1000) / 1000;
         }
         if (!isSelfCleaned) {
-          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by);
+          const rate = getIncentiveRateForDate(
+          e.entry_date,
+          specialRules,
+          e.logged_by,
+          abdulHamidConfig.gutting_rate_per_kg,
+          e.custom_fields?.incentive_worker
+        );
           monthMap[mKey].guttingLaborCost += w * rate;
         }
       } else {
@@ -3744,6 +3791,10 @@ export default function VendingCenterLoggerPage() {
     }
 
     const riderCost = formOrderChannel === "delivery" ? (parseFloat(formDeliveryRiderPayout) || (parseFloat(formDeliveryCostTotal) || 0)) : 0;
+    const activeEntryIncentiveWorker =
+      editingEntry
+        ? (editingEntry.custom_fields?.incentive_worker || null)
+        : (formDate >= TEAM_AB_CUTOFF_DATE ? "abdul_hamid" : null);
     const submitRateBreakdown = computeEntrySellRateBreakdown({
       weightKg: w,
       ratePerKg: formRate,
@@ -3755,6 +3806,7 @@ export default function VendingCenterLoggerPage() {
       riderPayout: riderCost,
       entryDate: formDate,
       loggedBy: formLoggedBy,
+      incentiveWorker: activeEntryIncentiveWorker,
       specialRules,
       isCreditSale: balanceStatus === "pending",
       balanceAmount,
@@ -3803,6 +3855,10 @@ export default function VendingCenterLoggerPage() {
     const updatedCustomFields: Record<string, any> = {
       ...cleanedBaseCustomFields,
       self_cleaned: formType === "Gutted" ? formSelfCleaned : false,
+      incentive_worker:
+        formType === "Gutted" && !formSelfCleaned && submitRateBreakdown.workerIncentiveRatePerKg > 0 && formDate >= TEAM_AB_CUTOFF_DATE
+          ? "abdul_hamid"
+          : editingEntry?.custom_fields?.incentive_worker,
       is_delivery: formOrderChannel === "delivery",
       order_channel: formOrderChannel,
       delivery_partner_type: formOrderChannel === "delivery" ? formDeliveryPartnerType : undefined,
@@ -9313,6 +9369,7 @@ export default function VendingCenterLoggerPage() {
                     riderPayout,
                     entryDate: e.entry_date,
                     loggedBy: e.logged_by,
+                    incentiveWorker: e.custom_fields?.incentive_worker,
                     specialRules,
                     isCreditSale,
                     balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -9374,9 +9431,9 @@ export default function VendingCenterLoggerPage() {
                             ) : isGutted ? (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1">
                                 🐟 Gutted
-                                {getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by) > 0 && (
+                                {getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, abdulHamidConfig.gutting_rate_per_kg, e.custom_fields?.incentive_worker) > 0 && (
                                   <span className="text-[9px] text-emerald-400 font-mono font-bold">
-                                    (+₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by))} inc)
+                                    (+₹{Math.round(w * getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, abdulHamidConfig.gutting_rate_per_kg, e.custom_fields?.incentive_worker))} inc)
                                   </span>
                                 )}
                               </span>
@@ -9536,7 +9593,7 @@ export default function VendingCenterLoggerPage() {
                                   ? `Del ${rowRateBreakdown.deliveryNetDelta < 0 ? "-" : "+"}₹${Math.abs(rowRateBreakdown.deliveryPerKgDelta).toFixed(1)}`
                                   : null,
                                 rowRateBreakdown.workerIncentiveRatePerKg > 0
-                                  ? `Amin -₹${rowRateBreakdown.workerIncentiveRatePerKg}`
+                                  ? `${e.entry_date >= TEAM_AB_CUTOFF_DATE ? "Hamid" : "Amin"} -₹${rowRateBreakdown.workerIncentiveRatePerKg}`
                                   : null,
                               ]
                                 .filter(Boolean)
@@ -10083,6 +10140,7 @@ export default function VendingCenterLoggerPage() {
                       riderPayout,
                       entryDate: e.entry_date,
                       loggedBy: e.logged_by,
+                      incentiveWorker: e.custom_fields?.incentive_worker,
                       specialRules,
                       isCreditSale,
                       balanceAmount: Number(e.custom_fields?.balance_amount) || 0,
@@ -10161,7 +10219,7 @@ export default function VendingCenterLoggerPage() {
                             {mobRateBreakdown.workerIncentiveRatePerKg > 0 && (
                               <>
                                 <span className="text-slate-600">→</span>
-                                <span className="text-amber-300">Amin -₹{mobRateBreakdown.workerIncentiveRatePerKg}/Kg</span>
+                                <span className="text-amber-300">{e.entry_date >= TEAM_AB_CUTOFF_DATE ? "Hamid" : "Amin"} -₹{mobRateBreakdown.workerIncentiveRatePerKg}/Kg</span>
                               </>
                             )}
                           </div>
@@ -11010,83 +11068,6 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Always visible for Gutted orders) */}
-              {formType === "Gutted" && (() => {
-                const currentModalIncRate = getIncentiveRateForDate(
-                  formDate,
-                  specialRules,
-                  formLoggedBy,
-                  abdulHamidConfig.gutting_rate_per_kg
-                );
-                const isAbdulActive =
-                  formDate >= ABDUL_HAMID_START_DATE ||
-                  (formDate === TEAM_AB_CUTOFF_DATE &&
-                    doesRecordBelongToWorker({ worker_name: formLoggedBy }, "abdul_hamid", abdulHamidConfig.name));
-                const workerIncLabel = isAbdulActive ? abdulHamidConfig.name : "Mohd Amin";
-
-                return (
-                <div
-                  onClick={() => setFormSelfCleaned(!formSelfCleaned)}
-                  className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
-                    formSelfCleaned
-                      ? "bg-amber-950/40 border-amber-500/60 shadow-lg shadow-amber-950/30"
-                      : "bg-black/80 border-[#222222] hover:border-[#333333]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-all flex-shrink-0 ${
-                        formSelfCleaned
-                          ? "bg-amber-500 border-amber-400 text-slate-950 font-black shadow-sm"
-                          : "bg-[#0a0a0a] border-[#333333] text-transparent"
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-sm font-black">check</span>
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-xs font-bold font-mono ${
-                            formSelfCleaned ? "text-amber-200" : "text-slate-300"
-                          }`}
-                        >
-                          Self Cleaned (Worker didn&apos;t gut)
-                        </span>
-                        {currentModalIncRate > 0 ? (
-                          formSelfCleaned ? (
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-                              ⚡ Exclude ₹{currentModalIncRate}/Kg Incentive
-                            </span>
-                          ) : (
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                              ✓ ₹{currentModalIncRate}/Kg for {workerIncLabel}
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                            {formSelfCleaned ? "✓ Marked Self-Cleaned" : "Optional tag (₹0/Kg on this date)"}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-slate-400 font-mono mt-0.5 leading-snug">
-                        {currentModalIncRate > 0
-                          ? formSelfCleaned
-                            ? `We cleaned this fish ourselves. ₹${currentModalIncRate}/Kg gutted incentive will NOT be deducted or added to ${workerIncLabel}'s balance.`
-                            : `Tick if you/owner did self-cleaning instead of ${workerIncLabel} so ₹${currentModalIncRate}/Kg incentive is skipped.`
-                          : "Tick if you/owner did self-cleaning ourselves instead of counter staff."}
-                      </p>
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formSelfCleaned}
-                    onChange={(e) => setFormSelfCleaned(e.target.checked)}
-                    className="sr-only"
-                  />
-                </div>
-                );
-              })()}
-
               {/* Row 3: Weight (Exact Precision Scale Input) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -11149,6 +11130,9 @@ export default function VendingCenterLoggerPage() {
                 const expectedTotal = fishExpectedTotal + custDelShare;
                 const standardExpectedTotal = fishStandardExpectedTotal + custDelShare;
                 const actualPaid = parseFloat(formAmount) || 0;
+                const modalIncentiveWorker = editingEntry
+                  ? (editingEntry.custom_fields?.incentive_worker || null)
+                  : (formDate >= TEAM_AB_CUTOFF_DATE ? "abdul_hamid" : null);
                 const modalIsGutted = formType === "Gutted";
                 const modalRateBreakdown = computeEntrySellRateBreakdown({
                   weightKg: wNum,
@@ -11161,10 +11145,19 @@ export default function VendingCenterLoggerPage() {
                   riderPayout: riderCost,
                   entryDate: formDate,
                   loggedBy: formLoggedBy,
+                  incentiveWorker: modalIncentiveWorker,
                   specialRules,
                   isCreditSale: formPayment === "Credit (Khata)" || (formBalanceAction === "balance" && Math.max(0, expectedTotal - actualPaid) > 0),
                   balanceAmount: formBalanceAction === "balance" ? Math.max(0, expectedTotal - actualPaid) : 0,
                 });
+                const currentModalIncRate = getIncentiveRateForDate(
+                  formDate,
+                  specialRules,
+                  formLoggedBy,
+                  abdulHamidConfig.gutting_rate_per_kg,
+                  modalIncentiveWorker
+                );
+                const modalIncWorkerLabel = formDate >= TEAM_AB_CUTOFF_DATE ? abdulHamidConfig.name : "Mohd Amin";
                 const netFishPaid = modalRateBreakdown.netRealizedTotal;
                 const rateConcession = Math.max(0, fishStandardExpectedTotal - fishExpectedTotal);
                 const customerRemainingDue = Math.max(0, expectedTotal - actualPaid);
@@ -11315,6 +11308,69 @@ export default function VendingCenterLoggerPage() {
                         </span>
                       </div>
                     </div>
+
+                    {/* Crisp Cleaning & Gutting Incentive Toggle — right beside Rate & Live Effective Rate */}
+                    {modalIsGutted && (
+                      <div className="p-2.5 rounded-2xl bg-black/90 border border-[#242c3d] space-y-2 font-mono">
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="uppercase font-bold tracking-wider text-slate-400">
+                            Cleaning &amp; Gutting Cut
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-bold ${
+                              formSelfCleaned || currentModalIncRate === 0
+                                ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                                : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            }`}
+                          >
+                            {formSelfCleaned
+                              ? "Self-Cleaned · ₹0/Kg"
+                              : currentModalIncRate > 0
+                              ? `${modalIncWorkerLabel} · -₹${currentModalIncRate}/Kg${wNum > 0 ? ` (-₹${Math.round(wNum * currentModalIncRate)})` : ""}`
+                              : "₹0/Kg (No Incentive Date)"}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFormSelfCleaned(false)}
+                            className={`py-2 px-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              !formSelfCleaned
+                                ? "bg-emerald-500/15 border-emerald-400 text-white shadow-sm shadow-emerald-950/50"
+                                : "bg-[#0a0a0a] border-[#262626] text-slate-400 hover:text-white"
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold flex items-center gap-1.5">
+                              <span>🐟</span>
+                              <span>{modalIncWorkerLabel} Cleaned</span>
+                            </div>
+                            <div className="text-[9.5px] text-emerald-300/90 mt-0.5">
+                              {currentModalIncRate > 0
+                                ? `Deducts -₹${currentModalIncRate}/Kg incentive`
+                                : "Worker cleaned"}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setFormSelfCleaned(true)}
+                            className={`py-2 px-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              formSelfCleaned
+                                ? "bg-amber-500/20 border-amber-400 text-amber-100 shadow-sm shadow-amber-950/50"
+                                : "bg-[#0a0a0a] border-[#262626] text-slate-400 hover:text-white"
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold flex items-center gap-1.5">
+                              <span>🧑‍🍳</span>
+                              <span>Self Cleaned</span>
+                            </div>
+                            <div className="text-[9.5px] text-amber-300/90 mt-0.5">
+                              Owner cleaned · ₹0/Kg deduction
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Real-time Delivery Logistics & Subsidy Breakdown (When Home Delivery is active) */}
                     {isDel && (
