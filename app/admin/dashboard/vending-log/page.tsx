@@ -25,6 +25,17 @@ import StaffLeaveModal from "./StaffLeaveModal";
 import WorkerDeliveryMileageCard, { computeWorkersDeliveryMileage } from "./WorkerDeliveryMileageCard";
 import OwnerPersonalWallet from "./OwnerPersonalWallet";
 import {
+  AdminSkeletonList,
+  GlidingTabBar,
+  HoldToConfirmButton,
+  ProgressActionButton,
+  RollingNumber,
+  SharedModalSurface,
+  SkeletonHandoff,
+  StackRecedeSurface,
+  captureSharedOrigin,
+} from "@/components/ui/MotionPrimitives";
+import {
   ABDUL_HAMID_INCENTIVE_PER_KG,
   ABDUL_HAMID_START_DATE,
   ActiveWorkerId,
@@ -5868,7 +5879,8 @@ export default function VendingCenterLoggerPage() {
   };
 
   return (
-    <div className="p-3 sm:p-5 xl:p-6 w-full max-w-[1680px] mx-auto space-y-4 sm:space-y-5 pb-20">
+    <>
+    <StackRecedeSurface className="p-3 sm:p-5 xl:p-6 w-full max-w-[1680px] mx-auto space-y-4 sm:space-y-5 pb-20">
       {/* ══════════════════════════════════════════════════════════
           TOP HEADER & ACTIONS
           ══════════════════════════════════════════════════════════ */}
@@ -5923,18 +5935,18 @@ export default function VendingCenterLoggerPage() {
                 <span>EOD Report</span>
               </button>
 
-              <button
-                type="button"
+              <ProgressActionButton
                 onClick={handleTriggerBackupNow}
+                phase={triggeringBackup ? "loading" : "idle"}
+                loadingLabel="Backing up..."
+                successLabel="Backup Sent!"
                 disabled={triggeringBackup}
                 className="py-2 px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/40 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
                 title="Export complete database backup and send JSON document to Telegram bot right now"
               >
-                <span className="material-symbols-outlined text-sm">
-                  {triggeringBackup ? "hourglass_empty" : "backup"}
-                </span>
-                <span>{triggeringBackup ? "Backing up..." : "Backup Telegram"}</span>
-              </button>
+                <span className="material-symbols-outlined text-sm">backup</span>
+                <span>Backup Telegram</span>
+              </ProgressActionButton>
             </>
           )}
 
@@ -5988,11 +6000,12 @@ export default function VendingCenterLoggerPage() {
 
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              captureSharedOrigin(e, "vending-log-sale-modal");
               resetForm();
               setNewEntryModalOpen(true);
             }}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer"
+            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
           >
             <span className="material-symbols-outlined text-base">add</span>
             Log Sale
@@ -6165,7 +6178,7 @@ export default function VendingCenterLoggerPage() {
                     <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums font-['Space_Grotesk'] text-emerald-400">
                       {loading && entries.length === 0
                         ? "..."
-                        : entries.filter((e) => e.entry_date === getTodayDate()).length}
+                        : <RollingNumber value={entries.filter((e) => e.entry_date === getTodayDate()).length} />}
                     </span>
                     <span className="text-emerald-300/80 font-bold font-mono text-xs">entries</span>
                   </div>
@@ -6183,12 +6196,34 @@ export default function VendingCenterLoggerPage() {
         {/* Period Selector Pills */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap items-center bg-[#0a0a0a]/90 p-1 rounded-xl border border-[#222222] text-xs font-mono gap-0.5">
-              {(isAdmin
+            <GlidingTabBar<string>
+              size="sm"
+              className="flex-wrap !p-1 !bg-[#0a0a0a]/90 !border-[#222222] font-mono gap-0.5"
+              pillClassName="bg-[#161616] border border-zinc-600 shadow-sm"
+              activeTextClassName="text-zinc-100 font-bold"
+              inactiveTextClassName="text-slate-400 hover:text-white font-bold"
+              tabClassName="!py-1 !px-2.5 !rounded-lg"
+              value={period}
+              onChange={(tabId) => setPeriod(tabId as any)}
+              options={(isAdmin
                 ? [
                     { id: "today", label: `Today · ${formatIstDateDisplay(getTodayDate())}` },
                     { id: "yesterday", label: `Yesterday · ${formatIstDateDisplay(getIstYesterdayDate())}` },
-                    { id: "month", label: "📅 Month Wise" },
+                    {
+                      id: "month",
+                      label: "📅 Month Wise",
+                      badge: (
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                            period === "month"
+                              ? "bg-emerald-500/30 text-emerald-200 border border-emerald-400/50"
+                              : "bg-slate-800 text-slate-300 border border-[#333333]"
+                          }`}
+                        >
+                          {formatMonthDisplay(selectedMonth)}
+                        </span>
+                      ),
+                    },
                     { id: "date", label: "🗓️ By Date" },
                     { id: "week", label: "This Week" },
                     { id: "all", label: "All Time" },
@@ -6199,33 +6234,8 @@ export default function VendingCenterLoggerPage() {
                     { id: "yesterday", label: `Yesterday · ${formatIstDateDisplay(getIstYesterdayDate())}` },
                     { id: "date", label: "🗓️ By Date" },
                   ]
-              ).map((tab) => {
-                const isSel = period === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setPeriod(tab.id as any)}
-                    className={`py-1 px-2.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                      isSel
-                        ? "bg-[#161616] text-zinc-100 border-zinc-600 shadow-sm"
-                        : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.id === "month" && (
-                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                        isSel
-                          ? "bg-emerald-500/30 text-emerald-200 border border-emerald-400/50"
-                          : "bg-slate-800 text-slate-300 border border-[#333333]"
-                      }`}>
-                        {formatMonthDisplay(selectedMonth)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+              )}
+            />
 
             {/* Live IST Status, Histogram & All Months Table button (Strictly Admin Only) */}
             <div className="flex items-center gap-1.5">
@@ -9144,12 +9154,11 @@ export default function VendingCenterLoggerPage() {
       {/* ══════════════════════════════════════════════════════════
           SALES ENTRIES — MODERN LEDGER TABLE OR CARD GRID
           ══════════════════════════════════════════════════════════ */}
-      {loading && entries.length === 0 ? (
-        <div className="py-16 flex flex-col items-center gap-3 text-slate-400 bg-[#0a0a0a]/40 rounded-3xl border border-[#222222]/70">
-          <div className="w-9 h-9 border-2 border-emerald-400 border-t-transparent animate-spin rounded-full" />
-          <span className="text-sm font-mono">Loading sales entries…</span>
-        </div>
-      ) : unifiedTimelineEntries.length === 0 ? (
+      <SkeletonHandoff
+        loading={loading && entries.length === 0}
+        skeleton={<AdminSkeletonList rows={6} />}
+      >
+      {unifiedTimelineEntries.length === 0 ? (
         <div className="py-16 flex flex-col items-center gap-3 text-slate-400 bg-[#0a0a0a]/60 rounded-3xl border border-[#222222]/70">
           <span className="material-symbols-outlined text-5xl text-slate-700">set_meal</span>
           <p className="font-bold text-sm text-white">No sales or stock intake entries found</p>
@@ -9768,34 +9777,17 @@ export default function VendingCenterLoggerPage() {
                             </span>
                           )}
 
-                          {deleteConfirmId === e.id ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteEntry(e.id)}
-                                className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9.5px] font-bold font-mono shadow-md cursor-pointer active:scale-95"
-                              >
-                                Del
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirmId(null)}
-                                className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-300 text-[9.5px] cursor-pointer active:scale-95"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ) : (
-                            canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirmId(e.id)}
-                                className="w-6 h-6 rounded-md bg-slate-800/90 hover:bg-rose-500/25 text-slate-500 hover:text-rose-300 border border-[#333333]/80 hover:border-rose-500/40 transition-all flex items-center justify-center cursor-pointer shadow-sm active:scale-95"
-                                title="Delete entry"
-                              >
-                                <span className="material-symbols-outlined text-[12px]">delete</span>
-                              </button>
-                            )
+                          {canDelete && (
+                            <HoldToConfirmButton
+                              onConfirm={() => handleDeleteEntry(e.id)}
+                              holdingLabel="..."
+                              confirmedLabel="✓"
+                              holdMs={750}
+                              className="h-6 px-1.5 rounded-md bg-slate-800/90 hover:bg-rose-500/25 text-slate-400 hover:text-rose-300 border border-[#333333]/80 hover:border-rose-500/40 transition-all flex items-center justify-center cursor-pointer shadow-sm"
+                              title="Hold to delete entry"
+                            >
+                              <span className="material-symbols-outlined text-[12px]">delete</span>
+                            </HoldToConfirmButton>
                           )}
                         </div>
                       </td>
@@ -10451,6 +10443,8 @@ export default function VendingCenterLoggerPage() {
         itemLabel="timeline records"
         themeColor="cyan"
       />
+      </SkeletonHandoff>
+    </StackRecedeSurface>
 
       {/* ══════════════════════════════════════════════════════════
           MODAL 1: NEW / EDIT SALES LOG ENTRY
@@ -10460,9 +10454,12 @@ export default function VendingCenterLoggerPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setNewEntryModalOpen(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+          className="ut-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
-          <div className="bg-[#0a0a0a] border border-emerald-500/40 rounded-3xl p-5 sm:p-7 max-w-lg w-full text-slate-200 shadow-2xl space-y-4 my-auto max-h-[90dvh] overflow-y-auto overscroll-contain">
+          <SharedModalSurface
+            originKey="vending-log-sale-modal"
+            className="bg-[#0a0a0a] border border-emerald-500/40 rounded-3xl p-5 sm:p-7 max-w-lg w-full text-slate-200 shadow-2xl space-y-4 my-auto max-h-[90dvh] overflow-y-auto overscroll-contain"
+          >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#222222] pb-3">
               <div>
@@ -11492,7 +11489,11 @@ export default function VendingCenterLoggerPage() {
                               )}
                             </div>
                             <div className="flex items-baseline gap-1">
-                              <span
+                              <RollingNumber
+                                value={effectiveRate}
+                                prefix="₹"
+                                decimals={1}
+                                flashOnChange
                                 className={`text-2xl font-black tracking-tight ${
                                   rateLossPerKg > 0.5
                                     ? "text-amber-300"
@@ -11500,9 +11501,7 @@ export default function VendingCenterLoggerPage() {
                                     ? "text-cyan-300"
                                     : "text-emerald-400"
                                 }`}
-                              >
-                                ₹{effectiveRate.toFixed(1)}
-                              </span>
+                              />
                               <span className="text-[10px] font-sans text-slate-400">/ Kg net farm</span>
                             </div>
                             <div className="text-[9.5px] font-mono leading-snug pt-0.5">
@@ -11527,9 +11526,11 @@ export default function VendingCenterLoggerPage() {
                               {isCreditPending && customerRemainingDue > 0 ? "Receivable After Costs" : "Net Fish Realization & Margin"}
                             </span>
                             <div className="flex items-baseline justify-end gap-2">
-                              <span className="text-2xl font-black tracking-tight text-white">
-                                ₹{Math.round(netFishPaid).toLocaleString("en-IN")}
-                              </span>
+                              <RollingNumber
+                                value={Math.round(netFishPaid)}
+                                prefix="₹"
+                                className="text-2xl font-black tracking-tight text-white"
+                              />
                               {wNum > 0 && (
                                 <span
                                   className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
@@ -12193,28 +12194,20 @@ export default function VendingCenterLoggerPage() {
 
               {/* Submit Button */}
               <div className="pt-2">
-                <button
+                <ProgressActionButton
                   type="submit"
+                  phase={saving ? "loading" : "idle"}
+                  loadingLabel="Saving Entry..."
+                  successLabel="Entry Saved!"
                   disabled={saving}
-                  className={`w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm uppercase tracking-wider transition-all shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2.5 ${
-                    saving ? "opacity-75 cursor-not-allowed pointer-events-none" : "cursor-pointer active:scale-[0.99]"
-                  }`}
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm uppercase tracking-wider transition-all shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-75"
                 >
-                  {saving ? (
-                    <>
-                      <span className="w-5 h-5 border-[2.5px] border-slate-950 border-t-transparent animate-spin rounded-full inline-block shrink-0" />
-                      <span className="animate-pulse tracking-wide font-black">Saving Entry…</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-lg">check_circle</span>
-                      <span>{editingEntry ? "Update Entry" : "Save Sales Entry (✓)"}</span>
-                    </>
-                  )}
-                </button>
+                  <span className="material-symbols-outlined text-lg">check_circle</span>
+                  <span>{editingEntry ? "Update Entry" : "Save Sales Entry (✓)"}</span>
+                </ProgressActionButton>
               </div>
             </form>
-          </div>
+          </SharedModalSurface>
         </div>
       )}
 
@@ -14435,6 +14428,6 @@ export default function VendingCenterLoggerPage() {
         entry={selectedHistoryEntry}
         onClose={() => setSelectedHistoryEntry(null)}
       />
-    </div>
+    </>
   );
 }

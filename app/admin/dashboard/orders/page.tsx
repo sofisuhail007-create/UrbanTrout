@@ -12,6 +12,15 @@ import {
   normalizeMapsUrlForQr,
   getDirectOrderMapsUrl,
 } from "@/lib/slipLocation";
+import {
+  AdminSkeletonList,
+  HoldToConfirmButton,
+  ProgressActionButton,
+  RollingNumber,
+  SharedModalSurface,
+  SkeletonHandoff,
+  StackRecedeSurface,
+} from "@/components/ui/MotionPrimitives";
 
 function getOrderRefLabel(order: any): string {
   if (order?.customer_address) {
@@ -1174,8 +1183,11 @@ export default function OrdersPage() {
     }
   }
 
-  async function handleDeleteOrder(id: string, orderNumber: number) {
-    if (!window.confirm(`Are you sure you want to delete Order #${orderNumber}? This action cannot be undone.`)) {
+  async function handleDeleteOrder(id: string, orderNumber: number, skipConfirm = false) {
+    if (
+      !skipConfirm &&
+      !window.confirm(`Are you sure you want to delete Order #${orderNumber}? This action cannot be undone.`)
+    ) {
       return;
     }
     setOrders((prev) => prev.filter((o) => o.id !== id));
@@ -1227,7 +1239,8 @@ export default function OrdersPage() {
   }, [filtered, currentPage]);
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4">
+    <>
+    <StackRecedeSurface className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4">
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
@@ -2058,9 +2071,8 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="text-center text-zinc-500 py-20 font-mono text-xs">Loading orders...</div>
-      ) : filtered.length === 0 ? (
+      <SkeletonHandoff loading={loading} skeleton={<AdminSkeletonList rows={6} />}>
+      {filtered.length === 0 ? (
         <div className="text-center text-zinc-400 py-20 bg-[#0a0a0a] rounded-xl border border-[#222222]">
           <span className="material-symbols-outlined text-4xl mb-3 block text-zinc-600">receipt_long</span>
           No orders found.
@@ -2545,14 +2557,16 @@ export default function OrdersPage() {
                     </div>
 
                     {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOrder(order.id, order.order_number)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 rounded-lg text-xs font-semibold transition-colors"
+                      <HoldToConfirmButton
+                        onConfirm={() => handleDeleteOrder(order.id, order.order_number, true)}
+                        holdingLabel={`Hold to delete #${order.order_number}...`}
+                        confirmedLabel="Deleted"
+                        holdMs={850}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-base">delete</span>
-                        Delete Order
-                      </button>
+                        <span>Hold to Delete</span>
+                      </HoldToConfirmButton>
                     )}
                   </div>
                 </div>
@@ -2573,8 +2587,10 @@ export default function OrdersPage() {
         />
       </>
     )}
+    </SkeletonHandoff>
   </div>
 )}
+    </StackRecedeSurface>
 
       {/* ─── CATCH-WEIGHT RECONCILIATION MODAL ─── */}
       {scaleModalOrder && (
@@ -3012,9 +3028,12 @@ export default function OrdersPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget && !qrLoading) handleCloseQrModal();
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto overscroll-contain"
+          className="ut-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto overscroll-contain"
         >
-          <div className="relative w-full max-w-md bg-[#0a0a0a] border border-[#333333]/80 rounded-2xl shadow-2xl p-5 sm:p-6 text-white my-auto max-h-[90dvh] overflow-y-auto overscroll-contain">
+          <SharedModalSurface
+            originKey="orders-qr-modal"
+            className="relative w-full max-w-md bg-[#0a0a0a] border border-[#333333]/80 rounded-2xl shadow-2xl p-5 sm:p-6 text-white my-auto max-h-[90dvh] overflow-y-auto overscroll-contain"
+          >
             {/* Header */}
             <div className="flex items-start justify-between pb-3 border-b border-[#222222]">
               <div>
@@ -3087,7 +3106,7 @@ export default function OrdersPage() {
                 <span className="text-[11px] text-slate-400 block font-medium uppercase tracking-wider">Locked Pay Amount</span>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="text-xl font-black text-emerald-400 font-mono">
-                    ₹{parsedQrAmount.toLocaleString("en-IN")}
+                    <RollingNumber value={parsedQrAmount} prefix="₹" />
                   </span>
                   <span className="text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 px-1.5 py-0.5 rounded-full font-bold">
                     🔒 Locked
@@ -3236,27 +3255,31 @@ export default function OrdersPage() {
 
               {/* Direct UPI manual confirmation button (HDFC or J&K Bank) */}
               {qrMode === "hdfc" && !posQrPaid && (
-                <button
-                  type="button"
+                <ProgressActionButton
                   onClick={handleConfirmHdfcPaid}
+                  phase={markingPaid ? "loading" : "idle"}
+                  loadingLabel="Updating Order..."
+                  successLabel="Order Paid!"
                   disabled={markingPaid}
                   className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   <span>✓</span>
-                  <span>{markingPaid ? "Updating Order..." : `HDFC Soundbox Spoke ₹${parsedQrAmount.toLocaleString("en-IN")} (Confirm & Mark Paid)`}</span>
-                </button>
+                  <span>{`HDFC Soundbox Spoke ₹${parsedQrAmount.toLocaleString("en-IN")} (Confirm & Mark Paid)`}</span>
+                </ProgressActionButton>
               )}
 
               {qrMode === "direct_upi" && !posQrPaid && (
-                <button
-                  type="button"
+                <ProgressActionButton
                   onClick={handleConfirmDirectUpiPaid}
+                  phase={markingPaid ? "loading" : "idle"}
+                  loadingLabel="Updating Order..."
+                  successLabel="Order Paid!"
                   disabled={markingPaid}
                   className="w-full py-2.5 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-blue-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   <span>✓</span>
-                  <span>{markingPaid ? "Updating Order..." : `J&K Soundbox Spoke ₹${parsedQrAmount.toLocaleString("en-IN")} (Confirm & Mark Paid)`}</span>
-                </button>
+                  <span>{`J&K Soundbox Spoke ₹${parsedQrAmount.toLocaleString("en-IN")} (Confirm & Mark Paid)`}</span>
+                </ProgressActionButton>
               )}
 
               {posQrPaid && (
@@ -3283,7 +3306,7 @@ export default function OrdersPage() {
                 </div>
               )}
             </div>
-          </div>
+          </SharedModalSurface>
         </div>
       )}
 
@@ -3410,6 +3433,6 @@ export default function OrdersPage() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

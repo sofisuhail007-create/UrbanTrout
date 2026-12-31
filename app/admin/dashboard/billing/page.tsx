@@ -12,6 +12,17 @@ import FourUpInvoiceSheet, { InvoiceSlipData } from "@/components/FourUpInvoiceS
 import CatchWeightWorkspaceTab from "./CatchWeightWorkspaceTab";
 import { generateFastQrDataUrl } from "@/lib/qrCode";
 import { buildInvoiceCostBreakdown } from "@/lib/invoiceBreakdown";
+import {
+  AdminSkeletonList,
+  GlidingTabBar,
+  HoldToConfirmButton,
+  ProgressActionButton,
+  RollingNumber,
+  SharedModalSurface,
+  SkeletonHandoff,
+  StackRecedeSurface,
+  captureSharedOrigin,
+} from "@/components/ui/MotionPrimitives";
 
 export interface RemoteBillItem {
   id: string;
@@ -1959,10 +1970,13 @@ Naseem Bagh / Malabagh, Srinagar`;
   const getOrderPaymentId = (o: any) => o?.data?.paymentId ?? o?.paymentId ?? "";
 
   // ─── CANCEL / REMOVE REMOTE ORDER & EXPIRE LINK ───
-  const handleDeleteRemoteOrder = async (order: any) => {
+  const handleDeleteRemoteOrder = async (order: any, skipConfirm = false) => {
     const invNum = getOrderNum(order);
     const cName = getOrderName(order);
-    if (!confirm(`Are you sure you want to cancel and remove Order #${invNum} (${cName})?\n\nThis will permanently expire the Cashfree payment link so the customer cannot pay again.`)) {
+    if (
+      !skipConfirm &&
+      !confirm(`Are you sure you want to cancel and remove Order #${invNum} (${cName})?\n\nThis will permanently expire the Cashfree payment link so the customer cannot pay again.`)
+    ) {
       return;
     }
 
@@ -2002,10 +2016,13 @@ Naseem Bagh / Malabagh, Srinagar`;
   };
 
   // ─── EXPIRE INVOICE LINK EARLY (BEFORE 48 HOURS) ───
-  const handleExpireInvoiceEarly = async (order: any) => {
+  const handleExpireInvoiceEarly = async (order: any, skipConfirm = false) => {
     const invNum = getOrderNum(order);
     const cName = getOrderName(order);
-    if (!confirm(`Expire invoice link #${invNum} (${cName}) early?\n\nCustomers attempting to view or pay via this link will immediately see the 'Invoice Link Expired' notice.`)) {
+    if (
+      !skipConfirm &&
+      !confirm(`Expire invoice link #${invNum} (${cName}) early?\n\nCustomers attempting to view or pay via this link will immediately see the 'Invoice Link Expired' notice.`)
+    ) {
       return;
     }
 
@@ -2633,7 +2650,8 @@ Helpline: +91 84910 06127`;
   }, [filteredRemoteOrders, remoteOrdersPage]);
 
   return (
-    <div className="px-2.5 pt-1.5 pb-28 sm:px-4 sm:pt-2 sm:pb-8 max-w-7xl mx-auto space-y-2.5">
+    <>
+    <StackRecedeSurface className="px-2.5 pt-1.5 pb-28 sm:px-4 sm:pt-2 sm:pb-8 max-w-7xl mx-auto space-y-2.5">
 
       {/* ─── MOBILE COMPACT TAB BAR (< sm) ─── */}
       <div className="grid grid-cols-5 gap-1 p-1 bg-[#0a0a0a] border border-[#222222] rounded-xl sm:hidden text-center">
@@ -2894,52 +2912,45 @@ Helpline: +91 84910 06127`;
           {/* Card 1: Product & Live Real-Time Weight Input OR Direct Amount Mode */}
           <div className="bg-[#0a0a0a] border border-[#222222] rounded-xl p-3 sm:p-4 space-y-3">
             {/* Mode Switcher: Harvest Weight vs Direct Amount QR vs Discount (₹/Kg) */}
-            <div className="grid grid-cols-3 p-0.5 bg-[#000000] rounded-lg border border-[#222222] text-xs font-mono font-medium gap-1">
-              <button
-                type="button"
-                onClick={() => setPosInputMode("scale")}
-                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  posInputMode === "scale"
-                    ? "bg-[#161616] text-white border border-[#333333] font-semibold"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <span className="material-symbols-outlined text-sm">scale</span>
-                <span className="truncate">1. Harvest Weight</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPosInputMode("custom_amount");
-                  if (!customAmount) setCustomAmount("500");
-                }}
-                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  posInputMode === "custom_amount"
-                    ? "bg-[#161616] text-white border border-[#333333] font-semibold"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <span className="material-symbols-outlined text-sm">qr_code_2</span>
-                <span className="truncate">2. Direct Amount</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPosInputMode("discount");
+            <GlidingTabBar<"scale" | "custom_amount" | "discount">
+              size="sm"
+              className="w-full grid grid-cols-3 !p-0.5 !bg-[#000000] !border-[#222222] !rounded-lg font-mono"
+              pillClassName={
+                posInputMode === "discount"
+                  ? "bg-amber-500/20 border border-amber-500/50 shadow-[0_2px_10px_rgba(245,158,11,0.18)]"
+                  : "bg-[#161616] border border-[#333333] shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
+              }
+              activeTextClassName={posInputMode === "discount" ? "text-amber-200 font-semibold" : "text-white font-semibold"}
+              tabClassName="w-full justify-center py-1.5 px-2 !rounded-md"
+              value={posInputMode}
+              onChange={(mode) => {
+                setPosInputMode(mode);
+                if (mode === "custom_amount" && !customAmount) {
+                  setCustomAmount("500");
+                } else if (mode === "discount") {
                   setDiscountLimitNotice(null);
                   const curRate = activeBillItem?.pricePerKg || activeProduct.pricePerKg;
                   setDiscountRateInput(curRate < activeProduct.pricePerKg ? String(curRate) : "");
-                }}
-                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  posInputMode === "discount"
-                    ? "bg-amber-500/20 text-amber-200 border border-amber-500/50 font-semibold"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <span className="material-symbols-outlined text-sm">sell</span>
-                <span className="truncate">3. Discount</span>
-              </button>
-            </div>
+                }
+              }}
+              options={[
+                {
+                  id: "scale",
+                  label: <span className="truncate">1. Harvest Weight</span>,
+                  icon: <span className="material-symbols-outlined text-sm">scale</span>,
+                },
+                {
+                  id: "custom_amount",
+                  label: <span className="truncate">2. Direct Amount</span>,
+                  icon: <span className="material-symbols-outlined text-sm">qr_code_2</span>,
+                },
+                {
+                  id: "discount",
+                  label: <span className="truncate">3. Discount</span>,
+                  icon: <span className="material-symbols-outlined text-sm">sell</span>,
+                },
+              ]}
+            />
 
             {posInputMode === "scale" ? (
               <>
@@ -3461,7 +3472,7 @@ Helpline: +91 84910 06127`;
               <div>
                 <span className="text-[9px] uppercase font-mono tracking-wider text-zinc-500">Live Total</span>
                 <h3 className="text-xl sm:text-2xl font-semibold text-white leading-tight font-['Space_Grotesk']">
-                  Payable: <span className="font-mono tabular-nums text-white">₹{grandTotal.toLocaleString("en-IN")}</span>
+                  Payable: <RollingNumber value={grandTotal} prefix="₹" flashOnChange className="font-mono text-white" />
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -3677,7 +3688,7 @@ Helpline: +91 84910 06127`;
                     <div className="space-y-0.5">
                       <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-500">Locked Amount</span>
                       <div className="text-xl font-semibold text-white font-mono tabular-nums">
-                        ₹{grandTotal.toLocaleString("en-IN")}
+                        <RollingNumber value={grandTotal} prefix="₹" />
                       </div>
                       <div className="text-[10px] text-zinc-400 font-mono flex items-center justify-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
@@ -3688,11 +3699,12 @@ Helpline: +91 84910 06127`;
                     <div className="w-full">
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          captureSharedOrigin(e, "billing-qr-modal");
                           setLastHdfcAmount(grandTotal);
                           setEnlargeQrModal(true);
                         }}
-                        className="w-full py-2.5 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-sm font-['Space_Grotesk']"
+                        className="w-full py-2.5 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-sm font-['Space_Grotesk'] active:scale-[0.98]"
                       >
                         <span className="material-symbols-outlined text-base">fullscreen</span>
                         {grandTotal !== lastHdfcAmount ? "Update & Open QR" : "Open QR Popup"}
@@ -4176,14 +4188,16 @@ Helpline: +91 84910 06127`;
                             Need to bill next walk-in customer?
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={handleCancelActiveWhatsAppLink}
-                              className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-md bg-[#161616] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-[#333333] text-[10px] font-medium font-mono transition-colors cursor-pointer flex items-center justify-center gap-1"
-                              title="Cancel this order and expire payment link"
-                            >
-                              <span>✕</span> Cancel &amp; Expire
-                            </button>
+                        <HoldToConfirmButton
+                          onConfirm={() => handleCancelActiveWhatsAppLink()}
+                          holdingLabel="Hold to Cancel..."
+                          confirmedLabel="Cancelled"
+                          holdMs={800}
+                          className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-md bg-[#161616] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-[#333333] text-[10px] font-medium font-mono transition-colors cursor-pointer flex items-center justify-center gap-1"
+                          title="Hold to cancel this order and expire payment link"
+                        >
+                          <span>✕</span> Hold Cancel &amp; Expire
+                        </HoldToConfirmButton>
                             <button
                               type="button"
                               onClick={() => {
@@ -4236,24 +4250,17 @@ Helpline: +91 84910 06127`;
             {/* Primary Action Button (Remote WhatsApp Link only) */}
             {paymentMethod === "WhatsAppLink" && !cfPaid && (
               <div className="pt-1">
-                <button
-                  type="button"
+                <ProgressActionButton
                   onClick={handleSendWhatsAppPaymentLink}
+                  phase={cfLinkLoading ? "loading" : "idle"}
+                  loadingLabel="Generating Link..."
+                  successLabel="WhatsApp Link Ready!"
                   disabled={grandTotal <= 0 || cfLinkLoading}
                   className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.99] disabled:from-[#1a1a1a] disabled:to-[#1a1a1a] disabled:text-[#666666] disabled:border disabled:border-[#2a2a2a] disabled:cursor-not-allowed text-slate-950 font-black uppercase tracking-wider text-xs sm:text-sm transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer font-['Space_Grotesk']"
                 >
-                  {cfLinkLoading ? (
-                    <>
-                      <span className="material-symbols-outlined animate-spin text-base">progress_activity</span>
-                      Generating Link...
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-base">send</span>
-                      Send WhatsApp Payment Link (₹{grandTotal.toLocaleString("en-IN")})
-                    </>
-                  )}
-                </button>
+                  <span className="material-symbols-outlined text-base">send</span>
+                  Send WhatsApp Payment Link (₹{grandTotal.toLocaleString("en-IN")})
+                </ProgressActionButton>
               </div>
             )}
           </div>
@@ -4271,7 +4278,7 @@ Helpline: +91 84910 06127`;
                 </span>
               </div>
               <div className="text-base sm:text-lg font-bold text-white font-mono tabular-nums leading-tight">
-                Payable: <span className="text-cyan-300 font-black">₹{grandTotal.toLocaleString("en-IN")}</span>
+                Payable: <RollingNumber value={grandTotal} prefix="₹" className="text-cyan-300 font-black" />
               </div>
             </div>
 
@@ -4548,6 +4555,10 @@ Helpline: +91 84910 06127`;
           </div>
 
           {/* Orders Cards Grid */}
+          <SkeletonHandoff
+            loading={remoteLoading && remoteOrders.length === 0}
+            skeleton={<AdminSkeletonList rows={5} />}
+          >
           {filteredRemoteOrders.length === 0 ? (
             <div className="bg-[#0a0a0a]/60 border border-[#222222] rounded-2xl p-8 sm:p-12 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-slate-800/80 border border-[#333333] flex items-center justify-center mx-auto text-slate-500">
@@ -4982,26 +4993,32 @@ Helpline: +91 84910 06127`;
                                   <span>Paid</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => handleExpireInvoiceEarly(order)}
+                                <HoldToConfirmButton
+                                  onConfirm={() => handleExpireInvoiceEarly(order, true)}
+                                  holdingLabel="Hold..."
+                                  confirmedLabel="Expired"
+                                  holdMs={800}
+                                  progressColorClassName="bg-amber-500/35"
+                                  barColorClassName="bg-amber-400"
                                   className="py-1.5 px-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-bold font-mono transition-all flex items-center justify-center gap-1 cursor-pointer"
-                                  title="Expire invoice link immediately before 48 hours"
+                                  title="Hold to expire invoice link immediately before 48 hours"
                                 >
                                   <span>⏳</span>
                                   <span>Expire</span>
-                                </button>
+                                </HoldToConfirmButton>
 
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteRemoteOrder(order)}
+                                <HoldToConfirmButton
+                                  onConfirm={() => handleDeleteRemoteOrder(order, true)}
+                                  holdingLabel="Hold..."
+                                  confirmedLabel="Deleted"
+                                  holdMs={850}
                                   disabled={isDeleting}
                                   className="py-1.5 px-1 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-200 border border-rose-500/40 hover:border-rose-400 text-[10px] font-bold font-mono transition-all flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-                                  title="Cancel this order and expire the Cashfree payment link so customer cannot pay"
+                                  title="Hold to cancel this order and expire the Cashfree payment link"
                                 >
                                   <span className={isDeleting ? "animate-spin" : ""}>🗑️</span>
                                   <span>{isDeleting ? "..." : "Delete"}</span>
-                                </button>
+                                </HoldToConfirmButton>
                               </div>
                             </div>
                           );
@@ -5022,6 +5039,7 @@ Helpline: +91 84910 06127`;
               />
             </>
           )}
+          </SkeletonHandoff>
         </div>
       )}
 
@@ -5063,6 +5081,7 @@ Helpline: +91 84910 06127`;
           onRefreshTrigger={refreshBalancesTrigger}
         />
       )}
+    </StackRecedeSurface>
 
       {/* ─── MANUAL PAYMENT SETTLEMENT MODAL ─── */}
       {manualPayModal && (
@@ -5585,9 +5604,10 @@ Helpline: +91 84910 06127`;
       {enlargeQrModal && (
         <div
           onClick={() => setEnlargeQrModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/90 backdrop-blur-md cursor-pointer animate-fadeIn overflow-y-auto overscroll-contain"
+          className="ut-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/90 backdrop-blur-md cursor-pointer overflow-y-auto overscroll-contain"
         >
-          <div
+          <SharedModalSurface
+            originKey="billing-qr-modal"
             onClick={(e) => e.stopPropagation()}
             className="bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border-2 border-emerald-500/40 rounded-3xl p-4 sm:p-6 max-w-2xl w-full text-center space-y-4 shadow-2xl shadow-emerald-950/80 cursor-default my-auto max-h-[90dvh] overflow-y-auto overscroll-contain"
           >
@@ -5938,7 +5958,7 @@ Helpline: +91 84910 06127`;
                 </div>
               </div>
             )}
-          </div>
+          </SharedModalSurface>
         </div>
       )}
 
@@ -6903,24 +6923,17 @@ Helpline: +91 84910 06127`;
               >
                 Cancel
               </button>
-              <button
-                type="button"
+              <ProgressActionButton
                 onClick={handleSaveEditCustomer}
+                phase={editCustomerSaving ? "loading" : "idle"}
+                loadingLabel="Saving..."
+                successLabel="Customer Saved!"
                 disabled={editCustomerSaving}
                 className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold font-mono uppercase tracking-wider cursor-pointer shadow-md shadow-cyan-500/20 flex items-center gap-1.5 disabled:opacity-50"
               >
-                {editCustomerSaving ? (
-                  <>
-                    <span className="animate-spin text-xs">⏳</span>
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>✓</span>
-                    <span>Save Customer Details</span>
-                  </>
-                )}
-              </button>
+                <span>✓</span>
+                <span>Save Customer Details</span>
+              </ProgressActionButton>
             </div>
           </div>
         </div>
@@ -6939,7 +6952,7 @@ Helpline: +91 84910 06127`;
           setRefreshBalancesTrigger((prev) => prev + 1);
         }}
       />
-    </div>
+    </>
   );
 }
 

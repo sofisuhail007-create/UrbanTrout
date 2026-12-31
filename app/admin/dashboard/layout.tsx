@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -137,6 +137,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [adminEmail, setAdminEmail] = useState<string>("");
   const [adminRole, setAdminRole] = useState<string>("staff");
   const [adminName, setAdminName] = useState<string>("Suhail");
+  const navRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const [navPillRect, setNavPillRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    ready: boolean;
+  }>({ top: 0, left: 0, width: 0, height: 0, ready: false });
   const [permissions, setPermissions] = useState<StaffPermissions>({
     billing: false,
     orders: false,
@@ -493,6 +502,73 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return pathname === href || pathname.startsWith(href + "/");
   };
 
+  // Measure active sidebar nav link for spring Tab Pill Glide
+  const measureNavPill = useCallback(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const activeLink = navEl.querySelector<HTMLElement>('[data-nav-active="true"]');
+    if (!activeLink) {
+      setNavPillRect((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    setNavPillRect({
+      top: activeLink.offsetTop,
+      left: activeLink.offsetLeft,
+      width: activeLink.offsetWidth,
+      height: activeLink.offsetHeight,
+      ready: true,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    measureNavPill();
+  }, [measureNavPill, pathname, collapsed, mobileMenuOpen, permissions, adminEmail]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureNavPill());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [measureNavPill]);
+
+  // Global Stack Recede detector: automatically recedes `.ut-recede-surface` when any modal overlay is open
+  useEffect(() => {
+    const root = document.documentElement;
+    const updateModalState = () => {
+      const container = mainRef.current ?? document.body;
+      const modalNodes = container.querySelectorAll(
+        '.fixed.inset-0:not([data-mobile-drawer-backdrop="true"]), [role="dialog"]'
+      );
+      let hasVisibleModal = false;
+      modalNodes.forEach((node) => {
+        if (node instanceof HTMLElement && node.offsetParent !== null) {
+          hasVisibleModal = true;
+        } else if (node instanceof HTMLElement && getComputedStyle(node).position === "fixed") {
+          hasVisibleModal = true;
+        }
+      });
+      if (hasVisibleModal) {
+        root.setAttribute("data-admin-modal-open", "true");
+      } else {
+        root.removeAttribute("data-admin-modal-open");
+      }
+    };
+
+    updateModalState();
+    const mo = new MutationObserver(() => updateModalState());
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "aria-modal"],
+    });
+    return () => {
+      mo.disconnect();
+      root.removeAttribute("data-admin-modal-open");
+    };
+  }, [pathname]);
+
   return (
     <div className="flex flex-col md:flex-row min-h-screen h-[100dvh] bg-black text-zinc-200 overflow-hidden font-['Manrope']">
       {/* ─── MOBILE TOP BAR (Visible on screens < md) ─── */}
@@ -519,6 +595,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ─── MOBILE DRAWER BACKDROP OVERLAY ─── */}
       {mobileMenuOpen && (
         <div
+          data-mobile-drawer-backdrop="true"
           onClick={() => setMobileMenuOpen(false)}
           className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm md:hidden"
         />
@@ -608,7 +685,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
 
         {/* Nav items */}
-        <nav className="flex-1 py-2.5 px-2 overflow-y-auto space-y-3.5">
+        <nav
+          ref={navRef}
+          className="relative flex-1 py-2.5 px-2 overflow-y-auto space-y-3.5"
+        >
+          {navPillRect.ready && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 rounded-md bg-[#161616] border border-[#333333] shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+              style={{
+                width: `${navPillRect.width}px`,
+                height: `${navPillRect.height}px`,
+                transform: `translate3d(${navPillRect.left}px, ${navPillRect.top}px, 0)`,
+                transition:
+                  "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            >
+              {!collapsed && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 rounded-r bg-white" />
+              )}
+            </span>
+          )}
           {visibleGroups.map((group, groupIdx) => (
             <div key={group.title} className="space-y-0.5">
               {/* Group Title */}
@@ -631,20 +728,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     key={item.href}
                     href={item.href}
                     title={item.label}
-                    className={`group relative flex items-center ${
+                    data-nav-active={active ? "true" : undefined}
+                    className={`group relative z-10 flex items-center ${
                       collapsed && !mobileMenuOpen
                         ? "justify-center h-9 w-9 mx-auto px-0"
                         : "justify-between px-2.5 py-1.5 h-9"
                     } rounded-md transition-colors text-xs ${
                       active
-                        ? "bg-[#161616] text-white font-medium border border-[#333333]"
-                        : "text-[#888888] hover:text-white hover:bg-[#111111] border border-transparent font-normal"
+                        ? "text-white font-medium border border-transparent"
+                        : "text-[#888888] hover:text-white hover:bg-[#111111]/80 border border-transparent font-normal"
                     }`}
                   >
-                    {/* Active Accent Left Indicator */}
-                    {active && !collapsed && (
-                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 rounded-r bg-white" />
-                    )}
 
                     {/* Icon + Label */}
                     <div className={`flex items-center ${collapsed && !mobileMenuOpen ? "justify-center" : "gap-2.5"} min-w-0`}>
@@ -737,7 +831,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       {/* ─── MAIN CONTENT AREA (Full Mobile Responsive) ─── */}
-      <main className="flex-1 min-w-0 overflow-y-auto relative pb-28 md:pb-6 overscroll-contain bg-black">
+      <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto relative pb-28 md:pb-6 overscroll-contain bg-black">
         {isRouteBlocked ? (
           <div className="flex items-center justify-center min-h-[80vh] p-4 text-center">
             <div className="max-w-md bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 space-y-3">

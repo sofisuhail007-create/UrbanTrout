@@ -7,6 +7,12 @@ import Link from "next/link";
 import BalanceReminderModal from "./billing/BalanceReminderModal";
 import type { CustomerBalanceRecord } from "@/app/api/customer-balance/route";
 import {
+  AdminSkeletonList,
+  RollingNumber,
+  SkeletonHandoff,
+  StackRecedeSurface,
+} from "@/components/ui/MotionPrimitives";
+import {
   validateDO,
   getAmmoniaStatus,
   getPHStatus,
@@ -33,15 +39,51 @@ const STATUS_LABEL: Record<string, string> = {
 
 const TANK_LABELS: Record<string, string> = { tank: "Tank", sump: "Sump Tank" };
 
-function StatCard({ icon, label, value, sub }: { icon: string; label: string; value: string | number; sub?: string; color?: string }) {
+function StatCard({
+  icon,
+  label,
+  value,
+  sub,
+  numericValue,
+  prefix = "",
+  suffix = "",
+  decimals = 0,
+}: {
+  icon: string;
+  label: string;
+  value?: string | number;
+  sub?: string;
+  color?: string;
+  numericValue?: number;
+  prefix?: string;
+  suffix?: string;
+  decimals?: number;
+}) {
+  const autoNum =
+    numericValue !== undefined
+      ? numericValue
+      : typeof value === "number"
+      ? value
+      : null;
   return (
-    <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+    <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between transition-colors hover:border-zinc-700/80">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-zinc-400 font-['Manrope']">{label}</span>
         <span className="material-symbols-outlined text-zinc-500 text-base">{icon}</span>
       </div>
       <div className="mt-3">
-        <p className="text-2xl font-semibold text-zinc-100 font-mono tabular-nums tracking-tight font-['Space_Grotesk']">{value}</p>
+        <p className="text-2xl font-semibold text-zinc-100 font-mono tabular-nums tracking-tight font-['Space_Grotesk']">
+          {autoNum !== null ? (
+            <RollingNumber
+              value={autoNum}
+              prefix={prefix}
+              suffix={suffix}
+              decimals={decimals}
+            />
+          ) : (
+            value
+          )}
+        </p>
         {sub && <p className="text-[11px] text-zinc-400 font-mono mt-0.5">{sub}</p>}
       </div>
     </div>
@@ -354,7 +396,8 @@ export default function DashboardPage() {
   const hasDangerAlarms = alarms.some((a) => a.color === "#f87171" || a.color === "#ef4444");
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
+    <>
+    <StackRecedeSurface className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
       {/* Header */}
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-100 font-['Space_Grotesk']">
@@ -573,42 +616,47 @@ export default function DashboardPage() {
       {/* Stats */}
       {isAdmin ? (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <StatCard icon="today" label="Today's Orders" value={todayOrders.length} />
-          <StatCard icon="currency_rupee" label="Today's Revenue" value={`₹${todayRevenue.toLocaleString("en-IN")}`} />
-          <StatCard icon="pending" label="Pending Orders" value={pending} sub="Needs action" />
+          <StatCard icon="today" label="Today's Orders" numericValue={todayOrders.length} />
+          <StatCard icon="currency_rupee" label="Today's Revenue" numericValue={todayRevenue} prefix="₹" />
+          <StatCard icon="pending" label="Pending Orders" numericValue={pending} sub="Needs action" />
           <StatCard
             icon="account_balance_wallet"
             label="Pending Khata"
-            value={`₹${balanceSummary.totalPendingAmount.toLocaleString("en-IN")}`}
+            numericValue={balanceSummary.totalPendingAmount}
+            prefix="₹"
             sub={balanceSummary.pendingRecordsCount > 0 ? `${balanceSummary.pendingRecordsCount} unpaid bills` : "All clear ✓"}
           />
-          <StatCard icon="group" label="Total Customers" value={customers} />
+          <StatCard icon="group" label="Total Customers" numericValue={customers} />
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
             icon="receipt_long"
             label="Today's Entries"
-            value={`${todayEntriesCount} ${todayEntriesCount === 1 ? 'Entry' : 'Entries'}`}
+            numericValue={todayEntriesCount}
+            suffix={todayEntriesCount === 1 ? " Entry" : " Entries"}
             sub="Counter Sales Logged"
           />
           <StatCard
             icon="water_ph"
             label="Aquarium Stock"
-            value={`${aquariumStockKg.toFixed(3)} kg`}
+            numericValue={aquariumStockKg}
+            decimals={3}
+            suffix=" kg"
             sub={isAquariumOutOfStock ? "Needs Restock" : "Available in Tank"}
           />
           <StatCard
             icon="account_balance_wallet"
             label="Pending Khata"
-            value={`₹${balanceSummary.totalPendingAmount.toLocaleString("en-IN")}`}
+            numericValue={balanceSummary.totalPendingAmount}
+            prefix="₹"
             sub={balanceSummary.pendingRecordsCount > 0 ? `${balanceSummary.pendingRecordsCount} unpaid bills` : "All clear ✓"}
           />
           <Link href="/admin/dashboard/orders" className="block hover:opacity-90 transition-opacity">
             <StatCard
               icon="schedule"
               label="Open Orders"
-              value={orders.length}
+              numericValue={orders.length}
               sub={orders.length > 0 ? `${orders.length} awaiting dispatch` : "All clear ✓"}
             />
           </Link>
@@ -812,9 +860,8 @@ export default function DashboardPage() {
             <h2 className="font-semibold text-zinc-100 text-sm font-['Space_Grotesk']">Recent Orders</h2>
             <Link href="/admin/dashboard/orders" className="text-zinc-400 hover:text-zinc-200 text-xs font-medium">View all →</Link>
           </div>
-          {loading ? (
-            <div className="p-8 text-center text-zinc-500 text-sm font-mono">Loading orders…</div>
-          ) : orders.length === 0 ? (
+          <SkeletonHandoff loading={loading} skeleton={<div className="p-4"><AdminSkeletonList rows={4} /></div>}>
+          {orders.length === 0 ? (
             <div className="p-8 text-center text-zinc-500 text-sm">No orders yet. Orders placed via checkout will appear here.</div>
           ) : (
             <div className="divide-y divide-zinc-800/60">
@@ -834,6 +881,7 @@ export default function DashboardPage() {
               ))}
             </div>
           )}
+          </SkeletonHandoff>
         </div>
       ) : (
         <div className="space-y-4">
@@ -1014,9 +1062,8 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
-          {loading ? (
-            <div className="p-8 text-center text-zinc-500 text-sm font-mono">Loading counter entries…</div>
-          ) : todayVendingEntries.length === 0 ? (
+          <SkeletonHandoff loading={loading} skeleton={<div className="p-4"><AdminSkeletonList rows={3} /></div>}>
+          {todayVendingEntries.length === 0 ? (
             <div className="p-8 text-center text-zinc-500 text-sm">
               <p>No counter sales logged yet today.</p>
               <div className="mt-3 flex items-center justify-center gap-2">
@@ -1061,9 +1108,11 @@ export default function DashboardPage() {
               ))}
             </div>
           )}
+          </SkeletonHandoff>
         </div>
         </div>
       )}
+    </StackRecedeSurface>
 
       {/* Customer Balance Reminder & Cashfree Link Modal */}
       <BalanceReminderModal
@@ -1075,6 +1124,6 @@ export default function DashboardPage() {
         record={selectedBalanceRecord}
         onBalanceUpdated={fetchBalancesData}
       />
-    </div>
+    </>
   );
 }

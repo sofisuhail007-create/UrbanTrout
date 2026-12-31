@@ -1,20 +1,44 @@
+import {
+  AdminSkeletonBox,
+  AdminSkeletonList,
+  AdminSkeletonStatGrid,
+} from "@/components/ui/MotionPrimitives";
+
 export default function DashboardLoading() {
   return (
-    <div className="min-h-screen bg-[#020d12] flex items-center justify-center p-4">
-      <div className="text-center space-y-4 max-w-xs">
-        <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mx-auto text-cyan-400 shadow-lg shadow-cyan-500/10">
-          <svg className="w-6 h-6 animate-spin text-cyan-400" viewBox="0 0 24 24" fill="none">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-          </svg>
+    <div className="min-h-screen bg-black flex">
+      {/* Desktop Sidebar Skeleton */}
+      <aside className="hidden md:flex w-[224px] shrink-0 border-r border-white/[0.06] bg-[#060606] flex-col p-3 gap-4">
+        <div className="flex items-center gap-2.5 px-2 py-2">
+          <AdminSkeletonBox className="w-7 h-7 rounded-lg shrink-0" />
+          <div className="space-y-1.5 flex-1">
+            <AdminSkeletonBox className="h-3 w-24 rounded" />
+            <AdminSkeletonBox className="h-2 w-16 rounded" />
+          </div>
         </div>
-        <div>
-          <p className="text-sm font-bold text-white tracking-wide" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-            URBAN TROUT ADMIN
-          </p>
-          <p className="text-xs text-slate-400 font-mono mt-1">Loading dashboard interface…</p>
+        <div className="space-y-2 px-1">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <AdminSkeletonBox key={i} className="h-8 w-full rounded-lg" />
+          ))}
         </div>
-      </div>
+        <div className="mt-auto p-2.5 rounded-lg border border-white/[0.05] space-y-2">
+          <AdminSkeletonBox className="h-2.5 w-20 rounded" />
+          <AdminSkeletonBox className="h-3 w-28 rounded" />
+        </div>
+      </aside>
+
+      {/* Main Content Skeleton */}
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-2">
+            <AdminSkeletonBox className="h-6 w-48 rounded-lg" />
+            <AdminSkeletonBox className="h-3 w-64 rounded" />
+          </div>
+          <AdminSkeletonBox className="h-9 w-32 rounded-xl" />
+        </div>
+        <AdminSkeletonStatGrid count={4} />
+        <AdminSkeletonList rows={5} />
+      </main>
     </div>
   );
 }
