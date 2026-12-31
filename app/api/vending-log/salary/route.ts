@@ -41,6 +41,7 @@ export interface WorkerSalaryDeduction {
   daily_rate: number; // Exact days-in-month rate (e.g. 371 in Dec, 411 in Feb)
   amount: number; // ₹0 if within 4 paid offs/month; exact excess deduction otherwise
   is_paid_off?: boolean;
+  force_unpaid?: boolean;
   notes?: string;
   created_at: string;
 }

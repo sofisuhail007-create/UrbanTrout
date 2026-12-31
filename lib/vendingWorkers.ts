@@ -2,7 +2,7 @@ export const OFFICE_LAPTOP_EMAIL = "work.suhail007@gmail.com";
 export const OFFICE_LAPTOP_LABEL = "Office Laptop (Vending Center)";
 export const MOHD_AMIN_CUTOFF_DATE = "2026-12-18";
 
-export const DEFAULT_WORKER_BASE_SALARY = 11500;
+export const DEFAULT_WORKER_BASE_SALARY = 12000;
 export const DEFAULT_FREE_OFF_DAYS_PER_MONTH = 4;
 export const DEFAULT_DELIVERY_PER_KM_RATE = 9;
 export const DEFAULT_NEW_WORKERS_JOIN_DATE = "2026-12-19";
@@ -198,6 +198,8 @@ export interface WorkerAttendanceDeductionLike {
   date?: string | null;
   days_count?: number | string | null;
   amount?: number | string | null;
+  is_paid_off?: boolean;
+  force_unpaid?: boolean;
 }
 
 export function doesRecordBelongToWorker(
@@ -241,6 +243,7 @@ export interface WorkerMonthAttendanceSummary {
   freeOffDaysUsed: number;
   freeOffDaysRemaining: number;
   excessOffDays: number;
+  forcedUnpaidDays: number;
   dailyDeductionRate: number;
   deductionAmount: number;
   effectiveSalary: number;
@@ -253,24 +256,34 @@ export function computeWorkerMonthAttendance(
 ): WorkerMonthAttendanceSummary {
   const proInfo = getProRatedMonthSalaryInfo(worker, monthKey);
   const dailyDeductionRate = getExactDailyDeductionRate(worker.base_monthly_salary, monthKey);
-  const freeOffDaysAllowed = Number.isFinite(Number(worker.free_off_days_per_month))
+  const configuredFreeOffs = Number.isFinite(Number(worker.free_off_days_per_month))
     ? Number(worker.free_off_days_per_month)
     : DEFAULT_FREE_OFF_DAYS_PER_MONTH;
+  // Joining partial month carries 0 free paid offs; full monthly leave allowance begins from the next month
+  const freeOffDaysAllowed = proInfo.isJoinMonth ? 0 : configuredFreeOffs;
 
   const matchingRows = (allDeductions || []).filter((d) => {
     if (!doesRecordBelongToWorker(d, worker.id, worker.name)) return false;
     return normalizeWorkerMonthKey(d.salary_month, d.date) === monthKey;
   });
 
-  const totalOffDays = matchingRows.reduce((sum, d) => {
+  let forcedUnpaidDays = 0;
+  let normalOffDays = 0;
+  for (const d of matchingRows) {
     const n = Number(d.days_count);
-    return sum + (Number.isFinite(n) && n > 0 ? n : 1);
-  }, 0);
+    const days = Number.isFinite(n) && n > 0 ? n : 1;
+    if (d.force_unpaid && !proInfo.isJoinMonth) {
+      forcedUnpaidDays += days;
+    } else {
+      normalOffDays += days;
+    }
+  }
 
-  const freeOffDaysUsed = Math.min(freeOffDaysAllowed, totalOffDays);
-  const freeOffDaysRemaining = Math.max(0, freeOffDaysAllowed - totalOffDays);
-  const excessOffDays = Math.max(0, totalOffDays - freeOffDaysAllowed);
-  const deductionAmount = Math.round(excessOffDays * dailyDeductionRate);
+  const totalOffDays = forcedUnpaidDays + normalOffDays;
+  const freeOffDaysUsed = Math.min(freeOffDaysAllowed, normalOffDays);
+  const freeOffDaysRemaining = Math.max(0, freeOffDaysAllowed - normalOffDays);
+  const excessOffDays = Math.max(0, normalOffDays - freeOffDaysAllowed);
+  const deductionAmount = Math.round((excessOffDays + forcedUnpaidDays) * dailyDeductionRate);
   const effectiveSalary = Math.max(0, proInfo.proRatedBase - deductionAmount);
 
   return {
@@ -288,6 +301,7 @@ export function computeWorkerMonthAttendance(
     freeOffDaysUsed,
     freeOffDaysRemaining,
     excessOffDays,
+    forcedUnpaidDays,
     dailyDeductionRate,
     deductionAmount,
     effectiveSalary,

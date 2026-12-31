@@ -732,8 +732,8 @@ export default function VendingCenterLoggerPage() {
     worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
     worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
   }>({
-    worker_a: { name: "Tariq", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-19" },
-    worker_b: { name: "Mohd. Amin", base_monthly_salary: "11500", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-22" },
+    worker_a: { name: "Tariq", base_monthly_salary: "12000", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-19" },
+    worker_b: { name: "Mohd. Amin", base_monthly_salary: "12000", per_km_delivery_rate: "9", free_off_days_per_month: "4", join_date: "2026-12-22" },
   });
   const [savingWorkerNames, setSavingWorkerNames] = useState(false);
   const [aminArchiveOpen, setAminArchiveOpen] = useState(false);
@@ -756,7 +756,7 @@ export default function VendingCenterLoggerPage() {
   const [deleteSalaryConfirmId, setDeleteSalaryConfirmId] = useState<string | null>(null);
   const [editingBaseSalary, setEditingBaseSalary] = useState(false);
   const [editingBaseSalaryCard, setEditingBaseSalaryCard] = useState(false);
-  const [baseSalaryInput, setBaseSalaryInput] = useState("11500");
+  const [baseSalaryInput, setBaseSalaryInput] = useState("12000");
 
   // List of available months for salary allocation dropdown (past 12 months down to next month)
   const availableSalaryMonths = useMemo(() => {
@@ -7489,11 +7489,11 @@ export default function VendingCenterLoggerPage() {
                       <span>
                         Net Payable: <strong className="text-white">₹{attendance.effectiveSalary.toLocaleString("en-IN")}</strong>
                       </span>
-                      {attendance.excessOffDays > 0 && (
+                      {(attendance.excessOffDays > 0 || attendance.forcedUnpaidDays > 0) && (
                         <>
                           <span>•</span>
                           <span className="text-rose-300 font-bold">
-                            -{attendance.excessOffDays} excess day(s) × ₹{attendance.dailyDeductionRate} = -₹{attendance.deductionAmount.toLocaleString("en-IN")}
+                            -{attendance.excessOffDays + attendance.forcedUnpaidDays} unpaid/excess day(s) × ₹{attendance.dailyDeductionRate} = -₹{attendance.deductionAmount.toLocaleString("en-IN")}
                           </span>
                         </>
                       )}
