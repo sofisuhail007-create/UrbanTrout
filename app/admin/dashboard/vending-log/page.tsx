@@ -77,13 +77,20 @@ export const getIncentiveRateForDate = (
     const staff = String(loggedBy || "").trim().toLowerCase();
     return staff === "mohd amin" || staff === "amin" ? INCENTIVE_RATE_PER_KG : 0;
   }
+  // On 2026-12-31 (New Year's Eve setup): apply Abdul Hamid ₹5/Kg only if explicitly logged under Abdul Hamid
+  if (cleanDate === TEAM_AB_CUTOFF_DATE) {
+    const staff = String(loggedBy || "").trim().toLowerCase();
+    return staff === "abdul hamid" || staff === "hamid"
+      ? (Number.isFinite(abdulRatePerKg) && abdulRatePerKg >= 0 ? abdulRatePerKg : ABDUL_HAMID_INCENTIVE_PER_KG)
+      : 0;
+  }
   // From 2027-01-01 onwards: Abdul Hamid receives ₹5/Kg counter gutting incentive (same as former Mohd Amin)
   if (cleanDate >= ABDUL_HAMID_START_DATE) {
     return Number.isFinite(abdulRatePerKg) && abdulRatePerKg >= 0
       ? abdulRatePerKg
       : ABDUL_HAMID_INCENTIVE_PER_KG;
   }
-  return 0; // Dec 19 – Dec 31, 2026 (Tariq & Mohd. Amin New fixed salary period)
+  return 0; // Dec 19 – Dec 30, 2026 (Tariq & Mohd. Amin New fixed salary period)
 };
 
 export interface EntrySellRateBreakdown {
@@ -2852,7 +2859,10 @@ export default function VendingCenterLoggerPage() {
 
     entries.forEach((e) => {
       const cleanDt = String(e.entry_date || "").slice(0, 10);
-      if (!cleanDt || cleanDt < startDt) return;
+      const isAbdulDec31 =
+        cleanDt === TEAM_AB_CUTOFF_DATE &&
+        doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name);
+      if (!cleanDt || (cleanDt < startDt && !isAbdulDec31)) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
         !(e.product_type || "").toLowerCase().includes("non");
@@ -2952,7 +2962,10 @@ export default function VendingCenterLoggerPage() {
     let periodEarnedFloat = 0;
     filteredEntriesByPeriod.forEach((e) => {
       const cleanDt = String(e.entry_date || "").slice(0, 10);
-      if (!cleanDt || cleanDt < startDt) return;
+      const isAbdulDec31 =
+        cleanDt === TEAM_AB_CUTOFF_DATE &&
+        doesRecordBelongToWorker({ worker_name: e.logged_by }, "abdul_hamid", abdulHamidConfig.name);
+      if (!cleanDt || (cleanDt < startDt && !isAbdulDec31)) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
         !(e.product_type || "").toLowerCase().includes("non");
@@ -10997,8 +11010,21 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
-              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Only applicable up to Mohd Amin transition cutoff) */}
-              {formType === "Gutted" && getIncentiveRateForDate(formDate, specialRules, formLoggedBy) > 0 && (
+              {/* Row 2.5: Worker Gutting vs Self Cleaning Toggle (Always visible for Gutted orders) */}
+              {formType === "Gutted" && (() => {
+                const currentModalIncRate = getIncentiveRateForDate(
+                  formDate,
+                  specialRules,
+                  formLoggedBy,
+                  abdulHamidConfig.gutting_rate_per_kg
+                );
+                const isAbdulActive =
+                  formDate >= ABDUL_HAMID_START_DATE ||
+                  (formDate === TEAM_AB_CUTOFF_DATE &&
+                    doesRecordBelongToWorker({ worker_name: formLoggedBy }, "abdul_hamid", abdulHamidConfig.name));
+                const workerIncLabel = isAbdulActive ? abdulHamidConfig.name : "Mohd Amin";
+
+                return (
                 <div
                   onClick={() => setFormSelfCleaned(!formSelfCleaned)}
                   className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
@@ -11026,20 +11052,28 @@ export default function VendingCenterLoggerPage() {
                         >
                           Self Cleaned (Worker didn&apos;t gut)
                         </span>
-                        {formSelfCleaned ? (
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-                            ⚡ Exclude ₹5/Kg Incentive
-                          </span>
+                        {currentModalIncRate > 0 ? (
+                          formSelfCleaned ? (
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+                              ⚡ Exclude ₹{currentModalIncRate}/Kg Incentive
+                            </span>
+                          ) : (
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                              ✓ ₹{currentModalIncRate}/Kg for {workerIncLabel}
+                            </span>
+                          )
                         ) : (
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            ✓ ₹{getIncentiveRateForDate(formDate, specialRules, formLoggedBy)}/Kg for {formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"}
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            {formSelfCleaned ? "✓ Marked Self-Cleaned" : "Optional tag (₹0/Kg on this date)"}
                           </span>
                         )}
                       </div>
                       <p className="text-[10px] text-slate-400 font-mono mt-0.5 leading-snug">
-                        {formSelfCleaned
-                          ? `We cleaned this fish ourselves. ₹5/Kg gutted incentive will NOT be added to ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"}'s balance.`
-                          : "Tick if you/owner did self-cleaning instead of worker so ₹5/Kg incentive is skipped."}
+                        {currentModalIncRate > 0
+                          ? formSelfCleaned
+                            ? `We cleaned this fish ourselves. ₹${currentModalIncRate}/Kg gutted incentive will NOT be deducted or added to ${workerIncLabel}'s balance.`
+                            : `Tick if you/owner did self-cleaning instead of ${workerIncLabel} so ₹${currentModalIncRate}/Kg incentive is skipped.`
+                          : "Tick if you/owner did self-cleaning ourselves instead of counter staff."}
                       </p>
                     </div>
                   </div>
@@ -11050,7 +11084,8 @@ export default function VendingCenterLoggerPage() {
                     className="sr-only"
                   />
                 </div>
-              )}
+                );
+              })()}
 
               {/* Row 3: Weight (Exact Precision Scale Input) */}
               <div>
@@ -11316,11 +11351,11 @@ export default function VendingCenterLoggerPage() {
                         <div className="text-[9.5px] text-slate-400 leading-normal">
                           {deliveryFarmSubsidy > 0 ? (
                             <span className="text-rose-300/90 font-medium">
-                              ⚠️ Delivery subsidy -₹{deliveryFarmSubsidy}{modalRateBreakdown.workerIncentiveTotal > 0 ? ` & ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"} incentive -₹${Math.round(modalRateBreakdown.workerIncentiveTotal)}` : ""}. Final sell rate drops to ₹{effectiveRate.toFixed(1)}/Kg.
+                              ⚠️ Delivery subsidy -₹{deliveryFarmSubsidy}{modalRateBreakdown.workerIncentiveTotal > 0 ? ` & ${formDate >= TEAM_AB_CUTOFF_DATE ? abdulHamidConfig.name : "Mohd Amin"} incentive -₹${Math.round(modalRateBreakdown.workerIncentiveTotal)}` : ""}. Final sell rate drops to ₹{effectiveRate.toFixed(1)}/Kg.
                             </span>
                           ) : (
                             <span className="text-emerald-300/90 font-medium">
-                              ✓ Customer delivery share covers rider fare{modalRateBreakdown.workerIncentiveTotal > 0 ? ` (Final rate ₹${effectiveRate.toFixed(1)}/Kg after ₹${Math.round(modalRateBreakdown.workerIncentiveTotal)} ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"} inc)` : ". Full fish value realized"}.
+                              ✓ Customer delivery share covers rider fare{modalRateBreakdown.workerIncentiveTotal > 0 ? ` (Final rate ₹${effectiveRate.toFixed(1)}/Kg after ₹${Math.round(modalRateBreakdown.workerIncentiveTotal)} ${formDate >= TEAM_AB_CUTOFF_DATE ? abdulHamidConfig.name : "Mohd Amin"} inc)` : ". Full fish value realized"}.
                             </span>
                           )}
                         </div>
@@ -11396,7 +11431,7 @@ export default function VendingCenterLoggerPage() {
                               </span>
                               {modalRateBreakdown.workerIncentiveRatePerKg > 0 && (
                                 <span className="text-[8px] font-mono px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                  {formDate >= ABDUL_HAMID_START_DATE ? "Gutting" : "Hist."} -₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg
+                                  {formDate >= TEAM_AB_CUTOFF_DATE ? "Gutting" : "Hist."} -₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg
                                 </span>
                               )}
                             </div>
@@ -11527,7 +11562,7 @@ export default function VendingCenterLoggerPage() {
                           {modalRateBreakdown.workerIncentiveTotal > 0 && (
                             <div className="flex items-center justify-between text-amber-300">
                               <span>
-                                {formDate >= ABDUL_HAMID_START_DATE ? `${abdulHamidConfig.name} Gutting Incentive` : "Historical Gutting Incentive"} (₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg)
+                                {formDate >= TEAM_AB_CUTOFF_DATE ? `${abdulHamidConfig.name} Gutting Incentive` : "Historical Gutting Incentive"} (₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg)
                               </span>
                               <span className="font-bold">-₹{Math.round(modalRateBreakdown.workerIncentiveTotal)}</span>
                             </div>
