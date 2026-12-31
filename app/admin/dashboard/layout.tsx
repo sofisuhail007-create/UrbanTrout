@@ -241,10 +241,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const resolveStaffName = (em: string): string => {
     const clean = em.toLowerCase().trim();
     if (clean === "sofisuhail007@gmail.com" || clean === "info.urbantrout@gmail.com") return "Suhail";
-    if (clean === "work.suhail007@gmail.com" || clean === "worksuhail007@gmail.com") return "Mohd Amin";
+    if (clean === "work.suhail007@gmail.com" || clean === "worksuhail007@gmail.com") return "Abdul Hamid";
     const stored = localStorage.getItem("ut_admin_name");
-    if (stored && stored.trim()) return stored.trim();
-    return "Mohd Amin";
+    if (stored && stored.trim() && stored.trim().toLowerCase() !== "mohd amin") return stored.trim();
+    return "Abdul Hamid";
   };
 
   useEffect(() => {

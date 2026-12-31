@@ -77,10 +77,26 @@ export default function POSBillingPage() {
     ];
   });
 
-  // POS Input Mode: "scale" (default fish weight calculator) or "custom_amount" (direct ₹ without kg)
-  const [posInputMode, setPosInputMode] = useState<"scale" | "custom_amount">("scale");
+  // POS Input Mode: "scale" (Harvest Weight), "custom_amount" (Direct ₹ QR), or "discount" (Rate/Kg Discount)
+  const [posInputMode, setPosInputMode] = useState<"scale" | "custom_amount" | "discount">("scale");
   const [customAmount, setCustomAmount] = useState<string>("");
   const [customNote, setCustomNote] = useState<string>("");
+  const [discountRateInput, setDiscountRateInput] = useState<string>("");
+  const [discountLimitNotice, setDiscountLimitNotice] = useState<string | null>(null);
+  const [isOwnerAdmin, setIsOwnerAdmin] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const em = (localStorage.getItem("ut_admin_email") || sessionStorage.getItem("ut_admin_email") || "").toLowerCase().trim();
+      return em === "sofisuhail007@gmail.com" || em === "info.urbantrout@gmail.com";
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const em = (session?.user?.email || localStorage.getItem("ut_admin_email") || "").toLowerCase().trim();
+      setIsOwnerAdmin(em === "sofisuhail007@gmail.com" || em === "info.urbantrout@gmail.com");
+    }).catch(() => {});
+  }, []);
 
   // Customer Details
   const [customerName, setCustomerName] = useState("");
@@ -587,11 +603,86 @@ export default function POSBillingPage() {
   }, []);
 
   const activeProduct = products.find((p) => p.id === selectedProductId || selectedProductId?.startsWith(p.id)) || products[0];
+  const activeBillItem = billItems.find((i) => i.id === selectedProductId || i.id.startsWith(selectedProductId)) || billItems[0];
+
+  const getMinAllowedRatePerKg = useCallback(
+    (stdRate: number) => {
+      if (isOwnerAdmin) return 0;
+      return stdRate >= 570 ? 570 : Math.max(0, stdRate - 10);
+    },
+    [isOwnerAdmin]
+  );
+
+  // Sync discountRateInput cleanly when switching focused item
+  useEffect(() => {
+    if (!activeBillItem || !activeProduct) return;
+    if (activeBillItem.pricePerKg < activeProduct.pricePerKg) {
+      setDiscountRateInput(String(activeBillItem.pricePerKg));
+    } else {
+      setDiscountRateInput("");
+    }
+    setDiscountLimitNotice(null);
+  }, [selectedProductId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const applyCounterDiscountRate = (rawVal: string, clampInput = false) => {
+    const stdRate = activeProduct?.pricePerKg || 580;
+    const minRate = getMinAllowedRatePerKg(stdRate);
+    setDiscountRateInput(rawVal);
+
+    if (rawVal.trim() === "") {
+      setDiscountLimitNotice(null);
+      setBillItems((prev) =>
+        prev.map((item) =>
+          item.id === selectedProductId || (prev.length === 1 && item.id.startsWith(activeProduct.id))
+            ? { ...item, pricePerKg: stdRate, total: Math.round(item.weightKg * stdRate) }
+            : item
+        )
+      );
+      return;
+    }
+
+    const parsed = parseFloat(rawVal);
+    if (isNaN(parsed)) return;
+
+    const minDigits = String(minRate).length;
+    const isTooLow = !isOwnerAdmin && parsed < minRate;
+
+    if (isTooLow) {
+      setDiscountLimitNotice(`Worker limit: minimum rate allowed is ₹${minRate}/Kg.`);
+      const clampedRate = minRate;
+      if (clampInput || rawVal.length >= minDigits) {
+        setDiscountRateInput(String(clampedRate));
+      }
+      setBillItems((prev) =>
+        prev.map((item) =>
+          item.id === selectedProductId || (prev.length === 1 && item.id.startsWith(activeProduct.id))
+            ? { ...item, pricePerKg: clampedRate, total: Math.round(item.weightKg * clampedRate) }
+            : item
+        )
+      );
+      return;
+    }
+
+    setDiscountLimitNotice(null);
+    const boundedRate = Math.min(stdRate, Math.max(0, parsed));
+    if (clampInput && boundedRate !== parsed) {
+      setDiscountRateInput(String(boundedRate));
+    }
+    setBillItems((prev) =>
+      prev.map((item) =>
+        item.id === selectedProductId || (prev.length === 1 && item.id.startsWith(activeProduct.id))
+          ? { ...item, pricePerKg: boundedRate, total: Math.round(item.weightKg * boundedRate) }
+          : item
+      )
+    );
+  };
 
   // ─── REAL-TIME AUTO-UPDATE LOGIC (On Keystroke) ──────────────
   const updateActiveWeight = (newWeightStr: string, prodId = selectedProductId) => {
     setCurrentWeight(newWeightStr);
     const prod = products.find((p) => p.id === prodId || prodId.startsWith(p.id)) || activeProduct;
+    const existingRate = billItems.find((i) => i.id === prodId || i.id.startsWith(prodId))?.pricePerKg;
+    const effectiveRate = existingRate && existingRate > 0 ? existingRate : prod.pricePerKg;
     const w = parseFloat(newWeightStr);
 
     if (isNaN(w) || w <= 0) {
@@ -601,7 +692,7 @@ export default function POSBillingPage() {
       return;
     }
 
-    const lineTotal = Math.round(w * prod.pricePerKg);
+    const lineTotal = Math.round(w * effectiveRate);
     setBillItems((prev) => {
       if (prev.length === 0) {
         return [
@@ -689,8 +780,15 @@ export default function POSBillingPage() {
       // If multiple items are in the bill, switch focus to this product's weight
       const existing = prev.find((item) => item.id === prodId || item.id.startsWith(prodId));
       if (existing) {
+        const currentStd = prod.pricePerKg;
+        const effectivePrice =
+          existing.pricePerKg > 0 && existing.pricePerKg <= currentStd ? existing.pricePerKg : currentStd;
         setCurrentWeight(existing.weightKg.toString());
-        return prev;
+        return prev.map((item) =>
+          item.id === existing.id
+            ? { ...item, pricePerKg: effectivePrice, total: Math.round(item.weightKg * effectivePrice) }
+            : item
+        );
       }
 
       return prev;
@@ -2677,7 +2775,8 @@ Helpline: +91 84910 06127`;
           </div>
         </button>
 
-        {/* Feature 4: Deal Desk & Locked QR */}
+        {/* Feature 4: Deal Desk & Locked QR (Owner Admin only to keep Worker Counter POS simple) */}
+        {isOwnerAdmin && (
         <button
           type="button"
           onClick={() => setActiveTab("deal_calculator")}
@@ -2710,6 +2809,7 @@ Helpline: +91 84910 06127`;
             </p>
           </div>
         </button>
+        )}
 
         {/* Feature 5: Customer Khata & Balances */}
         <button
@@ -2756,19 +2856,19 @@ Helpline: +91 84910 06127`;
         <div className="lg:col-span-7 space-y-3">
           {/* Card 1: Product & Live Real-Time Weight Input OR Direct Amount Mode */}
           <div className="bg-[#0a0a0a] border border-[#222222] rounded-xl p-3 sm:p-4 space-y-3">
-            {/* Mode Switcher: Weigh Scale vs Direct Amount QR */}
-            <div className="flex p-0.5 bg-[#000000] rounded-lg border border-[#222222] text-xs font-mono font-medium gap-1">
+            {/* Mode Switcher: Harvest Weight vs Direct Amount QR vs Discount (₹/Kg) */}
+            <div className="grid grid-cols-3 p-0.5 bg-[#000000] rounded-lg border border-[#222222] text-xs font-mono font-medium gap-1">
               <button
                 type="button"
                 onClick={() => setPosInputMode("scale")}
-                className={`flex-1 py-1.5 px-3 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   posInputMode === "scale"
                     ? "bg-[#161616] text-white border border-[#333333] font-semibold"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <span className="material-symbols-outlined text-sm">scale</span>
-                <span>1. Harvest Weight (Kg)</span>
+                <span className="truncate">1. Harvest Weight</span>
               </button>
               <button
                 type="button"
@@ -2776,14 +2876,31 @@ Helpline: +91 84910 06127`;
                   setPosInputMode("custom_amount");
                   if (!customAmount) setCustomAmount("500");
                 }}
-                className={`flex-1 py-1.5 px-3 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   posInputMode === "custom_amount"
                     ? "bg-[#161616] text-white border border-[#333333] font-semibold"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <span className="material-symbols-outlined text-sm">qr_code_2</span>
-                <span>Direct Amount QR</span>
+                <span className="truncate">2. Direct Amount</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPosInputMode("discount");
+                  setDiscountLimitNotice(null);
+                  const curRate = activeBillItem?.pricePerKg || activeProduct.pricePerKg;
+                  setDiscountRateInput(curRate < activeProduct.pricePerKg ? String(curRate) : "");
+                }}
+                className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  posInputMode === "discount"
+                    ? "bg-amber-500/20 text-amber-200 border border-amber-500/50 font-semibold"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">sell</span>
+                <span className="truncate">3. Discount</span>
               </button>
             </div>
 
@@ -2957,6 +3074,187 @@ Helpline: +91 84910 06127`;
                 </div>
               </>
             ) : (
+              /* ─── RATE-PER-KG DISCOUNT INTERFACE (INTEGRATED IN COUNTER POS) ─── */
+              posInputMode === "discount" ? (() => {
+                const stdRate = activeProduct.pricePerKg || 580;
+                const minRate = getMinAllowedRatePerKg(stdRate);
+                const appliedRate = activeBillItem?.pricePerKg || stdRate;
+                const activeWt = activeBillItem?.weightKg || parseFloat(currentWeight) || 0;
+                const stdTotal = Math.round(activeWt * stdRate);
+                const discTotal = Math.round(activeWt * appliedRate);
+                const savedAmt = Math.max(0, stdTotal - discTotal);
+                const perKgDrop = Math.max(0, stdRate - appliedRate);
+                const quickRates = [
+                  stdRate,
+                  ...(stdRate >= 575 ? [575] : []),
+                  ...(stdRate >= 570 ? [570] : [minRate]),
+                  ...(isOwnerAdmin && stdRate > 560 ? [560, 550] : []),
+                ].filter((r, i, arr) => r > 0 && arr.indexOf(r) === i);
+
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h2 className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                        <span className="material-symbols-outlined text-amber-400 text-base">sell</span>
+                        Rate-Per-Kg Counter Discount
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[10px] font-mono font-bold">
+                        {isOwnerAdmin ? "Owner Mode · Any ₹/Kg" : `Worker Limit: Min ₹${minRate}/Kg`}
+                      </span>
+                    </div>
+
+                    {/* Product Selector */}
+                    <div className="grid grid-cols-2 gap-2">
+                      {products.map((p) => {
+                        const isSelected = selectedProductId === p.id || selectedProductId?.startsWith(p.id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(p.id)}
+                            className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-emerald-500/15 border-emerald-400 text-white"
+                                : "bg-[#0a0a0a] border-[#222222] text-zinc-400 hover:text-zinc-200"
+                            }`}
+                          >
+                            <div className="text-xs font-semibold truncate">{p.name}</div>
+                            <div className="text-[11px] font-mono text-cyan-400 mt-0.5">Std: ₹{p.pricePerKg}/Kg</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Weight Quick Input */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 uppercase">
+                        <span>Harvested Weight (Kg)</span>
+                        <span className="text-zinc-500">{activeWt.toFixed(2)} Kg selected</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.1"
+                          value={currentWeight}
+                          onFocus={(e) => e.target.select()}
+                          onWheel={(e) => (e.target as HTMLElement).blur()}
+                          onChange={(e) => updateActiveWeight(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full bg-black border border-[#262626] rounded-xl px-4 py-2 text-xl font-mono text-cyan-300 font-black focus:outline-none focus:border-cyan-400 tabular-nums"
+                        />
+                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-xs">KG</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.5, 5.0].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => handleQuickWeight(w, false)}
+                            className={`px-2 py-1 rounded-md font-mono text-xs border cursor-pointer ${
+                              parseFloat(currentWeight) === w
+                                ? "bg-cyan-500/20 border-cyan-400 text-cyan-200 font-bold"
+                                : "bg-[#161616] hover:bg-[#222222] text-zinc-300 border-[#333333]"
+                            }`}
+                          >
+                            {w}k
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Negotiated Rate Per Kg Input ONLY */}
+                    <div className="p-3 bg-[#000000] rounded-xl border border-amber-500/35 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="uppercase tracking-wider font-bold text-amber-300 text-[10px] font-mono">
+                          Discounted Rate Per Kg (₹ / Kg)
+                        </label>
+                        <span className="text-zinc-400 font-mono text-[10px]">
+                          Std: ₹{stdRate}/Kg
+                        </span>
+                      </div>
+                      <div className="relative flex items-center">
+                        <span className="absolute left-3 text-xl font-bold font-mono text-amber-400 select-none">₹</span>
+                        <input
+                          type="number"
+                          min={minRate}
+                          max={stdRate}
+                          step="1"
+                          value={discountRateInput}
+                          onFocus={(e) => e.target.select()}
+                          onWheel={(e) => (e.target as HTMLElement).blur()}
+                          onChange={(e) => applyCounterDiscountRate(e.target.value, false)}
+                          onBlur={() => applyCounterDiscountRate(discountRateInput, true)}
+                          placeholder={`e.g. ${minRate}`}
+                          className="w-full bg-[#0a0a0a] border border-[#333333] rounded-xl pl-8 pr-16 py-2 text-2xl font-bold text-white font-mono tabular-nums focus:outline-none focus:border-amber-400 placeholder:text-zinc-600"
+                        />
+                        <span className="absolute right-3 text-xs font-mono text-zinc-400">/ KG</span>
+                      </div>
+
+                      {discountLimitNotice && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px] font-mono font-bold">
+                          ⚠️ {discountLimitNotice}
+                        </div>
+                      )}
+
+                      {/* Quick Rate/Kg Chips Only */}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {quickRates.map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => applyCounterDiscountRate(String(r), true)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition-all cursor-pointer ${
+                                appliedRate === r
+                                  ? r < stdRate
+                                    ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                                    : "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                                  : "bg-[#111111] hover:bg-[#1a1a1a] border-[#2a2a2a] text-zinc-300"
+                              }`}
+                            >
+                              {r === stdRate ? `Std ₹${r}/Kg` : `₹${r}/Kg`}
+                            </button>
+                          ))}
+                        </div>
+                        {appliedRate < stdRate && (
+                          <button
+                            type="button"
+                            onClick={() => applyCounterDiscountRate(String(stdRate), true)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#161616] hover:bg-[#222222] text-zinc-300 border border-[#333333] text-[11px] font-mono cursor-pointer"
+                          >
+                            Reset to Std
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Live Standard vs Discounted Comparison */}
+                    <div className="p-3 rounded-xl bg-[#000000] border border-[#222222] font-mono text-xs flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] text-zinc-400">
+                          Std: ₹{stdTotal.toLocaleString("en-IN")} ({activeWt.toFixed(2)} Kg × ₹{stdRate}/Kg)
+                        </div>
+                        <div className="text-sm font-black text-emerald-400 mt-0.5">
+                          Payable: ₹{discTotal.toLocaleString("en-IN")} (@ ₹{appliedRate}/Kg)
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                            savedAmt > 0
+                              ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          }`}
+                        >
+                          {savedAmt > 0 ? `-₹${savedAmt} Saved (-₹${perKgDrop}/Kg)` : "Standard Rate ✓"}
+                        </span>
+                        <div className="text-[9.5px] text-zinc-500 mt-1">Right-side QR updated live</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })() : (
               /* ─── DIRECT AMOUNT QR (NO KG) INTERFACE ─── */
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -3068,7 +3366,7 @@ Helpline: +91 84910 06127`;
                   <span>J&amp;K Bank Soundbox &amp; Cashfree QR in right column locked to ₹{(parseFloat(customAmount) || 0).toLocaleString("en-IN")}. Customer can scan immediately.</span>
                 </div>
               </div>
-            )}
+            ))}
           </div>
         </div>
 
@@ -3087,12 +3385,16 @@ Helpline: +91 84910 06127`;
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setActiveTab("deal_calculator")}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#161616]/80 hover:bg-[#222222]/80 border border-[#333333]/80 text-zinc-300 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Customer bargaining for discount? Open Deal Desk"
+                  onClick={() => setPosInputMode(posInputMode === "discount" ? "scale" : "discount")}
+                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                    posInputMode === "discount"
+                      ? "bg-amber-500/20 border-amber-400 text-amber-200 font-bold"
+                      : "bg-[#161616]/80 hover:bg-[#222222]/80 border-[#333333]/80 text-zinc-300"
+                  }`}
+                  title="Apply rate-per-kg discount inside Counter POS"
                 >
-                  <span className="material-symbols-outlined text-sm">handshake</span>
-                  <span>Deal Desk</span>
+                  <span className="material-symbols-outlined text-sm">sell</span>
+                  <span>Discount</span>
                 </button>
                 <span className="px-2 py-1 rounded-md bg-[#161616] border border-[#333333] text-zinc-300 text-xs font-mono tabular-nums">
                   {isCustomAmountMode ? "Direct QR" : `${totalWeight.toFixed(2)} Kg`}
@@ -4149,15 +4451,17 @@ Helpline: +91 84910 06127`;
                 <span>Create Manual Invoice</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab("deal_calculator")}
-                className="px-3 py-1.5 bg-[#0a0a0a] hover:bg-[#161616] border border-[#333333] text-zinc-200 font-medium rounded-lg text-xs uppercase tracking-wider transition-colors flex items-center gap-1 cursor-pointer shadow-sm shrink-0"
-                title="Customer asking for bargain/discount? Open Deal Desk"
-              >
-                <span className="material-symbols-outlined text-sm">handshake</span>
-                <span>Deal Desk</span>
-              </button>
+              {isOwnerAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("deal_calculator")}
+                  className="px-3 py-1.5 bg-[#0a0a0a] hover:bg-[#161616] border border-[#333333] text-zinc-200 font-medium rounded-lg text-xs uppercase tracking-wider transition-colors flex items-center gap-1 cursor-pointer shadow-sm shrink-0"
+                  title="Customer asking for bargain/discount? Open Deal Desk"
+                >
+                  <span className="material-symbols-outlined text-sm">handshake</span>
+                  <span>Deal Desk</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -4660,6 +4964,7 @@ Helpline: +91 84910 06127`;
           products={products}
           activeScaleWeight={currentWeight}
           upiId={upiId}
+          isOwnerAdmin={isOwnerAdmin}
           speakPaymentAnnouncement={speakPaymentAnnouncement}
           playSuccessChime={playSuccessChime}
           onPushDealToBill={handlePushDealToBill}

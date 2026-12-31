@@ -53,6 +53,7 @@ interface DealCalculatorTabProps {
   products: DealProduct[];
   activeScaleWeight?: string;
   upiId: string;
+  isOwnerAdmin?: boolean;
   speakPaymentAnnouncement: (amount: number, channel: string, customerName?: string) => void;
   playSuccessChime: () => void;
   onPushDealToBill: (deal: {
@@ -97,6 +98,7 @@ export default function DealCalculatorTab({
   products,
   activeScaleWeight,
   upiId,
+  isOwnerAdmin = false,
   speakPaymentAnnouncement,
   playSuccessChime,
   onPushDealToBill,
@@ -114,7 +116,7 @@ export default function DealCalculatorTab({
     const p = products[0] || { id: "gutted-trout", name: "Premium Gutted Rainbow Trout", pricePerKg: 580, unit: "Kg" };
     const initialWeight = Math.max(0.1, parseFloat(activeScaleWeight || "2.0") || 2.0);
     const stdRate = p.pricePerKg || 580;
-    const defDealRate = stdRate > 20 ? stdRate - 20 : stdRate;
+    const defDealRate = stdRate >= 570 ? 570 : stdRate > 10 ? stdRate - 10 : stdRate;
     return [
       {
         id: "deal-1",
@@ -291,7 +293,7 @@ export default function DealCalculatorTab({
     const p = products[0] || { id: "gutted-trout", name: "Premium Gutted Rainbow Trout", pricePerKg: 580, unit: "Kg" };
     const initialWeight = Math.max(0.1, parseFloat(activeScaleWeight || "2.0") || 2.0);
     const stdRate = p.pricePerKg || 580;
-    const defDealRate = stdRate > 20 ? stdRate - 20 : stdRate;
+    const defDealRate = stdRate >= 570 ? 570 : stdRate > 10 ? stdRate - 10 : stdRate;
     setDealItems([
       {
         id: "deal-1",
@@ -379,7 +381,7 @@ export default function DealCalculatorTab({
 
     const stdRate = targetProd?.pricePerKg || 580;
     const defW = 1.0;
-    const defDealRate = stdRate > 20 ? stdRate - 20 : stdRate;
+    const defDealRate = stdRate >= 570 ? 570 : stdRate > 10 ? stdRate - 10 : stdRate;
     const defDealTotal = Math.round(defW * defDealRate);
     const defStdTotal = Math.round(defW * stdRate);
 
@@ -603,10 +605,13 @@ export default function DealCalculatorTab({
     );
   };
 
+  const minAllowedRate = isOwnerAdmin ? 0 : (standardRate >= 570 ? 570 : Math.max(0, standardRate - 10));
+
   const applyDealRate = (rateVal: number) => {
     setActiveInputMode("rate");
-    setDealRateStr(rateVal > 0 ? String(rateVal) : "");
-    const tot = Math.round(weight * rateVal);
+    const effectiveRate = rateVal > 0 ? Math.max(minAllowedRate, rateVal) : 0;
+    setDealRateStr(effectiveRate > 0 ? String(effectiveRate) : "");
+    const tot = Math.round(weight * effectiveRate);
     setDealTotalStr(tot > 0 ? String(tot) : "");
     if (standardTotal > 0) {
       const disc = Math.max(0, standardTotal - tot);
@@ -618,7 +623,7 @@ export default function DealCalculatorTab({
         if (item.id !== activeDealItemId && item.id !== activeDealItem.id) return item;
         return {
           ...item,
-          dealRate: rateVal,
+          dealRate: effectiveRate,
           dealTotal: tot,
           discountAmount: Math.max(0, item.standardTotal - tot),
         };
@@ -1301,135 +1306,82 @@ Naseem Bagh / Malabagh, Srinagar`;
               </div>
             </div>
 
-            {/* 2 Interactive Negotiation Input Mode Tabs */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#000000] rounded-lg border border-[#222222] text-xs font-mono font-medium">
-              {[
-                { id: "rate", label: "₹ / Kg Rate" },
-                { id: "total", label: "₹ Deal Total" },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setActiveInputMode(m.id as "rate" | "total")}
-                  className={`py-2 rounded-lg text-center transition-all cursor-pointer ${
-                    activeInputMode === m.id
-                      ? "bg-[#161616] text-white border border-zinc-600 shadow-sm font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Dynamic Input Based on Mode */}
-            {activeInputMode === "total" && (
-              <div className="space-y-1">
-                <label className="text-xs text-slate-300 font-bold block">
-                  Customer Offered Lump-Sum Amount (₹ Total for Item #{dealItems.findIndex((i) => i.id === (activeDealItem?.id || activeDealItemId)) + 1 || 1}):
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-lg">
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    value={dealTotalStr}
-                    onFocus={(e) => e.target.select()}
-                    onWheel={(e) => (e.target as HTMLElement).blur()}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDealTotalStr(val);
-                      if (val === "") return;
-                      const num = parseFloat(val);
-                      if (!isNaN(num)) applyDealTotal(num);
-                    }}
-                    placeholder={`e.g. ${Math.floor(standardTotal * 0.9)}`}
-                    className="w-full bg-[#000000] border border-[#222222] rounded-lg pl-8 pr-4 py-2 text-xl font-mono text-white font-semibold tabular-nums focus:outline-none focus:border-[#555555]"
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  Enter what the customer is asking to pay for this item parcel.
-                </p>
-              </div>
-            )}
-
-            {activeInputMode === "rate" && (
-              <div className="space-y-1">
+            {/* Rate Per Kg Discount Input (Rate-per-kg only) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs text-slate-300 font-bold block">
                   Negotiated Rate Per Kg (₹ / Kg for Item #{dealItems.findIndex((i) => i.id === (activeDealItem?.id || activeDealItemId)) + 1 || 1}):
                 </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-lg">
-                    ₹
+                {!isOwnerAdmin && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
+                    Worker Floor: Min ₹{minAllowedRate}/Kg
                   </span>
-                  <input
-                    type="number"
-                    value={dealRateStr}
-                    onFocus={(e) => e.target.select()}
-                    onWheel={(e) => (e.target as HTMLElement).blur()}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDealRateStr(val);
-                      if (val === "") return;
-                      const num = parseFloat(val);
-                      if (!isNaN(num)) applyDealRate(num);
-                    }}
-                    placeholder={`e.g. ${standardRate - 50}`}
-                    className="w-full bg-[#000000] border border-[#222222] rounded-lg pl-8 pr-16 py-2 text-xl font-mono text-white font-semibold tabular-nums focus:outline-none focus:border-[#555555]"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-xs">
-                    / KG
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  Standard is ₹{standardRate}/Kg. Enter the discounted rate per kg.
-                </p>
+                )}
               </div>
-            )}
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-lg">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  min={minAllowedRate}
+                  max={standardRate}
+                  value={dealRateStr}
+                  onFocus={(e) => e.target.select()}
+                  onWheel={(e) => (e.target as HTMLElement).blur()}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDealRateStr(val);
+                    if (val === "") return;
+                    const num = parseFloat(val);
+                    if (!isNaN(num)) {
+                      if (!isOwnerAdmin && val.length >= String(minAllowedRate).length && num < minAllowedRate) {
+                        applyDealRate(minAllowedRate);
+                      } else if (num >= minAllowedRate || isOwnerAdmin) {
+                        applyDealRate(num);
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = parseFloat(dealRateStr);
+                    if (!isNaN(num) && num < minAllowedRate) {
+                      applyDealRate(minAllowedRate);
+                    }
+                  }}
+                  placeholder={`e.g. ${minAllowedRate}`}
+                  className="w-full bg-[#000000] border border-[#222222] rounded-lg pl-8 pr-16 py-2 text-xl font-mono text-white font-semibold tabular-nums focus:outline-none focus:border-[#555555]"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-xs">
+                  / KG
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 font-mono">
+                Standard rate is ₹{standardRate}/Kg.{!isOwnerAdmin ? ` Counter staff can discount up to ₹${minAllowedRate}/Kg minimum.` : " Enter discounted rate per kg."}
+              </p>
+            </div>
 
-            {/* Quick 1-Click Bargain Presets */}
+            {/* Quick Rate-Per-Kg Presets Only */}
             <div className="space-y-1.5 pt-1 border-t border-[#222222]">
               <span className="text-[10.5px] font-mono text-slate-400 block">
-                ⚡ Quick Concession Presets (1-Tap during negotiation):
+                ⚡ Quick Rate Per Kg Presets:
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleRoundToFifty}
-                  className="px-2.5 py-1 rounded-md bg-[#0a0a0a] hover:bg-[#161616] text-zinc-300 font-mono text-xs font-medium border border-[#222222] cursor-pointer"
-                  title="Round total down to nearest ₹50"
-                >
-                  Round to ₹50
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRoundToHundred}
-                  className="px-2.5 py-1 rounded-md bg-[#0a0a0a] hover:bg-[#161616] text-zinc-300 font-mono text-xs font-medium border border-[#222222] cursor-pointer"
-                  title="Round total down to nearest ₹100"
-                >
-                  Round to ₹100
-                </button>
-                {[5, 8, 10, 12, 15].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => applyDiscountPercent(pct)}
-                    className="px-2 py-1 rounded-md bg-[#0a0a0a] hover:bg-[#161616] text-zinc-300 font-mono text-xs font-medium border border-[#222222] cursor-pointer"
-                  >
-                    {pct}% Off
-                  </button>
-                ))}
-                {[50, 100, 150, 200].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => applyFlatDiscount(amt)}
-                    className="px-2 py-1 rounded-md bg-[#0a0a0a] hover:bg-[#161616] text-zinc-300 font-mono text-xs font-medium border border-[#222222] cursor-pointer"
-                  >
-                    -₹{amt}
-                  </button>
-                ))}
+                {[standardRate, ...(standardRate >= 575 ? [575] : []), ...(standardRate >= 570 ? [570] : [minAllowedRate]), ...(isOwnerAdmin && standardRate > 560 ? [560, 550] : [])]
+                  .filter((r, i, arr) => r > 0 && arr.indexOf(r) === i)
+                  .map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => applyDealRate(r)}
+                      className={`px-3 py-1 rounded-md font-mono text-xs font-medium border cursor-pointer transition-colors ${
+                        parseFloat(dealRateStr) === r
+                          ? "bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold"
+                          : "bg-[#0a0a0a] hover:bg-[#161616] text-zinc-300 border-[#222222]"
+                      }`}
+                    >
+                      {r === standardRate ? `Std ₹${r}/Kg` : `₹${r}/Kg`}
+                    </button>
+                  ))}
               </div>
             </div>
 
