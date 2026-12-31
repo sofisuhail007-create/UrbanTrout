@@ -244,6 +244,12 @@ export async function POST(request: Request) {
       const activeWorker =
         worker_id === "mohd_amin"
           ? undefined
+          : worker_id === "abdul_hamid" ||
+            (!worker_id &&
+              config.abdul_hamid &&
+              worker_name &&
+              config.abdul_hamid.name.trim().toLowerCase() === String(worker_name).trim().toLowerCase())
+          ? config.abdul_hamid
           : config.workers.find(
               (w) =>
                 (worker_id && w.id === worker_id) ||
@@ -344,6 +350,12 @@ export async function POST(request: Request) {
     const matchedActiveWorker =
       worker_id === "mohd_amin"
         ? undefined
+        : worker_id === "abdul_hamid" ||
+          (!worker_id &&
+            configForLookup.abdul_hamid &&
+            rawNameLower &&
+            configForLookup.abdul_hamid.name.trim().toLowerCase() === rawNameLower)
+        ? configForLookup.abdul_hamid
         : configForLookup.workers.find(
             (w) =>
               (worker_id && w.id === worker_id) ||
@@ -391,10 +403,15 @@ export async function PATCH(request: Request) {
 
   try {
     const body = await request.json();
-    const { base_monthly_salary, worker_name, workers, update_worker } = body;
+    const { base_monthly_salary, worker_name, workers, update_worker, abdul_hamid } = body;
 
     const current = await getSalaryConfig();
     let nextWorkers: ActiveWorkerProfile[] = [...current.workers];
+    let nextAbdul = current.abdul_hamid;
+
+    if (abdul_hamid && typeof abdul_hamid === "object") {
+      nextAbdul = normalizeWorkerSalaryConfig({ ...current, abdul_hamid: { ...current.abdul_hamid, ...abdul_hamid } }).abdul_hamid;
+    }
 
     if (Array.isArray(workers)) {
       nextWorkers = normalizeWorkerSalaryConfig({ ...current, workers }).workers;
@@ -431,6 +448,7 @@ export async function PATCH(request: Request) {
         typeof base_monthly_salary === "number" && base_monthly_salary >= 0
           ? base_monthly_salary
           : current.base_monthly_salary,
+      abdul_hamid: nextAbdul,
       workers: nextWorkers,
     };
 

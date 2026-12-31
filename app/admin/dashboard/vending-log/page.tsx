@@ -25,13 +25,17 @@ import StaffLeaveModal from "./StaffLeaveModal";
 import WorkerDeliveryMileageCard, { computeWorkersDeliveryMileage } from "./WorkerDeliveryMileageCard";
 import OwnerPersonalWallet from "./OwnerPersonalWallet";
 import {
+  ABDUL_HAMID_INCENTIVE_PER_KG,
+  ABDUL_HAMID_START_DATE,
   ActiveWorkerId,
   AnyWorkerId,
+  DEFAULT_ABDUL_HAMID_PROFILE,
   DEFAULT_DELIVERY_PER_KM_RATE,
   DEFAULT_MULTI_WORKER_CONFIG,
   MOHD_AMIN_CUTOFF_DATE,
   MultiWorkerSalaryConfig,
   OFFICE_LAPTOP_LABEL,
+  TEAM_AB_CUTOFF_DATE,
   computeWorkerMonthAttendance,
   doesRecordBelongToWorker,
   normalizeWorkerMonthKey,
@@ -60,20 +64,26 @@ export const formatCustomerDate = (dateStr?: string | null): string => {
 export const getIncentiveRateForDate = (
   dateStr?: string | null,
   _rules?: any,
-  loggedBy?: string | null
+  loggedBy?: string | null,
+  abdulRatePerKg: number = ABDUL_HAMID_INCENTIVE_PER_KG
 ): number => {
   if (!dateStr) return 0;
   const cleanDate = String(dateStr).slice(0, 10);
   if (cleanDate <= "2026-12-17") {
     return INCENTIVE_RATE_PER_KG;
   }
-  // On 2026-12-18 (transition day), only explicit Mohd Amin entries retain ₹5/Kg;
-  // Worker A / Worker B / Owner / new entries earn ₹0/Kg. From 2026-12-19 onwards: ₹0/Kg.
+  // On 2026-12-18 (transition day), only explicit Mohd Amin entries retain ₹5/Kg
   if (cleanDate === MOHD_AMIN_CUTOFF_DATE) {
     const staff = String(loggedBy || "").trim().toLowerCase();
     return staff === "mohd amin" || staff === "amin" ? INCENTIVE_RATE_PER_KG : 0;
   }
-  return 0;
+  // From 2027-01-01 onwards: Abdul Hamid receives ₹5/Kg counter gutting incentive (same as former Mohd Amin)
+  if (cleanDate >= ABDUL_HAMID_START_DATE) {
+    return Number.isFinite(abdulRatePerKg) && abdulRatePerKg >= 0
+      ? abdulRatePerKg
+      : ABDUL_HAMID_INCENTIVE_PER_KG;
+  }
+  return 0; // Dec 19 – Dec 31, 2026 (Tariq & Mohd. Amin New fixed salary period)
 };
 
 export interface EntrySellRateBreakdown {
@@ -708,26 +718,29 @@ export default function VendingCenterLoggerPage() {
   const [payouts, setPayouts] = useState<StaffIncentivePayout[]>([]);
   const [specialRules, setSpecialRules] = useState<Record<string, SpecialIncentiveRule>>({});
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
-  const [payoutModalCategory, setPayoutModalCategory] = useState<"delivery_mileage" | "gutting_incentive">("delivery_mileage");
+  const [payoutModalCategory, setPayoutModalCategory] = useState<"delivery_mileage" | "gutting_incentive">("gutting_incentive");
+  const [payoutWorkerTarget, setPayoutWorkerTarget] = useState<"abdul_hamid" | "mohd_amin">("abdul_hamid");
   const [mileagePayoutTarget, setMileagePayoutTarget] = useState<ActiveWorkerId>("worker_a");
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
-  const [leaveModalWorkerId, setLeaveModalWorkerId] = useState<AnyWorkerId>("worker_a");
+  const [leaveModalWorkerId, setLeaveModalWorkerId] = useState<AnyWorkerId>("abdul_hamid");
   const [savingPayout, setSavingPayout] = useState(false);
   const [payoutFormAmount, setPayoutFormAmount] = useState("");
   const [payoutFormDate, setPayoutFormDate] = useState(getTodayDate());
   const [payoutFormTime, setPayoutFormTime] = useState(getCurrentTime());
   const [payoutFormMode, setPayoutFormMode] = useState("Cash");
-  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Tariq");
+  const [payoutFormRecipient, setPayoutFormRecipient] = useState("Abdul Hamid");
   const [payoutFormNotes, setPayoutFormNotes] = useState("");
   const [deletePayoutConfirmId, setDeletePayoutConfirmId] = useState<string | null>(null);
 
-  // ─── Multi-Worker Salary Management State (Tariq, Mohd. Amin + Archived Mohd Amin) ───
+  // ─── Multi-Worker Salary Management State (Abdul Hamid Active + Archived Dec Workers) ───
   const [salaryPayments, setSalaryPayments] = useState<WorkerSalaryPayment[]>([]);
   const [deductions, setDeductions] = useState<WorkerSalaryDeduction[]>([]);
   const [salaryConfig, setSalaryConfig] = useState<MultiWorkerSalaryConfig>(DEFAULT_MULTI_WORKER_CONFIG);
+  const abdulHamidConfig = useMemo(() => salaryConfig.abdul_hamid || DEFAULT_ABDUL_HAMID_PROFILE, [salaryConfig]);
   const activeWorkers = useMemo(() => salaryConfig.workers || DEFAULT_MULTI_WORKER_CONFIG.workers, [salaryConfig]);
-  const [selectedSalaryWorkerId, setSelectedSalaryWorkerId] = useState<AnyWorkerId>("worker_a");
+  const [selectedSalaryWorkerId, setSelectedSalaryWorkerId] = useState<AnyWorkerId>("abdul_hamid");
   const [workerNamesOpen, setWorkerNamesOpen] = useState(false);
+  const [teamArchiveOpen, setTeamArchiveOpen] = useState(false);
   const [workerNamesDraft, setWorkerNamesDraft] = useState<{
     worker_a: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
     worker_b: { name: string; base_monthly_salary: string; per_km_delivery_rate: string; free_off_days_per_month: string; join_date: string };
@@ -756,7 +769,7 @@ export default function VendingCenterLoggerPage() {
   const [deleteSalaryConfirmId, setDeleteSalaryConfirmId] = useState<string | null>(null);
   const [editingBaseSalary, setEditingBaseSalary] = useState(false);
   const [editingBaseSalaryCard, setEditingBaseSalaryCard] = useState(false);
-  const [baseSalaryInput, setBaseSalaryInput] = useState("12000");
+  const [baseSalaryInput, setBaseSalaryInput] = useState("11000");
 
   // List of available months for salary allocation dropdown (past 12 months down to next month)
   const availableSalaryMonths = useMemo(() => {
@@ -794,8 +807,8 @@ export default function VendingCenterLoggerPage() {
   const [formOnlineChannel, setFormOnlineChannel] = useState<"HDFC Bank" | "JK Bank" | "Cashfree">("HDFC Bank");
   const [formCustomFields, setFormCustomFields] = useState<Record<string, any>>({});
   const [formNotes, setFormNotes] = useState("");
-    const [formLoggedBy, setFormLoggedBy] = useState("Tariq");
-  const [staffListNames, setStaffListNames] = useState<string[]>(["Tariq", "Mohd. Amin", "Suhail"]);
+  const [formLoggedBy, setFormLoggedBy] = useState("Abdul Hamid");
+  const [staffListNames, setStaffListNames] = useState<string[]>(["Abdul Hamid", "Suhail"]);
 
   // ─── Delivery Order & Logistics State (Home Delivery Dispatches) ───
   const [formOrderChannel, setFormOrderChannel] = useState<"counter" | "delivery">("counter");
@@ -1213,12 +1226,14 @@ export default function VendingCenterLoggerPage() {
     try {
       const email = localStorage.getItem("ut_admin_email");
       const resolved = formatStaffDisplayName(email);
-      // Office Laptop terminal serves both Worker A & Worker B — default selector to Worker A so staff picks who logged it
-      const defaultLogged = resolved === OFFICE_LAPTOP_LABEL ? (activeWorkers[0]?.name || "Worker A") : resolved;
+      // Office Laptop terminal serves Abdul Hamid starting Jan 1, 2027
+      const liveTeamNames = [
+        abdulHamidConfig.name,
+        ...activeWorkers.filter((w) => w.active !== false).map((w) => w.name),
+      ].filter(Boolean);
+      const defaultLogged = resolved === OFFICE_LAPTOP_LABEL ? (liveTeamNames[0] || "Abdul Hamid") : resolved;
       setFormLoggedBy(defaultLogged);
       setMortalityFormLoggedBy(defaultLogged);
-
-      const activeWorkerNames = activeWorkers.map((w) => w.name).filter(Boolean);
 
       // 1. Read locally cached staff list
       const localStaff = localStorage.getItem("urban_trout_staff_list") || localStorage.getItem("urban_trout_store_settings");
@@ -1229,14 +1244,14 @@ export default function VendingCenterLoggerPage() {
           const names: string[] = staffArr
             .map((s: any) => (s.name === "Mohd Amin" ? OFFICE_LAPTOP_LABEL : s.name))
             .filter((n: string) => Boolean(n) && n !== OFFICE_LAPTOP_LABEL && n !== "Mohd Amin");
-          setStaffListNames(Array.from(new Set([...activeWorkerNames, "Suhail", ...names])));
+          setStaffListNames(Array.from(new Set([...liveTeamNames, "Suhail", ...names])));
           const currentStaff = staffArr.find((s: any) => s.email?.toLowerCase().trim() === email?.toLowerCase().trim());
           if (currentStaff?.name && currentStaff.name !== "Mohd Amin" && currentStaff.name !== OFFICE_LAPTOP_LABEL) {
             setFormLoggedBy(currentStaff.name);
           }
         } catch (_) {}
       } else {
-        setStaffListNames(Array.from(new Set([...activeWorkerNames, "Suhail"])));
+        setStaffListNames(Array.from(new Set([...liveTeamNames, "Suhail"])));
       }
 
       // 2. Refresh from server API in background
@@ -1251,7 +1266,7 @@ export default function VendingCenterLoggerPage() {
                 const names = list
                   .map((s: any) => (s.name === "Mohd Amin" ? OFFICE_LAPTOP_LABEL : s.name))
                   .filter((n: string) => Boolean(n) && n !== OFFICE_LAPTOP_LABEL && n !== "Mohd Amin");
-                const unique = Array.from(new Set([...activeWorkerNames, "Suhail", ...names]));
+                const unique = Array.from(new Set([...liveTeamNames, "Suhail", ...names]));
                 setStaffListNames(unique);
                 const currentStaff = list.find((s: any) => s.email?.toLowerCase().trim() === email?.toLowerCase().trim());
                 if (currentStaff?.name && currentStaff.name !== "Mohd Amin" && currentStaff.name !== OFFICE_LAPTOP_LABEL) {
@@ -1263,7 +1278,7 @@ export default function VendingCenterLoggerPage() {
         }
       }).catch(() => {});
     } catch (_) {}
-  }, [activeWorkers]);
+  }, [activeWorkers, abdulHamidConfig]);
 
   // ─── Determine if current user is Admin (Staff cannot see financial aggregate cards) ───
   useEffect(() => {
@@ -2611,6 +2626,8 @@ export default function VendingCenterLoggerPage() {
     };
 
     entries.forEach((e) => {
+      const cleanDt = String(e.entry_date || "").slice(0, 10);
+      if (!cleanDt || cleanDt > MOHD_AMIN_CUTOFF_DATE) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
         !(e.product_type || "").toLowerCase().includes("non");
@@ -2663,7 +2680,15 @@ export default function VendingCenterLoggerPage() {
       }
     });
 
-    const guttingPayouts = payouts.filter((p) => !p.category || p.category === "gutting_incentive");
+    const guttingPayouts = payouts.filter(
+      (p) =>
+        (!p.category || p.category === "gutting_incentive") &&
+        !doesRecordBelongToWorker(
+          { worker_id: p.worker_id, recipient_name: p.recipient_name },
+          "abdul_hamid",
+          abdulHamidConfig.name
+        )
+    );
 
     let thisMonthPaid = 0;
     let prevMonthPaid = 0;
@@ -2713,6 +2738,8 @@ export default function VendingCenterLoggerPage() {
     let periodSelfCleanedKg = 0;
     let periodEarnedFloat = 0;
     filteredEntriesByPeriod.forEach((e) => {
+      const cleanDt = String(e.entry_date || "").slice(0, 10);
+      if (!cleanDt || cleanDt > MOHD_AMIN_CUTOFF_DATE) return;
       const isGutted =
         (e.product_type || "").toLowerCase().includes("gutted") &&
         !(e.product_type || "").toLowerCase().includes("non");
@@ -2743,7 +2770,7 @@ export default function VendingCenterLoggerPage() {
     const balanceRemaining = Math.max(0, netBalance);
     const surplusCredit = Math.max(0, -netBalance);
 
-    const todayRate = getIncentiveRateForDate(todayDate, specialRules);
+    const todayRate = INCENTIVE_RATE_PER_KG;
     const lastPayout = guttingPayouts.length > 0 ? guttingPayouts[0] : null;
 
     return {
@@ -2773,8 +2800,216 @@ export default function VendingCenterLoggerPage() {
       prevMonthPaid,
       monthWiseIncentives,
       lastPayout,
+      payoutsList: guttingPayouts,
     };
-  }, [entries, filteredEntriesByPeriod, payouts, specialRules, getTodayDate]);
+  }, [entries, filteredEntriesByPeriod, payouts, specialRules, getTodayDate, abdulHamidConfig.name]);
+
+  // ─── Active Worker: Abdul Hamid Gutted Trout Incentive Tracker (Jan 1, 2027 Onwards · ₹5/Kg) ───
+  const abdulHamidIncentiveStats = useMemo(() => {
+    const todayDate = getTodayDate();
+    const thisMonthKey = getIstTodayDate().slice(0, 7);
+    const thisMonthLabel = formatMonthDisplay(thisMonthKey);
+    const prevMonthKey = getPreviousMonthKey(thisMonthKey);
+    const prevMonthLabel = formatMonthDisplay(prevMonthKey);
+    const startDt = abdulHamidConfig.join_date || ABDUL_HAMID_START_DATE;
+    const workerIncRate = abdulHamidConfig.gutting_rate_per_kg ?? ABDUL_HAMID_INCENTIVE_PER_KG;
+
+    let allTimeGuttedKg = 0;
+    let allTimeSelfCleanedKg = 0;
+    let allTimeEarnedFloat = 0;
+    let todayGuttedKg = 0;
+    let todayEarnedFloat = 0;
+    let thisMonthGuttedKg = 0;
+    let thisMonthEarnedFloat = 0;
+    let prevMonthGuttedKg = 0;
+    let prevMonthEarnedFloat = 0;
+
+    const monthMap: Record<string, {
+      monthKey: string;
+      monthLabel: string;
+      guttedKg: number;
+      earned: number;
+      paid: number;
+      balance: number;
+      payoutCount: number;
+      payouts: StaffIncentivePayout[];
+      isCurrent: boolean;
+      isPrevious: boolean;
+    }> = {};
+
+    monthMap[thisMonthKey] = {
+      monthKey: thisMonthKey,
+      monthLabel: thisMonthLabel,
+      guttedKg: 0,
+      earned: 0,
+      paid: 0,
+      balance: 0,
+      payoutCount: 0,
+      payouts: [],
+      isCurrent: true,
+      isPrevious: false,
+    };
+
+    entries.forEach((e) => {
+      const cleanDt = String(e.entry_date || "").slice(0, 10);
+      if (!cleanDt || cleanDt < startDt) return;
+      const isGutted =
+        (e.product_type || "").toLowerCase().includes("gutted") &&
+        !(e.product_type || "").toLowerCase().includes("non");
+      const isSelf = Boolean(e.custom_fields?.self_cleaned || (e as any).self_cleaned);
+      if (!isGutted) return;
+      const kg = Number(e.weight_kg) || 0;
+      if (isSelf) {
+        allTimeSelfCleanedKg = Math.round((allTimeSelfCleanedKg + kg) * 1000) / 1000;
+        return;
+      }
+      allTimeGuttedKg = Math.round((allTimeGuttedKg + kg) * 1000) / 1000;
+      const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, workerIncRate);
+      const earnedFloat = kg * rate;
+      allTimeEarnedFloat += earnedFloat;
+
+      if (e.entry_date === todayDate) {
+        todayGuttedKg = Math.round((todayGuttedKg + kg) * 1000) / 1000;
+        todayEarnedFloat += earnedFloat;
+      }
+      if (e.entry_date && e.entry_date.startsWith(thisMonthKey)) {
+        thisMonthGuttedKg = Math.round((thisMonthGuttedKg + kg) * 1000) / 1000;
+        thisMonthEarnedFloat += earnedFloat;
+      }
+      if (e.entry_date && e.entry_date.startsWith(prevMonthKey)) {
+        prevMonthGuttedKg = Math.round((prevMonthGuttedKg + kg) * 1000) / 1000;
+        prevMonthEarnedFloat += earnedFloat;
+      }
+
+      const mKey = cleanDt.slice(0, 7);
+      if (!monthMap[mKey]) {
+        monthMap[mKey] = {
+          monthKey: mKey,
+          monthLabel: formatMonthDisplay(mKey),
+          guttedKg: 0,
+          earned: 0,
+          paid: 0,
+          balance: 0,
+          payoutCount: 0,
+          payouts: [],
+          isCurrent: mKey === thisMonthKey,
+          isPrevious: mKey === prevMonthKey,
+        };
+      }
+      monthMap[mKey].guttedKg = Math.round((monthMap[mKey].guttedKg + kg) * 1000) / 1000;
+      monthMap[mKey].earned += earnedFloat;
+    });
+
+    const guttingPayouts = payouts.filter(
+      (p) =>
+        (!p.category || p.category === "gutting_incentive") &&
+        doesRecordBelongToWorker(
+          { worker_id: p.worker_id, recipient_name: p.recipient_name },
+          "abdul_hamid",
+          abdulHamidConfig.name
+        )
+    );
+
+    let thisMonthPaid = 0;
+    let prevMonthPaid = 0;
+    guttingPayouts.forEach((p) => {
+      const amt = Number(p.amount) || 0;
+      const mKey = (p.payout_date || "").slice(0, 7);
+      if (mKey === thisMonthKey) thisMonthPaid += amt;
+      if (mKey === prevMonthKey) prevMonthPaid += amt;
+      if (mKey) {
+        if (!monthMap[mKey]) {
+          monthMap[mKey] = {
+            monthKey: mKey,
+            monthLabel: formatMonthDisplay(mKey),
+            guttedKg: 0,
+            earned: 0,
+            paid: 0,
+            balance: 0,
+            payoutCount: 0,
+            payouts: [],
+            isCurrent: mKey === thisMonthKey,
+            isPrevious: mKey === prevMonthKey,
+          };
+        }
+        monthMap[mKey].paid += amt;
+        monthMap[mKey].payoutCount += 1;
+        monthMap[mKey].payouts.push(p);
+      }
+    });
+
+    const monthWiseIncentives = Object.values(monthMap)
+      .map((m) => ({
+        ...m,
+        earned: Math.round(m.earned),
+        balance: Math.max(0, Math.round(m.earned - m.paid)),
+        surplus: Math.max(0, Math.round(m.paid - m.earned)),
+      }))
+      .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+    let periodGuttedKg = 0;
+    let periodSelfCleanedKg = 0;
+    let periodEarnedFloat = 0;
+    filteredEntriesByPeriod.forEach((e) => {
+      const cleanDt = String(e.entry_date || "").slice(0, 10);
+      if (!cleanDt || cleanDt < startDt) return;
+      const isGutted =
+        (e.product_type || "").toLowerCase().includes("gutted") &&
+        !(e.product_type || "").toLowerCase().includes("non");
+      const isSelf = Boolean(e.custom_fields?.self_cleaned || (e as any).self_cleaned);
+      if (isGutted) {
+        const kg = Number(e.weight_kg) || 0;
+        if (isSelf) {
+          periodSelfCleanedKg = Math.round((periodSelfCleanedKg + kg) * 1000) / 1000;
+        } else {
+          periodGuttedKg = Math.round((periodGuttedKg + kg) * 1000) / 1000;
+          const rate = getIncentiveRateForDate(e.entry_date, specialRules, e.logged_by, workerIncRate);
+          periodEarnedFloat += kg * rate;
+        }
+      }
+    });
+
+    const allTimeEarned = Math.round(allTimeEarnedFloat);
+    const periodEarned = Math.round(periodEarnedFloat);
+    const todayEarned = Math.round(todayEarnedFloat);
+    const thisMonthEarned = Math.round(thisMonthEarnedFloat);
+    const prevMonthEarned = Math.round(prevMonthEarnedFloat);
+    const totalPaid = guttingPayouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const netBalance = Math.round(allTimeEarned - totalPaid);
+    const balanceRemaining = Math.max(0, netBalance);
+    const surplusCredit = Math.max(0, -netBalance);
+    const lastPayout = guttingPayouts.length > 0 ? guttingPayouts[0] : null;
+
+    return {
+      allTimeGuttedKg,
+      allTimeSelfCleanedKg,
+      periodGuttedKg,
+      periodSelfCleanedKg,
+      allTimeEarned,
+      periodEarned,
+      totalPaid,
+      netBalance,
+      balanceRemaining,
+      surplusCredit,
+      todayStr: todayDate,
+      todayGuttedKg,
+      todayEarned,
+      todayRate: workerIncRate,
+      thisMonthKey,
+      thisMonthLabel,
+      thisMonthGuttedKg,
+      thisMonthEarned,
+      thisMonthPaid,
+      prevMonthKey,
+      prevMonthLabel,
+      prevMonthGuttedKg,
+      prevMonthEarned,
+      prevMonthPaid,
+      monthWiseIncentives,
+      lastPayout,
+      payoutsList: guttingPayouts,
+    };
+  }, [entries, filteredEntriesByPeriod, payouts, specialRules, getTodayDate, abdulHamidConfig]);
 
   // ─── Archived Worker Salary Stats (Mohd Amin - Historical Ledger) ───
   const salaryStats = useMemo(() => {
@@ -2868,12 +3103,44 @@ export default function VendingCenterLoggerPage() {
     [workersDeliveryStats]
   );
 
+  // ─── Abdul Hamid Monthly Salary & Leave Summary (₹11,000/mo starting Jan 1, 2027) ───
+  const abdulHamidSalaryStats = useMemo(() => {
+    const mKey = salaryStats.activeMonthKey;
+    const attendance = computeWorkerMonthAttendance(abdulHamidConfig, mKey, deductions);
+    const workerPayments = salaryPayments.filter((p) =>
+      doesRecordBelongToWorker(p, "abdul_hamid", abdulHamidConfig.name)
+    );
+    const thisMonthPaid = workerPayments
+      .filter((p) => normalizeWorkerMonthKey(p.salary_month, p.payment_date) === mKey)
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const allTimePaid = workerPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const monthBalanceDue = Math.max(0, attendance.effectiveSalary - thisMonthPaid);
+    return {
+      worker: abdulHamidConfig,
+      workerName: abdulHamidConfig.name,
+      attendance,
+      baseMonthly: abdulHamidConfig.base_monthly_salary,
+      effectiveBaseMonthly: attendance.effectiveSalary,
+      monthDeductionsTotal: attendance.deductionAmount,
+      thisMonthPaid,
+      allTimePaid,
+      monthBalanceDue,
+      totalOffDays: attendance.totalOffDays,
+      freeOffDaysAllowed: attendance.freeOffDaysAllowed,
+      isPreJoinMonth: attendance.isPreJoinMonth,
+      currentMonthLabel: salaryStats.currentMonthLabel,
+      activeMonthKey: mKey,
+      payments: workerPayments,
+    };
+  }, [abdulHamidConfig, salaryStats.activeMonthKey, salaryStats.currentMonthLabel, deductions, salaryPayments]);
+
   // Real-time calculations for whatever worker & month is actively picked in the Salary Form Modal
   const selectedFormMonthNorm = normalizeMonthKey(salaryFormMonth) || normalizeMonthKey(salaryStats.currentMonthLabel);
-  const selectedSalaryWorkerProfile = useMemo(
-    () => (selectedSalaryWorkerId === "mohd_amin" ? null : activeWorkers.find((w) => w.id === selectedSalaryWorkerId) || activeWorkers[0]),
-    [selectedSalaryWorkerId, activeWorkers]
-  );
+  const selectedSalaryWorkerProfile = useMemo(() => {
+    if (selectedSalaryWorkerId === "mohd_amin") return null;
+    if (selectedSalaryWorkerId === "abdul_hamid") return abdulHamidConfig;
+    return activeWorkers.find((w) => w.id === selectedSalaryWorkerId) || abdulHamidConfig;
+  }, [selectedSalaryWorkerId, activeWorkers, abdulHamidConfig]);
   const selectedFormWorkerAttendance = useMemo(() => {
     if (!selectedSalaryWorkerProfile) return null;
     return computeWorkerMonthAttendance(selectedSalaryWorkerProfile, selectedFormMonthNorm, deductions);
@@ -3794,7 +4061,10 @@ export default function VendingCenterLoggerPage() {
           recipient_name: targetMileageWorker ? targetMileageWorker.name : payoutFormRecipient,
           notes: payoutFormNotes,
           category: payoutModalCategory,
-          worker_id: payoutModalCategory === "delivery_mileage" ? mileagePayoutTarget : "mohd_amin",
+          worker_id:
+            payoutModalCategory === "delivery_mileage"
+              ? mileagePayoutTarget
+              : payoutWorkerTarget,
         }),
       });
 
@@ -4149,7 +4419,8 @@ export default function VendingCenterLoggerPage() {
 
     const guttedCost = Math.round(realizedGuttedKg * procurementAvgCost);
     const nonGuttedCost = Math.round(realizedNonGuttedKg * procurementAvgCost);
-    const aminDailyIncentive = incentiveStats.todayEarned;
+    const isAbdulEra = todayStr >= ABDUL_HAMID_START_DATE;
+    const aminDailyIncentive = isAbdulEra ? abdulHamidIncentiveStats.todayEarned : incentiveStats.todayEarned;
     const totalCost = guttedCost + nonGuttedCost + aminDailyIncentive;
     const netRealizedProfit = grossRevenue - totalCost;
     const profitMarginPercent =
@@ -4198,12 +4469,28 @@ export default function VendingCenterLoggerPage() {
       todayMortalityKg: aquariumStock.todayMortalityKg,
       todayMortalityCost: aquariumStock.todayMortalityCost,
       todayMortalityCount: aquariumStock.todayMortalityCount,
-      aminDailyIncentive: incentiveStats.todayEarned,
-      aminIncentivePending: incentiveStats.balanceRemaining,
-      aminSalaryMonthPaid: salaryStats.thisMonthPaid,
-      aminSalaryBalanceDue: salaryStats.monthBalanceDue,
-      aminBaseSalary: salaryStats.baseMonthly,
-      workerPayrollLines: activeWorkersSummary.map((ws) => {
+      aminDailyIncentive: aminDailyIncentive,
+      aminIncentivePending: isAbdulEra ? abdulHamidIncentiveStats.balanceRemaining : incentiveStats.balanceRemaining,
+      aminSalaryMonthPaid: isAbdulEra ? abdulHamidSalaryStats.thisMonthPaid : salaryStats.thisMonthPaid,
+      aminSalaryBalanceDue: isAbdulEra ? abdulHamidSalaryStats.monthBalanceDue : salaryStats.monthBalanceDue,
+      aminBaseSalary: isAbdulEra ? abdulHamidSalaryStats.baseMonthly : salaryStats.baseMonthly,
+      ...(isAbdulEra
+        ? {
+            activeCompensationWorker: {
+              name: abdulHamidConfig.name,
+              dailyIncentive: abdulHamidIncentiveStats.todayEarned,
+              incentivePending: abdulHamidIncentiveStats.balanceRemaining,
+              baseSalary: abdulHamidSalaryStats.baseMonthly,
+              salaryPaid: abdulHamidSalaryStats.thisMonthPaid,
+              salaryDue: abdulHamidSalaryStats.monthBalanceDue,
+              offDaysUsed: abdulHamidSalaryStats.totalOffDays,
+              freeOffDays: abdulHamidSalaryStats.freeOffDaysAllowed,
+            },
+          }
+        : {}),
+      workerPayrollLines: isAbdulEra
+        ? []
+        : activeWorkersSummary.map((ws) => {
         const delStat = workersDeliveryStats.find((ds) => ds.worker.id === ws.worker.id);
         return {
           name: ws.worker.name,
@@ -4376,7 +4663,8 @@ export default function VendingCenterLoggerPage() {
 
     const guttedCost = Math.round(realizedGuttedKg * procurementAvgCost);
     const nonGuttedCost = Math.round(realizedNonGuttedKg * procurementAvgCost);
-    const aminDailyIncentive = incentiveStats.todayEarned;
+    const isAbdulEra = todayStr >= ABDUL_HAMID_START_DATE;
+    const aminDailyIncentive = isAbdulEra ? abdulHamidIncentiveStats.todayEarned : incentiveStats.todayEarned;
     const totalCost = guttedCost + nonGuttedCost + aminDailyIncentive;
     const netRealizedProfit = grossRevenue - totalCost;
     const profitMarginPercent =
@@ -4425,12 +4713,28 @@ export default function VendingCenterLoggerPage() {
       todayMortalityKg: aquariumStock.todayMortalityKg,
       todayMortalityCost: aquariumStock.todayMortalityCost,
       todayMortalityCount: aquariumStock.todayMortalityCount,
-      aminDailyIncentive: incentiveStats.todayEarned,
-      aminIncentivePending: incentiveStats.balanceRemaining,
-      aminSalaryMonthPaid: salaryStats.thisMonthPaid,
-      aminSalaryBalanceDue: salaryStats.monthBalanceDue,
-      aminBaseSalary: salaryStats.baseMonthly,
-      workerPayrollLines: activeWorkersSummary.map((ws) => {
+      aminDailyIncentive: aminDailyIncentive,
+      aminIncentivePending: isAbdulEra ? abdulHamidIncentiveStats.balanceRemaining : incentiveStats.balanceRemaining,
+      aminSalaryMonthPaid: isAbdulEra ? abdulHamidSalaryStats.thisMonthPaid : salaryStats.thisMonthPaid,
+      aminSalaryBalanceDue: isAbdulEra ? abdulHamidSalaryStats.monthBalanceDue : salaryStats.monthBalanceDue,
+      aminBaseSalary: isAbdulEra ? abdulHamidSalaryStats.baseMonthly : salaryStats.baseMonthly,
+      ...(isAbdulEra
+        ? {
+            activeCompensationWorker: {
+              name: abdulHamidConfig.name,
+              dailyIncentive: abdulHamidIncentiveStats.todayEarned,
+              incentivePending: abdulHamidIncentiveStats.balanceRemaining,
+              baseSalary: abdulHamidSalaryStats.baseMonthly,
+              salaryPaid: abdulHamidSalaryStats.thisMonthPaid,
+              salaryDue: abdulHamidSalaryStats.monthBalanceDue,
+              offDaysUsed: abdulHamidSalaryStats.totalOffDays,
+              freeOffDays: abdulHamidSalaryStats.freeOffDaysAllowed,
+            },
+          }
+        : {}),
+      workerPayrollLines: isAbdulEra
+        ? []
+        : activeWorkersSummary.map((ws) => {
         const delStat = workersDeliveryStats.find((ds) => ds.worker.id === ws.worker.id);
         return {
           name: ws.worker.name,
@@ -4517,6 +4821,8 @@ export default function VendingCenterLoggerPage() {
       const targetProfile =
         selectedSalaryWorkerId === "mohd_amin"
           ? null
+          : selectedSalaryWorkerId === "abdul_hamid"
+          ? abdulHamidConfig
           : activeWorkers.find((w) => w.id === selectedSalaryWorkerId);
       const res = await adminFetch("/api/vending-log/salary", {
         method: "POST",
@@ -4581,6 +4887,13 @@ export default function VendingCenterLoggerPage() {
           ? {
               base_monthly_salary: newBase,
               worker_name: salaryConfig.worker_name || "Mohd Amin",
+            }
+          : selectedSalaryWorkerId === "abdul_hamid"
+          ? {
+              abdul_hamid: {
+                ...abdulHamidConfig,
+                base_monthly_salary: newBase,
+              },
             }
           : {
               workers: activeWorkers.map((w) =>
@@ -7400,142 +7713,234 @@ export default function VendingCenterLoggerPage() {
               </form>
             )}
 
-            {/* Separate Section: Worker Delivery Mileage (₹9/Km) Ledger */}
-            <WorkerDeliveryMileageCard
-              workers={activeWorkers}
-              entries={entries}
-              payouts={payouts}
+            {/* 1. Primary Active Worker: Abdul Hamid (Jan 1, 2027 Onwards — ₹11,000/mo + ₹5/Kg Gutting) */}
+            <StaffIncentiveCard
+              isAdmin={true}
+              workerName={abdulHamidConfig.name}
               todayStr={getTodayDate()}
-              activeMonthKey={salaryStats.activeMonthKey}
-              activeMonthLabel={salaryStats.currentMonthLabel}
-              onOpenMileagePayoutModal={(wId) => {
-                const w = activeWorkers.find((x) => x.id === wId);
-                const due = workersDeliveryStats.find((s) => s.worker.id === wId)?.balanceDue || 0;
-                setPayoutModalCategory("delivery_mileage");
-                setMileagePayoutTarget(wId);
-                setPayoutFormRecipient(w?.name || (wId === "worker_a" ? "Worker A" : "Worker B"));
-                setPayoutFormAmount(due > 0 ? String(due) : "");
+              todayGuttedKg={abdulHamidIncentiveStats.todayGuttedKg}
+              todayEarned={abdulHamidIncentiveStats.todayEarned}
+              todayRate={abdulHamidConfig.gutting_rate_per_kg ?? ABDUL_HAMID_INCENTIVE_PER_KG}
+              allTimeEarned={abdulHamidIncentiveStats.allTimeEarned}
+              allTimeGuttedKg={abdulHamidIncentiveStats.allTimeGuttedKg}
+              allTimeSelfCleanedKg={abdulHamidIncentiveStats.allTimeSelfCleanedKg}
+              totalPaid={abdulHamidIncentiveStats.totalPaid}
+              balanceRemaining={abdulHamidIncentiveStats.balanceRemaining}
+              surplusCredit={abdulHamidIncentiveStats.surplusCredit}
+              lastPayout={abdulHamidIncentiveStats.lastPayout}
+              thisMonthKey={abdulHamidIncentiveStats.thisMonthKey}
+              thisMonthLabel={abdulHamidIncentiveStats.thisMonthLabel}
+              thisMonthEarned={abdulHamidIncentiveStats.thisMonthEarned}
+              thisMonthGuttedKg={abdulHamidIncentiveStats.thisMonthGuttedKg}
+              thisMonthPaid={abdulHamidIncentiveStats.thisMonthPaid}
+              prevMonthKey={abdulHamidIncentiveStats.prevMonthKey}
+              prevMonthLabel={abdulHamidIncentiveStats.prevMonthLabel}
+              prevMonthEarned={abdulHamidIncentiveStats.prevMonthEarned}
+              prevMonthGuttedKg={abdulHamidIncentiveStats.prevMonthGuttedKg}
+              prevMonthPaid={abdulHamidIncentiveStats.prevMonthPaid}
+              monthWiseIncentives={abdulHamidIncentiveStats.monthWiseIncentives}
+              payoutsList={abdulHamidIncentiveStats.payoutsList}
+              salaryPaymentsList={abdulHamidSalaryStats.payments}
+              salaryStats={abdulHamidSalaryStats}
+              onOpenPayoutModal={() => {
+                setPayoutModalCategory("gutting_incentive");
+                setPayoutWorkerTarget("abdul_hamid");
+                setPayoutFormRecipient(abdulHamidConfig.name);
+                setPayoutFormAmount(
+                  abdulHamidIncentiveStats.balanceRemaining > 0
+                    ? String(abdulHamidIncentiveStats.balanceRemaining)
+                    : ""
+                );
                 setPayoutModalOpen(true);
               }}
-              onDeleteMileagePayout={handleDeletePayout}
+              onOpenLeaveModal={() => {
+                setLeaveModalWorkerId("abdul_hamid");
+                setLeaveModalOpen(true);
+              }}
+              onOpenSalaryModal={() => {
+                setSelectedSalaryWorkerId("abdul_hamid");
+                setBaseSalaryInput(String(abdulHamidConfig.base_monthly_salary || 11000));
+                setSalaryModalOpen(true);
+              }}
             />
 
-            {/* Worker A & Worker B Monthly Salary + Off-Days Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-              {activeWorkersSummary.map(({ worker, attendance, monthPaid, allTimePaid, monthBalanceDue }) => (
-                <div
-                  key={worker.id}
-                  className="p-4 rounded-2xl bg-gradient-to-br from-sky-950/45 via-slate-900/95 to-slate-950 border border-sky-500/40 shadow-xl shadow-sky-950/15 flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                      <span className="text-sky-300 font-bold flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-sky-400 text-base">badge</span>
-                        <span className="uppercase">{worker.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-[10px] text-sky-200 border border-sky-500/30">
-                          ₹{worker.base_monthly_salary.toLocaleString("en-IN")}/mo
-                        </span>
-                        {attendance.isJoinMonth && (
-                          <span
-                            className="px-2 py-0.5 rounded-full bg-purple-500/20 text-[10px] text-purple-200 border border-purple-500/30"
-                            title={`Joined ${worker.join_date}: ${attendance.activeDays}/${attendance.daysInMonth} days`}
-                          >
-                            {new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short" })} {Number((worker.join_date || "2026-12-19").slice(8, 10))}–{attendance.daysInMonth} Pro-Rata: ₹{attendance.proRatedBase.toLocaleString("en-IN")}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-                          attendance.excessOffDays > 0
-                            ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                        }`}
-                      >
-                        Off: {attendance.totalOffDays} / {attendance.freeOffDaysAllowed} Free
-                      </span>
-                    </div>
+            {/* 2. Collapsible Archive: Tariq & Mohd. Amin (New) (Dec 19 – Dec 31, 2026) */}
+            <div className="rounded-2xl bg-[#07090e] border border-[#222222] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setTeamArchiveOpen((p) => !p)}
+                className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 font-mono">
+                  <span className="material-symbols-outlined text-slate-400 text-base">inventory_2</span>
+                  <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    Archived Team: Tariq &amp; Mohd. Amin (New) (Dec 19 – {TEAM_AB_CUTOFF_DATE})
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[10px]">
+                    Preserved for Expense &amp; P&amp;L History
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                  {activeWorkersSummary.map((ws) => (
+                    <span key={ws.worker.id}>
+                      {ws.worker.name}:{" "}
+                      <strong className={ws.monthBalanceDue > 0 ? "text-amber-300" : "text-emerald-400"}>
+                        ₹{ws.allTimePaid.toLocaleString("en-IN")} {ws.monthBalanceDue > 0 ? `(${ws.monthBalanceDue} Due)` : "✓"}
+                      </strong>
+                    </span>
+                  ))}
+                  <span>•</span>
+                  <span>
+                    Mileage Due:{" "}
+                    <strong className={totalWorkersDeliveryBalanceDue > 0 ? "text-amber-300" : "text-emerald-400"}>
+                      ₹{totalWorkersDeliveryBalanceDue.toLocaleString("en-IN")}
+                    </strong>
+                  </span>
+                  <span className="material-symbols-outlined text-slate-400 text-lg">
+                    {teamArchiveOpen ? "expand_less" : "expand_more"}
+                  </span>
+                </div>
+              </button>
 
-                    <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-sky-400 font-bold text-lg">₹</span>
-                        <span
-                          className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
-                          style={{ fontFamily: '"Space Grotesk", sans-serif' }}
-                        >
-                          {monthPaid.toLocaleString("en-IN")}
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono ml-1">paid ({salaryStats.currentMonthLabel})</span>
+              {teamArchiveOpen && (
+                <div className="p-4 pt-2 border-t border-[#1d1d1d] space-y-4">
+                  <WorkerDeliveryMileageCard
+                    workers={activeWorkers}
+                    entries={entries}
+                    payouts={payouts}
+                    todayStr={getTodayDate()}
+                    activeMonthKey={salaryStats.activeMonthKey}
+                    activeMonthLabel={salaryStats.currentMonthLabel}
+                    onOpenMileagePayoutModal={(wId) => {
+                      const w = activeWorkers.find((x) => x.id === wId);
+                      const due = workersDeliveryStats.find((s) => s.worker.id === wId)?.balanceDue || 0;
+                      setPayoutModalCategory("delivery_mileage");
+                      setMileagePayoutTarget(wId);
+                      setPayoutFormRecipient(w?.name || (wId === "worker_a" ? "Worker A" : "Worker B"));
+                      setPayoutFormAmount(due > 0 ? String(due) : "");
+                      setPayoutModalOpen(true);
+                    }}
+                    onDeleteMileagePayout={handleDeletePayout}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                    {activeWorkersSummary.map(({ worker, attendance, monthPaid, allTimePaid, monthBalanceDue }) => (
+                      <div
+                        key={worker.id}
+                        className="p-4 rounded-2xl bg-gradient-to-br from-sky-950/45 via-slate-900/95 to-slate-950 border border-sky-500/40 shadow-xl shadow-sky-950/15 flex flex-col justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                            <span className="text-sky-300 font-bold flex items-center gap-1.5">
+                              <span className="material-symbols-outlined text-sky-400 text-base">badge</span>
+                              <span className="uppercase">{worker.name}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-[10px] text-sky-200 border border-sky-500/30">
+                                ₹{worker.base_monthly_salary.toLocaleString("en-IN")}/mo
+                              </span>
+                              {attendance.isJoinMonth && (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-purple-500/20 text-[10px] text-purple-200 border border-purple-500/30"
+                                  title={`Joined ${worker.join_date}: ${attendance.activeDays}/${attendance.daysInMonth} days`}
+                                >
+                                  {new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short" })} {Number((worker.join_date || "2026-12-19").slice(8, 10))}–{attendance.daysInMonth} Pro-Rata: ₹{attendance.proRatedBase.toLocaleString("en-IN")}
+                                </span>
+                              )}
+                            </span>
+                            <span
+                              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                                attendance.excessOffDays > 0
+                                  ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                                  : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                              }`}
+                            >
+                              Off: {attendance.totalOffDays} / {attendance.freeOffDaysAllowed} Free
+                            </span>
+                          </div>
+
+                          <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
+                            <div className="flex items-baseline gap-1">
+                              <span className="text-sky-400 font-bold text-lg">₹</span>
+                              <span
+                                className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-white"
+                                style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+                              >
+                                {monthPaid.toLocaleString("en-IN")}
+                              </span>
+                              <span className="text-xs text-slate-400 font-mono ml-1">paid ({salaryStats.currentMonthLabel})</span>
+                            </div>
+                            <span
+                              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
+                                attendance.isPostEndMonth
+                                  ? "bg-slate-800 text-slate-300 border border-slate-700"
+                                  : attendance.isPreJoinMonth
+                                  ? "bg-slate-800 text-slate-400 border border-slate-700"
+                                  : monthBalanceDue > 0
+                                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                  : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                              }`}
+                            >
+                              {attendance.isPostEndMonth
+                                ? `Left ${TEAM_AB_CUTOFF_DATE} ✓`
+                                : attendance.isPreJoinMonth
+                                ? `Starts ${new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+                                : monthBalanceDue > 0
+                                ? `₹${monthBalanceDue.toLocaleString("en-IN")} Due`
+                                : "Settled ✓"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] font-mono text-slate-400 border-t border-[#222222]/80 pt-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sky-200/90">
+                            <span>
+                              Net Payable: <strong className="text-white">₹{attendance.effectiveSalary.toLocaleString("en-IN")}</strong>
+                            </span>
+                            {(attendance.excessOffDays > 0 || attendance.forcedUnpaidDays > 0) && (
+                              <>
+                                <span>•</span>
+                                <span className="text-rose-300 font-bold">
+                                  -{attendance.excessOffDays + attendance.forcedUnpaidDays} unpaid/excess day(s) × ₹{attendance.dailyDeductionRate} = -₹{attendance.deductionAmount.toLocaleString("en-IN")}
+                                </span>
+                              </>
+                            )}
+                            <span>•</span>
+                            <span className="text-slate-400">All-time Paid: ₹{allTimePaid.toLocaleString("en-IN")}</span>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLeaveModalWorkerId(worker.id);
+                                setLeaveModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
+                            >
+                              <span className="material-symbols-outlined text-sm">event_busy</span>
+                              <span>Off Log ({attendance.totalOffDays})</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSalaryWorkerId(worker.id);
+                                setBaseSalaryInput(String(worker.base_monthly_salary));
+                                setSalaryModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
+                            >
+                              <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
+                              <span>Salary History</span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <span
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                          attendance.isPreJoinMonth
-                            ? "bg-slate-800 text-slate-400 border border-slate-700"
-                            : monthBalanceDue > 0
-                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                            : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                        }`}
-                      >
-                        {attendance.isPreJoinMonth
-                          ? `Starts ${new Date(`${worker.join_date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
-                          : monthBalanceDue > 0
-                          ? `₹${monthBalanceDue.toLocaleString("en-IN")} Due`
-                          : "Settled ✓"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-[11px] font-mono text-slate-400 border-t border-[#222222]/80 pt-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sky-200/90">
-                      <span>
-                        Net Payable: <strong className="text-white">₹{attendance.effectiveSalary.toLocaleString("en-IN")}</strong>
-                      </span>
-                      {(attendance.excessOffDays > 0 || attendance.forcedUnpaidDays > 0) && (
-                        <>
-                          <span>•</span>
-                          <span className="text-rose-300 font-bold">
-                            -{attendance.excessOffDays + attendance.forcedUnpaidDays} unpaid/excess day(s) × ₹{attendance.dailyDeductionRate} = -₹{attendance.deductionAmount.toLocaleString("en-IN")}
-                          </span>
-                        </>
-                      )}
-                      <span>•</span>
-                      <span className="text-slate-400">
-                        Excess rate: ₹{attendance.dailyDeductionRate}/day ({attendance.daysInMonth}d mo)
-                      </span>
-                      <span>•</span>
-                      <span className="text-slate-400">All-time: ₹{allTimePaid.toLocaleString("en-IN")}</span>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLeaveModalWorkerId(worker.id);
-                          setLeaveModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
-                      >
-                        <span className="material-symbols-outlined text-sm">event_busy</span>
-                        <span>Log Off Day ({attendance.totalOffDays})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedSalaryWorkerId(worker.id);
-                          setBaseSalaryInput(String(worker.base_monthly_salary));
-                          setSalaryModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-bold font-mono transition-all cursor-pointer active:scale-95"
-                      >
-                        <span className="material-symbols-outlined text-sm">account_balance_wallet</span>
-                        <span>Pay Salary</span>
-                      </button>
-                    </div>
+                    ))}
                   </div>
                 </div>
-              ))}
+              )}
             </div>
 
-            {/* Collapsible Archive: Mohd Amin Historical Records (Till Dec 18, 2026) */}
+            {/* 3. Collapsible Archive: Previous Mohd Amin Historical Records (Till Dec 18, 2026) */}
             <div className="rounded-2xl bg-[#07090e] border border-[#222222] overflow-hidden">
               <button
                 type="button"
@@ -7574,7 +7979,7 @@ export default function VendingCenterLoggerPage() {
                     todayStr={getTodayDate()}
                     todayGuttedKg={incentiveStats.todayGuttedKg}
                     todayEarned={incentiveStats.todayEarned}
-                    todayRate={getIncentiveRateForDate(getTodayDate(), specialRules)}
+                    todayRate={INCENTIVE_RATE_PER_KG}
                     allTimeEarned={incentiveStats.allTimeEarned}
                     allTimeGuttedKg={incentiveStats.allTimeGuttedKg}
                     allTimeSelfCleanedKg={incentiveStats.allTimeSelfCleanedKg}
@@ -7593,13 +7998,14 @@ export default function VendingCenterLoggerPage() {
                     prevMonthGuttedKg={incentiveStats.prevMonthGuttedKg}
                     prevMonthPaid={incentiveStats.prevMonthPaid}
                     monthWiseIncentives={incentiveStats.monthWiseIncentives}
-                    payoutsList={payouts.filter((p) => !p.category || p.category === "gutting_incentive")}
+                    payoutsList={incentiveStats.payoutsList}
                     salaryPaymentsList={salaryPayments.filter((p) =>
                       doesRecordBelongToWorker(p, "mohd_amin", salaryConfig.worker_name || "Mohd Amin")
                     )}
                     salaryStats={salaryStats}
                     onOpenPayoutModal={() => {
                       setPayoutModalCategory("gutting_incentive");
+                      setPayoutWorkerTarget("mohd_amin");
                       setPayoutFormRecipient(salaryConfig.worker_name || "Mohd Amin");
                       setPayoutFormAmount(
                         incentiveStats.balanceRemaining > 0 ? String(incentiveStats.balanceRemaining) : ""
@@ -10249,7 +10655,9 @@ export default function VendingCenterLoggerPage() {
                       >
                         🚕 Rapido / Rider
                       </button>
-                      {activeWorkers.map((wk) => (
+                      {activeWorkers
+                        .filter((wk) => wk.active !== false || formDeliveryPartnerType === wk.id)
+                        .map((wk) => (
                         <button
                           key={wk.id}
                           type="button"
@@ -10624,13 +11032,13 @@ export default function VendingCenterLoggerPage() {
                           </span>
                         ) : (
                           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            ✓ ₹5/Kg for Mohd Amin
+                            ✓ ₹{getIncentiveRateForDate(formDate, specialRules, formLoggedBy)}/Kg for {formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"}
                           </span>
                         )}
                       </div>
                       <p className="text-[10px] text-slate-400 font-mono mt-0.5 leading-snug">
                         {formSelfCleaned
-                          ? "We cleaned this fish ourselves. ₹5/Kg gutted incentive will NOT be added to Mohd Amin's balance."
+                          ? `We cleaned this fish ourselves. ₹5/Kg gutted incentive will NOT be added to ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"}'s balance.`
                           : "Tick if you/owner did self-cleaning instead of worker so ₹5/Kg incentive is skipped."}
                       </p>
                     </div>
@@ -10908,11 +11316,11 @@ export default function VendingCenterLoggerPage() {
                         <div className="text-[9.5px] text-slate-400 leading-normal">
                           {deliveryFarmSubsidy > 0 ? (
                             <span className="text-rose-300/90 font-medium">
-                              ⚠️ Delivery subsidy -₹{deliveryFarmSubsidy}{modalRateBreakdown.workerIncentiveTotal > 0 ? ` & Mohd Amin incentive -₹${Math.round(modalRateBreakdown.workerIncentiveTotal)}` : ""}. Final sell rate drops to ₹{effectiveRate.toFixed(1)}/Kg.
+                              ⚠️ Delivery subsidy -₹{deliveryFarmSubsidy}{modalRateBreakdown.workerIncentiveTotal > 0 ? ` & ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"} incentive -₹${Math.round(modalRateBreakdown.workerIncentiveTotal)}` : ""}. Final sell rate drops to ₹{effectiveRate.toFixed(1)}/Kg.
                             </span>
                           ) : (
                             <span className="text-emerald-300/90 font-medium">
-                              ✓ Customer delivery share covers rider fare{modalRateBreakdown.workerIncentiveTotal > 0 ? ` (Final rate ₹${effectiveRate.toFixed(1)}/Kg after ₹${Math.round(modalRateBreakdown.workerIncentiveTotal)} Mohd Amin inc)` : ". Full fish value realized"}.
+                              ✓ Customer delivery share covers rider fare{modalRateBreakdown.workerIncentiveTotal > 0 ? ` (Final rate ₹${effectiveRate.toFixed(1)}/Kg after ₹${Math.round(modalRateBreakdown.workerIncentiveTotal)} ${formDate >= ABDUL_HAMID_START_DATE ? abdulHamidConfig.name : "Mohd Amin"} inc)` : ". Full fish value realized"}.
                             </span>
                           )}
                         </div>
@@ -10988,7 +11396,7 @@ export default function VendingCenterLoggerPage() {
                               </span>
                               {modalRateBreakdown.workerIncentiveRatePerKg > 0 && (
                                 <span className="text-[8px] font-mono px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                  Hist. -₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg
+                                  {formDate >= ABDUL_HAMID_START_DATE ? "Gutting" : "Hist."} -₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg
                                 </span>
                               )}
                             </div>
@@ -11118,7 +11526,9 @@ export default function VendingCenterLoggerPage() {
 
                           {modalRateBreakdown.workerIncentiveTotal > 0 && (
                             <div className="flex items-center justify-between text-amber-300">
-                              <span>Historical Gutting Incentive (₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg)</span>
+                              <span>
+                                {formDate >= ABDUL_HAMID_START_DATE ? `${abdulHamidConfig.name} Gutting Incentive` : "Historical Gutting Incentive"} (₹{modalRateBreakdown.workerIncentiveRatePerKg}/Kg)
+                              </span>
                               <span className="font-bold">-₹{Math.round(modalRateBreakdown.workerIncentiveTotal)}</span>
                             </div>
                           )}
@@ -11885,6 +12295,8 @@ export default function VendingCenterLoggerPage() {
       {isAdmin && payoutModalOpen && (() => {
         const isMileageMode = payoutModalCategory === "delivery_mileage";
         const activeMileageStat = workersDeliveryStats.find((s) => s.worker.id === mileagePayoutTarget) || workersDeliveryStats[0];
+        const activeGuttingStats = payoutWorkerTarget === "abdul_hamid" ? abdulHamidIncentiveStats : incentiveStats;
+        const activeGuttingName = payoutWorkerTarget === "abdul_hamid" ? abdulHamidConfig.name : (salaryConfig.worker_name || "Mohd Amin");
         const modalPayoutList = payouts.filter((p) =>
           isMileageMode
             ? p.category === "delivery_mileage" &&
@@ -11893,9 +12305,20 @@ export default function VendingCenterLoggerPage() {
                 mileagePayoutTarget,
                 activeMileageStat?.worker.name
               )
-            : !p.category || p.category === "gutting_incentive"
+            : (!p.category || p.category === "gutting_incentive") &&
+              (payoutWorkerTarget === "abdul_hamid"
+                ? doesRecordBelongToWorker(
+                    { worker_id: p.worker_id, recipient_name: p.recipient_name },
+                    "abdul_hamid",
+                    abdulHamidConfig.name
+                  )
+                : !doesRecordBelongToWorker(
+                    { worker_id: p.worker_id, recipient_name: p.recipient_name },
+                    "abdul_hamid",
+                    abdulHamidConfig.name
+                  ))
         );
-        const autoFillDue = isMileageMode ? (activeMileageStat?.balanceDue || 0) : incentiveStats.balanceRemaining;
+        const autoFillDue = isMileageMode ? (activeMileageStat?.balanceDue || 0) : activeGuttingStats.balanceRemaining;
 
         return (
         <div
@@ -11914,18 +12337,24 @@ export default function VendingCenterLoggerPage() {
                   </span>
                   <h3 className="text-base sm:text-lg font-black text-white font-['Space_Grotesk']">
                     {isMileageMode
-                      ? "Worker Delivery Mileage Payouts"
-                      : "Mohd Amin Gutted Incentive (Archive)"}
+                      ? "Worker Delivery Mileage Payouts (Archive)"
+                      : payoutWorkerTarget === "abdul_hamid"
+                      ? `${activeGuttingName} — Gutted Incentive Payouts`
+                      : `${activeGuttingName} Gutted Incentive (Archive)`}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px] font-bold">
                     {isMileageMode
                       ? `₹${activeMileageStat?.worker.per_km_delivery_rate ?? DEFAULT_DELIVERY_PER_KM_RATE} / Km`
+                      : payoutWorkerTarget === "abdul_hamid"
+                      ? `₹${abdulHamidConfig.gutting_rate_per_kg}.00 / Kg (From Jan 1)`
                       : "₹5.00 / Kg (Till Dec 18)"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
                   {isMileageMode
-                    ? "Reimburse Worker A / Worker B for home deliveries calculated by Google Maps distance."
+                    ? "Archived delivery mileage reimbursement ledger for Dec 19–31 team."
+                    : payoutWorkerTarget === "abdul_hamid"
+                    ? `Disburse gutting incentives (₹${abdulHamidConfig.gutting_rate_per_kg}/Kg) to ${activeGuttingName} from the counter drawer.`
                     : "Historical gutting incentive ledger preserved through Mohd Amin's cutoff date."}
                 </p>
               </div>
@@ -12011,14 +12440,14 @@ export default function VendingCenterLoggerPage() {
                   Worker Gutted (All-Time)
                 </span>
                 <div className="mt-1 text-base sm:text-lg font-black text-white">
-                  {formatKg(incentiveStats.allTimeGuttedKg)}{" "}
+                  {formatKg(activeGuttingStats.allTimeGuttedKg)}{" "}
                   <span className="text-xs text-purple-400 font-normal">Kg</span>
                 </div>
                 <div className="text-[10px] text-slate-500 mt-0.5 space-y-0.5">
-                  <div>Period: {formatKg(incentiveStats.periodGuttedKg)} Kg</div>
-                  {incentiveStats.allTimeSelfCleanedKg > 0 && (
+                  <div>Period: {formatKg(activeGuttingStats.periodGuttedKg)} Kg</div>
+                  {activeGuttingStats.allTimeSelfCleanedKg > 0 && (
                     <div className="text-amber-400 font-mono">
-                      Self: {formatKg(incentiveStats.allTimeSelfCleanedKg)} Kg (₹0)
+                      Self: {formatKg(activeGuttingStats.allTimeSelfCleanedKg)} Kg (₹0)
                     </div>
                   )}
                 </div>
@@ -12029,10 +12458,10 @@ export default function VendingCenterLoggerPage() {
                   Incentive Accrued
                 </span>
                 <div className="mt-1 text-base sm:text-lg font-black text-purple-300">
-                  ₹{incentiveStats.allTimeEarned.toLocaleString("en-IN")}
+                  ₹{activeGuttingStats.allTimeEarned.toLocaleString("en-IN")}
                 </div>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Period: ₹{incentiveStats.periodEarned.toLocaleString("en-IN")}
+                  Period: ₹{activeGuttingStats.periodEarned.toLocaleString("en-IN")}
                 </span>
               </div>
 
@@ -12041,7 +12470,7 @@ export default function VendingCenterLoggerPage() {
                   Total Paid Out
                 </span>
                 <div className="mt-1 text-base sm:text-lg font-black text-cyan-300">
-                  ₹{incentiveStats.totalPaid.toLocaleString("en-IN")}
+                  ₹{activeGuttingStats.totalPaid.toLocaleString("en-IN")}
                 </div>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
                   {modalPayoutList.length} disbursements
@@ -12050,44 +12479,44 @@ export default function VendingCenterLoggerPage() {
 
               <div
                 className={`p-3 rounded-2xl border ${
-                  incentiveStats.balanceRemaining > 0
+                  activeGuttingStats.balanceRemaining > 0
                     ? "bg-amber-950/20 border-amber-500/40"
-                    : incentiveStats.surplusCredit > 0
+                    : activeGuttingStats.surplusCredit > 0
                     ? "bg-cyan-950/20 border-cyan-500/40"
                     : "bg-emerald-950/20 border-emerald-500/40"
                 }`}
               >
                 <span
                   className={`text-[10px] uppercase tracking-wider block ${
-                    incentiveStats.balanceRemaining > 0
+                    activeGuttingStats.balanceRemaining > 0
                       ? "text-amber-300 font-bold"
-                      : incentiveStats.surplusCredit > 0
+                      : activeGuttingStats.surplusCredit > 0
                       ? "text-cyan-300 font-bold"
                       : "text-emerald-300"
                   }`}
                 >
-                  {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
+                  {activeGuttingStats.balanceRemaining === 0 && activeGuttingStats.surplusCredit > 0
                     ? "Advance Surplus Credit"
                     : "Balance to Pay"}
                 </span>
                 <div
                   className={`mt-1 text-base sm:text-lg font-black ${
-                    incentiveStats.balanceRemaining > 0
+                    activeGuttingStats.balanceRemaining > 0
                       ? "text-amber-300"
-                      : incentiveStats.surplusCredit > 0
+                      : activeGuttingStats.surplusCredit > 0
                       ? "text-cyan-300"
                       : "text-emerald-400"
                   }`}
                 >
-                  {incentiveStats.balanceRemaining === 0 && incentiveStats.surplusCredit > 0
-                    ? `-₹${incentiveStats.surplusCredit.toLocaleString("en-IN")}`
-                    : `₹${incentiveStats.balanceRemaining.toLocaleString("en-IN")}`}
+                  {activeGuttingStats.balanceRemaining === 0 && activeGuttingStats.surplusCredit > 0
+                    ? `-₹${activeGuttingStats.surplusCredit.toLocaleString("en-IN")}`
+                    : `₹${activeGuttingStats.balanceRemaining.toLocaleString("en-IN")}`}
                 </div>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {incentiveStats.balanceRemaining > 0
+                  {activeGuttingStats.balanceRemaining > 0
                     ? "Pending staff due"
-                    : incentiveStats.surplusCredit > 0
-                    ? `Overpaid by ₹${incentiveStats.surplusCredit} — auto-deducts from future gutted entries`
+                    : activeGuttingStats.surplusCredit > 0
+                    ? `Overpaid by ₹${activeGuttingStats.surplusCredit} — auto-deducts from future gutted entries`
                     : "All cleared ✓"}
                 </span>
               </div>
@@ -12101,7 +12530,7 @@ export default function VendingCenterLoggerPage() {
                   <span className="material-symbols-outlined text-sm">payments</span>
                   {isMileageMode
                     ? `Record Mileage Payout to ${activeMileageStat?.worker.name || "Worker"}`
-                    : "Record Archive Payout to Mohd Amin"}
+                    : `Record Payout to ${activeGuttingName}`}
                 </span>
                 {autoFillDue > 0 && (
                   <button
@@ -12355,6 +12784,20 @@ export default function VendingCenterLoggerPage() {
 
             {/* Worker Tabs */}
             <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSalaryWorkerId("abdul_hamid");
+                  setBaseSalaryInput(String(abdulHamidConfig.base_monthly_salary));
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  selectedSalaryWorkerId === "abdul_hamid"
+                    ? "bg-purple-500/25 border-purple-400 text-purple-100"
+                    : "bg-black border-[#2a2a2a] text-slate-400 hover:text-white"
+                }`}
+              >
+                👤 {abdulHamidConfig.name} (Active)
+              </button>
               {activeWorkers.map((wk) => (
                 <button
                   key={wk.id}
@@ -12369,7 +12812,7 @@ export default function VendingCenterLoggerPage() {
                       : "bg-black border-[#2a2a2a] text-slate-400 hover:text-white"
                   }`}
                 >
-                  👤 {wk.name}
+                  📦 {wk.name} (Dec Archive)
                 </button>
               ))}
               <button
@@ -12724,6 +13167,7 @@ export default function VendingCenterLoggerPage() {
         <StaffLeaveModal
           isOpen={leaveModalOpen}
           onClose={() => setLeaveModalOpen(false)}
+          abdulHamidProfile={abdulHamidConfig}
           workers={activeWorkers}
           initialWorkerId={leaveModalWorkerId}
           legacyWorkerName={salaryConfig.worker_name || "Mohd Amin"}

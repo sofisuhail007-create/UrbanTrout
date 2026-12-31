@@ -3,8 +3,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { WorkerSalaryDeduction } from "@/app/api/vending-log/salary/route";
 import {
+  AbdulHamidProfile,
   ActiveWorkerProfile,
   AnyWorkerId,
+  AttendanceWorkerInput,
   computeWorkerMonthAttendance,
   doesRecordBelongToWorker,
   getDaysInMonthKey,
@@ -17,6 +19,7 @@ import { adminFetch } from "@/lib/adminClient";
 interface StaffLeaveModalProps {
   isOpen: boolean;
   onClose: () => void;
+  abdulHamidProfile?: AbdulHamidProfile | null;
   workers: ActiveWorkerProfile[];
   initialWorkerId?: AnyWorkerId;
   legacyWorkerName?: string;
@@ -41,8 +44,9 @@ const LEAVE_REASONS = [
 export default function StaffLeaveModal({
   isOpen,
   onClose,
+  abdulHamidProfile,
   workers,
-  initialWorkerId = "worker_a",
+  initialWorkerId = "abdul_hamid",
   legacyWorkerName = "Mohd Amin",
   legacyBaseMonthlySalary = 10500,
   deductions,
@@ -67,10 +71,12 @@ export default function StaffLeaveModal({
     }
   }, [isOpen, initialWorkerId]);
 
-  const activeWorker = useMemo(
-    () => workers.find((w) => w.id === selectedWorkerId) || null,
-    [workers, selectedWorkerId]
-  );
+  const activeWorker: AttendanceWorkerInput | null = useMemo(() => {
+    if (selectedWorkerId === "abdul_hamid" && abdulHamidProfile) {
+      return abdulHamidProfile;
+    }
+    return workers.find((w) => w.id === selectedWorkerId) || null;
+  }, [abdulHamidProfile, workers, selectedWorkerId]);
 
   const effectiveMonthKey = normalizeWorkerMonthKey(null, date) || activeMonthKey;
   const daysInSelMonth = getDaysInMonthKey(effectiveMonthKey);
@@ -211,6 +217,22 @@ export default function StaffLeaveModal({
         <div className="p-5 overflow-y-auto space-y-4 text-xs font-mono">
           {/* Worker Tabs */}
           <div className="flex items-center gap-2 flex-wrap">
+            {abdulHamidProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedWorkerId("abdul_hamid");
+                  setReason("Monthly Paid Off Day");
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  selectedWorkerId === "abdul_hamid"
+                    ? "bg-purple-500/25 border-purple-400 text-white shadow"
+                    : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                }`}
+              >
+                👤 {abdulHamidProfile.name} (Active)
+              </button>
+            )}
             {workers.map((w) => (
               <button
                 key={w.id}
@@ -222,10 +244,10 @@ export default function StaffLeaveModal({
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                   selectedWorkerId === w.id
                     ? "bg-sky-500/25 border-sky-400 text-white shadow"
-                    : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
                 }`}
               >
-                👤 {w.name}
+                📦 {w.name} {w.active === false ? "(Dec Archive)" : ""}
               </button>
             ))}
             <button

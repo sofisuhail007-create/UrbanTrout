@@ -574,21 +574,32 @@ export async function POST(request: Request) {
       : isSuperAdmin && body.discount_amount !== undefined && body.discount_amount !== null
       ? parseFloat(body.discount_amount)
       : Math.max(0, expected - parsedPaid);
+    const effectiveEntryDate = isSuperAdmin && entry_date ? String(entry_date).trim() : todayIst;
     const isDeliv = Boolean(custom_fields?.is_delivery || custom_fields?.order_channel === "delivery" || body.order_channel === "delivery");
     const riderCost = isDeliv ? (Number(custom_fields?.delivery_rider_payout) || Number(custom_fields?.delivery_cost_total) || 0) : 0;
-    const netFishForRate = isDeliv ? Math.max(0, parsedPaid - riderCost) : parsedPaid;
-    const effectiveRate = parsedWeight > 0 ? (netFishForRate > 0 ? Math.round((netFishForRate / parsedWeight) * 10) / 10 : parsedRate) : parsedRate;
+    const isGuttedEntry = (product_type || "Gutted").toLowerCase().includes("gutted") && !(product_type || "").toLowerCase().includes("non");
+    const isSelfEntry = Boolean(body.self_cleaned ?? custom_fields?.self_cleaned);
+    const guttingIncRate = isGuttedEntry && !isSelfEntry && effectiveEntryDate >= "2027-01-01" ? 5 : 0;
+    const guttingIncCost = parsedWeight * guttingIncRate;
+    const netFishForRate = Math.max(0, parsedPaid - (isDeliv ? riderCost : 0) - guttingIncCost);
+    const effectiveRate = parsedWeight > 0 ? (netFishForRate > 0 || guttingIncCost > 0 ? Math.round((netFishForRate / parsedWeight) * 10) / 10 : parsedRate) : parsedRate;
 
     const actor = await resolveActorFromRequest(request, logged_by);
-    const resolvedLoggedBy =
-      actor.actor_email !== "unknown"
-        ? normalizeStaffName(actor.actor_name)
-        : normalizeStaffName(logged_by);
+    const explicitLoggedBy = typeof logged_by === "string" && logged_by.trim() ? logged_by.trim() : "";
+    const resolvedLoggedBy = explicitLoggedBy
+      ? normalizeStaffName(explicitLoggedBy)
+      : actor.actor_email !== "unknown"
+      ? (effectiveEntryDate >= "2027-01-01" && actor.actor_email.toLowerCase().includes("work.suhail007")
+          ? "Abdul Hamid"
+          : normalizeStaffName(actor.actor_name))
+      : effectiveEntryDate >= "2027-01-01"
+      ? "Abdul Hamid"
+      : normalizeStaffName(logged_by);
 
     const now = new Date();
     const entry: VendingSalesEntry = {
       id: crypto.randomUUID(),
-      entry_date: isSuperAdmin && entry_date ? String(entry_date).trim() : todayIst,
+      entry_date: effectiveEntryDate,
       entry_time: entry_time || getIstTimeString(),
       weight_kg: parsedWeight,
       product_type: product_type || "Gutted",

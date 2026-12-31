@@ -112,7 +112,7 @@ export default function StaffIncentiveCard({
                 {workerName}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 text-[10.5px] font-mono">
-                Standard Gutting Incentive · ₹{todayRate}.00/Kg
+                {salaryStats?.baseMonthly ? `₹${Number(salaryStats.baseMonthly).toLocaleString("en-IN")}/mo + ` : ""}Gutting Incentive · ₹{todayRate}.00/Kg
               </span>
             </div>
             <h2 className="text-base sm:text-lg font-bold text-white mt-0.5" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
@@ -382,6 +382,56 @@ export default function StaffIncentiveCard({
         </div>
       </div>
 
+      {/* ─── Compact Fixed Monthly Base Salary Bar ─── */}
+      {salaryStats && (
+        <div className="mb-3 p-3 rounded-2xl bg-slate-950/75 border border-sky-500/30 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-sky-300 font-bold">
+              <span className="material-symbols-outlined text-base text-sky-400">badge</span>
+              <span>Fixed Salary ({salaryStats.currentMonthLabel || thisMonthLabel}):</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-500/30 text-[10.5px] font-bold">
+              ₹{Number(salaryStats.baseMonthly || 11000).toLocaleString("en-IN")}/mo
+            </span>
+            {typeof salaryStats.totalOffDays === "number" && (
+              <span className="px-2 py-0.5 rounded-full bg-slate-900 text-slate-300 border border-slate-700 text-[10.5px]">
+                Offs: {salaryStats.totalOffDays} / {salaryStats.freeOffDaysAllowed ?? 4} Free
+                {salaryStats.monthDeductionsTotal > 0 ? ` (-₹${salaryStats.monthDeductionsTotal})` : ""}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-slate-400">
+              Effective:{" "}
+              <strong className="text-white">
+                ₹{Number(salaryStats.effectiveBaseMonthly ?? salaryStats.baseMonthly ?? 0).toLocaleString("en-IN")}
+              </strong>
+            </span>
+            <span className="text-slate-400">
+              Paid:{" "}
+              <strong className="text-emerald-400">
+                ₹{Number(salaryStats.thisMonthPaid || 0).toLocaleString("en-IN")}
+              </strong>
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                salaryStats.isPreJoinMonth
+                  ? "bg-slate-800 text-slate-300 border-slate-700"
+                  : Number(salaryStats.monthBalanceDue || 0) > 0
+                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                  : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+              }`}
+            >
+              {salaryStats.isPreJoinMonth
+                ? "Starts Jan 1, 2027"
+                : Number(salaryStats.monthBalanceDue || 0) > 0
+                ? `₹${Number(salaryStats.monthBalanceDue).toLocaleString("en-IN")} Due`
+                : "Salary Settled ✓"}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* ─── Collapsible Detailed Passbook & Monthly Statement ─── */}
       <div className="my-3">
         <button
@@ -392,7 +442,7 @@ export default function StaffIncentiveCard({
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-purple-400 text-base">receipt_long</span>
             <span className="font-bold text-white group-hover:text-purple-300 transition-colors">
-              📜 Mohd Amin&apos;s Month-by-Month Statement &amp; Passbook ({payoutsList.length} Disbursements)
+              📜 {workerName}&apos;s Month-by-Month Statement &amp; Passbook ({payoutsList.length} Disbursements)
             </span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
               Clear Hisaab Details
@@ -553,7 +603,7 @@ export default function StaffIncentiveCard({
             {passbookTab === "payouts" && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Every individual cash or UPI payment disbursed to Mohd Amin from the counter drawer:</span>
+                  <span>Every individual cash or UPI payment disbursed to {workerName} from the counter drawer:</span>
                   <span className="text-white font-bold">Total Paid: ₹{totalPaid.toLocaleString("en-IN")}</span>
                 </div>
                 <div className="overflow-x-auto rounded-xl border border-slate-800 max-h-80 overflow-y-auto">
@@ -615,14 +665,14 @@ export default function StaffIncentiveCard({
             {passbookTab === "salary" && (
               <div className="space-y-3.5">
                 <div className="p-3 rounded-xl bg-sky-950/40 border border-sky-500/30 text-sky-200 leading-relaxed text-[11px]">
-                  <strong className="text-white block mb-1">💡 How Mohd Amin&apos;s Total Compensation Works:</strong>
-                  Mohd Amin receives two distinct earnings:
+                  <strong className="text-white block mb-1">💡 How {workerName}&apos;s Total Compensation Works:</strong>
+                  {workerName} receives two distinct earnings:
                   <ul className="list-disc list-inside mt-1.5 space-y-1 text-slate-300">
                     <li>
-                      <strong className="text-sky-300">1. Fixed Monthly Salary:</strong> Base wage of <strong>₹10,500/month</strong>, disbursed at month-end after deducting any personal advances, ration, recharge, or sick leave days.
+                      <strong className="text-sky-300">1. Fixed Monthly Salary:</strong> Base wage of <strong>₹{Number(salaryStats?.baseMonthly || 11000).toLocaleString("en-IN")}/month</strong>, disbursed at month-end after deducting any personal advances, ration, recharge, or excess leave days.
                     </li>
                     <li>
-                      <strong className="text-purple-300">2. Fish Gutting Incentive:</strong> Extra bonus of <strong>₹5.00/Kg</strong> for every kilogram of fresh rainbow trout gutted at the counter (or ₹20/Kg during Friday deals). This is paid out in small cash advances whenever requested.
+                      <strong className="text-purple-300">2. Fish Gutting Incentive:</strong> Extra bonus of <strong>₹{todayRate}.00/Kg</strong> for every kilogram of fresh rainbow trout gutted at the counter (excluding owner self-cleaned entries). This can be paid out in small cash advances or settled anytime.
                     </li>
                   </ul>
                 </div>
@@ -688,10 +738,10 @@ export default function StaffIncentiveCard({
                 type="button"
                 onClick={onOpenLeaveModal}
                 className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-sm"
-                title="Record sick leave or unpaid day deduction based on ₹10,500 salary"
+                title={`Record leave or off day based on ₹${Number(salaryStats?.baseMonthly || 11000).toLocaleString("en-IN")} salary`}
               >
                 <span className="material-symbols-outlined text-sm">event_busy</span>
-                <span>Deduct Leave</span>
+                <span>Log Off Day</span>
               </button>
             )}
 
@@ -701,7 +751,7 @@ export default function StaffIncentiveCard({
                 type="button"
                 onClick={onOpenPayoutModal}
                 className="px-3 py-1.5 rounded-xl bg-purple-500/25 hover:bg-purple-500/35 text-purple-200 border border-purple-500/50 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-sm"
-                title="Pay incentive to Mohd Amin and record disbursement in ledger"
+                title={`Pay gutting incentive to ${workerName} and record disbursement in ledger`}
               >
                 <span className="material-symbols-outlined text-sm">payments</span>
                 <span>Pay Incentive</span>

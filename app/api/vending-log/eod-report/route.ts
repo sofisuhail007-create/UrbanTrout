@@ -42,6 +42,16 @@ export interface EodReportPayload {
   aminSalaryMonthPaid?: number;
   aminSalaryBalanceDue?: number;
   aminBaseSalary?: number;
+  activeCompensationWorker?: {
+    name: string;
+    dailyIncentive: number;
+    incentivePending: number;
+    baseSalary: number;
+    salaryPaid: number;
+    salaryDue: number;
+    offDaysUsed: number;
+    freeOffDays: number;
+  };
   workerPayrollLines?: Array<{
     name: string;
     todayKm: number;
@@ -162,7 +172,13 @@ export function formatEodTelegramMessage(p: EodReportPayload): string {
   }
   msg += `\n`;
 
-  if (Array.isArray(p.workerPayrollLines) && p.workerPayrollLines.length > 0) {
+  if (p.activeCompensationWorker) {
+    const aw = p.activeCompensationWorker;
+    msg += `👷 <b>STAFF COMPENSATION (${escapeHtml(aw.name.toUpperCase())}):</b>\n`;
+    msg += `• <b>Today's Gutted Incentive (₹5/Kg):</b> ₹${Number(aw.dailyIncentive || 0).toLocaleString("en-IN")}\n`;
+    msg += `• <b>Incentive Balance Due:</b> ₹${Number(aw.incentivePending || 0).toLocaleString("en-IN")}\n`;
+    msg += `• <b>Monthly Salary:</b> ₹${Number(aw.baseSalary || 11000).toLocaleString("en-IN")}/mo (Offs: ${aw.offDaysUsed}/${aw.freeOffDays} | Paid: ₹${Number(aw.salaryPaid || 0).toLocaleString("en-IN")} | Due: ₹${Number(aw.salaryDue || 0).toLocaleString("en-IN")})\n`;
+  } else if (Array.isArray(p.workerPayrollLines) && p.workerPayrollLines.length > 0) {
     msg += `👷 <b>ACTIVE STAFF PAYROLL &amp; DELIVERY MILEAGE:</b>\n`;
     for (const w of p.workerPayrollLines) {
       msg += `• <b>${escapeHtml(w.name)}:</b> `;

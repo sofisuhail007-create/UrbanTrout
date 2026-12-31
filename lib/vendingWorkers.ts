@@ -1,6 +1,12 @@
 export const OFFICE_LAPTOP_EMAIL = "work.suhail007@gmail.com";
 export const OFFICE_LAPTOP_LABEL = "Office Laptop (Vending Center)";
 export const MOHD_AMIN_CUTOFF_DATE = "2026-12-18";
+export const TEAM_AB_CUTOFF_DATE = "2026-12-31";
+export const ABDUL_HAMID_ID = "abdul_hamid";
+export const ABDUL_HAMID_DEFAULT_NAME = "Abdul Hamid";
+export const ABDUL_HAMID_START_DATE = "2027-01-01";
+export const ABDUL_HAMID_BASE_SALARY = 11000;
+export const ABDUL_HAMID_INCENTIVE_PER_KG = 5;
 
 export const DEFAULT_WORKER_BASE_SALARY = 12000;
 export const DEFAULT_FREE_OFF_DAYS_PER_MONTH = 4;
@@ -9,7 +15,7 @@ export const DEFAULT_NEW_WORKERS_JOIN_DATE = "2026-12-19";
 export const DEFAULT_WORKER_B_JOIN_DATE = "2026-12-22";
 
 export type ActiveWorkerId = "worker_a" | "worker_b";
-export type AnyWorkerId = ActiveWorkerId | "mohd_amin";
+export type AnyWorkerId = "abdul_hamid" | ActiveWorkerId | "mohd_amin";
 
 export interface ActiveWorkerProfile {
   id: ActiveWorkerId;
@@ -18,6 +24,18 @@ export interface ActiveWorkerProfile {
   free_off_days_per_month: number;
   per_km_delivery_rate: number;
   join_date: string; // YYYY-MM-DD
+  end_date?: string; // YYYY-MM-DD (if worker has left/archived)
+  active: boolean;
+}
+
+export interface AbdulHamidProfile {
+  id: "abdul_hamid";
+  name: string;
+  base_monthly_salary: number;
+  gutting_rate_per_kg: number;
+  free_off_days_per_month: number;
+  per_km_delivery_rate: number;
+  join_date: string; // YYYY-MM-DD ("2027-01-01")
   active: boolean;
 }
 
@@ -25,11 +43,24 @@ export interface MultiWorkerSalaryConfig {
   // Legacy fields retained strictly for historical Mohd Amin record compatibility
   worker_name: string;
   base_monthly_salary: number;
-  // Multi-worker roster (Worker A & Worker B)
+  // Current primary worker (Jan 1, 2027 onwards: Base salary ₹11,000 + ₹5/Kg gutted incentive)
+  abdul_hamid?: AbdulHamidProfile;
+  // Multi-worker archived roster (Dec 19–31, 2026: Tariq & Mohd. Amin New)
   workers: ActiveWorkerProfile[];
   mohd_amin_archived?: boolean;
   mohd_amin_cutoff_date?: string;
 }
+
+export const DEFAULT_ABDUL_HAMID_PROFILE: AbdulHamidProfile = {
+  id: "abdul_hamid",
+  name: ABDUL_HAMID_DEFAULT_NAME,
+  base_monthly_salary: ABDUL_HAMID_BASE_SALARY,
+  gutting_rate_per_kg: ABDUL_HAMID_INCENTIVE_PER_KG,
+  free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
+  per_km_delivery_rate: 0,
+  join_date: ABDUL_HAMID_START_DATE,
+  active: true,
+};
 
 export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
   {
@@ -39,7 +70,8 @@ export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
     free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
     per_km_delivery_rate: DEFAULT_DELIVERY_PER_KM_RATE,
     join_date: DEFAULT_NEW_WORKERS_JOIN_DATE,
-    active: true,
+    end_date: TEAM_AB_CUTOFF_DATE,
+    active: false,
   },
   {
     id: "worker_b",
@@ -48,13 +80,15 @@ export const DEFAULT_ACTIVE_WORKERS: ActiveWorkerProfile[] = [
     free_off_days_per_month: DEFAULT_FREE_OFF_DAYS_PER_MONTH,
     per_km_delivery_rate: DEFAULT_DELIVERY_PER_KM_RATE,
     join_date: DEFAULT_WORKER_B_JOIN_DATE,
-    active: true,
+    end_date: TEAM_AB_CUTOFF_DATE,
+    active: false,
   },
 ];
 
 export const DEFAULT_MULTI_WORKER_CONFIG: MultiWorkerSalaryConfig = {
   worker_name: "Mohd Amin",
   base_monthly_salary: 10500,
+  abdul_hamid: DEFAULT_ABDUL_HAMID_PROFILE,
   workers: DEFAULT_ACTIVE_WORKERS,
   mohd_amin_archived: true,
   mohd_amin_cutoff_date: MOHD_AMIN_CUTOFF_DATE,
@@ -63,6 +97,32 @@ export const DEFAULT_MULTI_WORKER_CONFIG: MultiWorkerSalaryConfig = {
 export function normalizeWorkerSalaryConfig(raw: any): MultiWorkerSalaryConfig {
   const baseObj = raw && typeof raw === "object" ? raw : {};
   const rawWorkers = Array.isArray(baseObj.workers) ? baseObj.workers : [];
+  const rawAbdul = baseObj.abdul_hamid && typeof baseObj.abdul_hamid === "object" ? baseObj.abdul_hamid : {};
+
+  const abdul_hamid: AbdulHamidProfile = {
+    id: "abdul_hamid",
+    name: String(rawAbdul.name || DEFAULT_ABDUL_HAMID_PROFILE.name).trim() || DEFAULT_ABDUL_HAMID_PROFILE.name,
+    base_monthly_salary:
+      Number.isFinite(Number(rawAbdul.base_monthly_salary)) && Number(rawAbdul.base_monthly_salary) >= 0
+        ? Number(rawAbdul.base_monthly_salary)
+        : DEFAULT_ABDUL_HAMID_PROFILE.base_monthly_salary,
+    gutting_rate_per_kg:
+      Number.isFinite(Number(rawAbdul.gutting_rate_per_kg)) && Number(rawAbdul.gutting_rate_per_kg) >= 0
+        ? Number(rawAbdul.gutting_rate_per_kg)
+        : DEFAULT_ABDUL_HAMID_PROFILE.gutting_rate_per_kg,
+    free_off_days_per_month:
+      Number.isFinite(Number(rawAbdul.free_off_days_per_month)) && Number(rawAbdul.free_off_days_per_month) >= 0
+        ? Number(rawAbdul.free_off_days_per_month)
+        : DEFAULT_ABDUL_HAMID_PROFILE.free_off_days_per_month,
+    per_km_delivery_rate:
+      Number.isFinite(Number(rawAbdul.per_km_delivery_rate)) && Number(rawAbdul.per_km_delivery_rate) >= 0
+        ? Number(rawAbdul.per_km_delivery_rate)
+        : 0,
+    join_date: /^\d{4}-\d{2}-\d{2}$/.test(String(rawAbdul.join_date || ""))
+      ? String(rawAbdul.join_date)
+      : DEFAULT_ABDUL_HAMID_PROFILE.join_date,
+    active: rawAbdul.active !== false,
+  };
 
   const workers: ActiveWorkerProfile[] = DEFAULT_ACTIVE_WORKERS.map((def) => {
     const found = rawWorkers.find((w: any) => w?.id === def.id);
@@ -85,7 +145,10 @@ export function normalizeWorkerSalaryConfig(raw: any): MultiWorkerSalaryConfig {
       join_date: /^\d{4}-\d{2}-\d{2}$/.test(String(found.join_date || ""))
         ? String(found.join_date)
         : def.join_date,
-      active: found.active !== false,
+      end_date: /^\d{4}-\d{2}-\d{2}$/.test(String(found.end_date || ""))
+        ? String(found.end_date)
+        : def.end_date,
+      active: typeof found.active === "boolean" ? found.active : def.active,
     };
   });
 
@@ -95,6 +158,7 @@ export function normalizeWorkerSalaryConfig(raw: any): MultiWorkerSalaryConfig {
       Number.isFinite(Number(baseObj.base_monthly_salary)) && Number(baseObj.base_monthly_salary) >= 0
         ? Number(baseObj.base_monthly_salary)
         : 10500,
+    abdul_hamid,
     workers,
     mohd_amin_archived: baseObj.mohd_amin_archived !== false,
     mohd_amin_cutoff_date: String(baseObj.mohd_amin_cutoff_date || MOHD_AMIN_CUTOFF_DATE),
@@ -142,14 +206,15 @@ export function getExactDailyDeductionRate(baseMonthlySalary: number, monthKey: 
   return Math.round(baseMonthlySalary / days);
 }
 
-/** Pro-rated salary base for partial joining month (Dec 19-31 = 13/31 * 11500 = ₹4,823) */
+/** Pro-rated salary base respecting both join_date and optional end_date */
 export function getProRatedMonthSalaryInfo(
-  worker: Pick<ActiveWorkerProfile, "base_monthly_salary" | "join_date">,
+  worker: Pick<ActiveWorkerProfile, "base_monthly_salary" | "join_date" | "end_date">,
   monthKey: string
 ): {
   daysInMonth: number;
   activeDays: number;
   isPreJoinMonth: boolean;
+  isPostEndMonth: boolean;
   isJoinMonth: boolean;
   proRatedBase: number;
 } {
@@ -160,24 +225,46 @@ export function getProRatedMonthSalaryInfo(
   const joinMonth = joinDate.slice(0, 7);
   const joinDay = Number(joinDate.slice(8, 10)) || 1;
 
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(worker.end_date || "") ? worker.end_date! : "";
+  const endMonth = endDate ? endDate.slice(0, 7) : "";
+  const endDay = endDate ? Number(endDate.slice(8, 10)) || daysInMonth : daysInMonth;
+
   if (monthKey < joinMonth) {
     return {
       daysInMonth,
       activeDays: 0,
       isPreJoinMonth: true,
+      isPostEndMonth: false,
       isJoinMonth: false,
       proRatedBase: 0,
     };
   }
 
-  if (monthKey === joinMonth && joinDay > 1) {
-    const activeDays = Math.max(0, daysInMonth - joinDay + 1);
+  if (endMonth && monthKey > endMonth) {
+    return {
+      daysInMonth,
+      activeDays: 0,
+      isPreJoinMonth: false,
+      isPostEndMonth: true,
+      isJoinMonth: false,
+      proRatedBase: 0,
+    };
+  }
+
+  const startDay = monthKey === joinMonth ? joinDay : 1;
+  const stopDay = endMonth && monthKey === endMonth ? Math.min(daysInMonth, endDay) : daysInMonth;
+  const isPartialJoin = monthKey === joinMonth && joinDay > 1;
+  const isPartialEnd = Boolean(endMonth && monthKey === endMonth && stopDay < daysInMonth);
+
+  if (isPartialJoin || isPartialEnd) {
+    const activeDays = Math.max(0, stopDay - startDay + 1);
     const proRatedBase = Math.round((worker.base_monthly_salary * activeDays) / daysInMonth);
     return {
       daysInMonth,
       activeDays,
       isPreJoinMonth: false,
-      isJoinMonth: true,
+      isPostEndMonth: false,
+      isJoinMonth: isPartialJoin,
       proRatedBase,
     };
   }
@@ -186,6 +273,7 @@ export function getProRatedMonthSalaryInfo(
     daysInMonth,
     activeDays: daysInMonth,
     isPreJoinMonth: false,
+    isPostEndMonth: false,
     isJoinMonth: false,
     proRatedBase: worker.base_monthly_salary,
   };
@@ -213,6 +301,14 @@ export function doesRecordBelongToWorker(
   const rawName = (rec.worker_name || rec.recipient_name || "").trim().toLowerCase();
   const isLegacyAminRecord =
     !rawName || rawName === "mohd amin" || rawName === "mohd. amin" || rawName === "amin";
+  if (workerId === "abdul_hamid") {
+    if (isLegacyAminRecord) return false;
+    return (
+      rawName === "abdul hamid" ||
+      rawName === "hamid" ||
+      Boolean(workerName && rawName === workerName.trim().toLowerCase())
+    );
+  }
   if (workerId === "mohd_amin") {
     return isLegacyAminRecord;
   }
@@ -229,13 +325,14 @@ export function doesRecordBelongToWorker(
 }
 
 export interface WorkerMonthAttendanceSummary {
-  workerId: ActiveWorkerId;
+  workerId: AnyWorkerId;
   workerName: string;
   monthKey: string;
   daysInMonth: number;
   activeDays: number;
   isJoinMonth: boolean;
   isPreJoinMonth: boolean;
+  isPostEndMonth: boolean;
   fullMonthlyBase: number;
   proRatedBase: number;
   freeOffDaysAllowed: number;
@@ -249,8 +346,13 @@ export interface WorkerMonthAttendanceSummary {
   effectiveSalary: number;
 }
 
+export type AttendanceWorkerInput = Pick<
+  ActiveWorkerProfile,
+  "name" | "base_monthly_salary" | "free_off_days_per_month" | "join_date" | "end_date"
+> & { id: AnyWorkerId };
+
 export function computeWorkerMonthAttendance(
-  worker: ActiveWorkerProfile,
+  worker: AttendanceWorkerInput,
   monthKey: string,
   allDeductions: WorkerAttendanceDeductionLike[]
 ): WorkerMonthAttendanceSummary {
@@ -294,6 +396,7 @@ export function computeWorkerMonthAttendance(
     activeDays: proInfo.activeDays,
     isJoinMonth: proInfo.isJoinMonth,
     isPreJoinMonth: proInfo.isPreJoinMonth,
+    isPostEndMonth: proInfo.isPostEndMonth,
     fullMonthlyBase: worker.base_monthly_salary,
     proRatedBase: proInfo.proRatedBase,
     freeOffDaysAllowed,
