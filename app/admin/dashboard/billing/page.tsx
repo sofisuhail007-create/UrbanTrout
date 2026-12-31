@@ -605,12 +605,23 @@ export default function POSBillingPage() {
   const activeProduct = products.find((p) => p.id === selectedProductId || selectedProductId?.startsWith(p.id)) || products[0];
   const activeBillItem = billItems.find((i) => i.id === selectedProductId || i.id.startsWith(selectedProductId)) || billItems[0];
 
+  const isGuttedProduct = useCallback((prod?: { id?: string; name?: string } | null) => {
+    if (!prod) return false;
+    const idLower = (prod.id || "").toLowerCase();
+    const nameLower = (prod.name || "").toLowerCase();
+    if (idLower.includes("whole") || nameLower.includes("whole") || nameLower.includes("non gutted") || nameLower.includes("non-gutted")) {
+      return false;
+    }
+    return idLower.includes("gutted") || nameLower.includes("gutted");
+  }, []);
+
   const getMinAllowedRatePerKg = useCallback(
-    (stdRate: number) => {
+    (stdRate: number, prod = activeProduct) => {
+      if (!isGuttedProduct(prod)) return stdRate; // Zero discount for Non-Gutted / Whole Trout
       if (isOwnerAdmin) return 0;
       return stdRate >= 570 ? 570 : Math.max(0, stdRate - 10);
     },
-    [isOwnerAdmin]
+    [isOwnerAdmin, activeProduct, isGuttedProduct]
   );
 
   // Sync discountRateInput cleanly when switching focused item
@@ -626,8 +637,22 @@ export default function POSBillingPage() {
 
   const applyCounterDiscountRate = (rawVal: string, clampInput = false) => {
     const stdRate = activeProduct?.pricePerKg || 580;
-    const minRate = getMinAllowedRatePerKg(stdRate);
+    const guttedAllowed = isGuttedProduct(activeProduct);
+    const minRate = getMinAllowedRatePerKg(stdRate, activeProduct);
     setDiscountRateInput(rawVal);
+
+    if (!guttedAllowed) {
+      setDiscountLimitNotice("Discounts apply only to Gutted Trout (Whole / Non-Gutted is fixed at ₹" + stdRate + "/Kg).");
+      setDiscountRateInput("");
+      setBillItems((prev) =>
+        prev.map((item) =>
+          item.id === selectedProductId || (prev.length === 1 && item.id.startsWith(activeProduct.id))
+            ? { ...item, pricePerKg: stdRate, total: Math.round(item.weightKg * stdRate) }
+            : item
+        )
+      );
+      return;
+    }
 
     if (rawVal.trim() === "") {
       setDiscountLimitNotice(null);
@@ -747,6 +772,10 @@ export default function POSBillingPage() {
     setSelectedProductId(prodId);
     const prod = products.find((p) => p.id === prodId) || products[0];
     const w = parseFloat(currentWeight) || 1.0;
+    setDiscountLimitNotice(null);
+    if (!isGuttedProduct(prod)) {
+      setDiscountRateInput("");
+    }
 
     setBillItems((prev) => {
       if (prev.length === 0) {
@@ -781,9 +810,17 @@ export default function POSBillingPage() {
       const existing = prev.find((item) => item.id === prodId || item.id.startsWith(prodId));
       if (existing) {
         const currentStd = prod.pricePerKg;
-        const effectivePrice =
-          existing.pricePerKg > 0 && existing.pricePerKg <= currentStd ? existing.pricePerKg : currentStd;
+        const effectivePrice = !isGuttedProduct(prod)
+          ? currentStd
+          : existing.pricePerKg > 0 && existing.pricePerKg <= currentStd
+          ? existing.pricePerKg
+          : currentStd;
         setCurrentWeight(existing.weightKg.toString());
+        if (effectivePrice < currentStd) {
+          setDiscountRateInput(String(effectivePrice));
+        } else {
+          setDiscountRateInput("");
+        }
         return prev.map((item) =>
           item.id === existing.id
             ? { ...item, pricePerKg: effectivePrice, total: Math.round(item.weightKg * effectivePrice) }
@@ -3077,19 +3114,23 @@ Helpline: +91 84910 06127`;
               /* ─── RATE-PER-KG DISCOUNT INTERFACE (INTEGRATED IN COUNTER POS) ─── */
               posInputMode === "discount" ? (() => {
                 const stdRate = activeProduct.pricePerKg || 580;
-                const minRate = getMinAllowedRatePerKg(stdRate);
-                const appliedRate = activeBillItem?.pricePerKg || stdRate;
+                const guttedAllowed = isGuttedProduct(activeProduct);
+                const minRate = getMinAllowedRatePerKg(stdRate, activeProduct);
+                const appliedRate = guttedAllowed ? (activeBillItem?.pricePerKg || stdRate) : stdRate;
                 const activeWt = activeBillItem?.weightKg || parseFloat(currentWeight) || 0;
                 const stdTotal = Math.round(activeWt * stdRate);
                 const discTotal = Math.round(activeWt * appliedRate);
                 const savedAmt = Math.max(0, stdTotal - discTotal);
                 const perKgDrop = Math.max(0, stdRate - appliedRate);
-                const quickRates = [
-                  stdRate,
-                  ...(stdRate >= 575 ? [575] : []),
-                  ...(stdRate >= 570 ? [570] : [minRate]),
-                  ...(isOwnerAdmin && stdRate > 560 ? [560, 550] : []),
-                ].filter((r, i, arr) => r > 0 && arr.indexOf(r) === i);
+                const guttedProd = products.find((p) => isGuttedProduct(p));
+                const quickRates = guttedAllowed
+                  ? [
+                      stdRate,
+                      ...(stdRate >= 575 ? [575] : []),
+                      ...(stdRate >= 570 ? [570] : [minRate]),
+                      ...(isOwnerAdmin && stdRate > 560 ? [560, 550] : []),
+                    ].filter((r, i, arr) => r > 0 && arr.indexOf(r) === i)
+                  : [stdRate];
 
                 return (
                   <div className="space-y-3">
@@ -3098,8 +3139,18 @@ Helpline: +91 84910 06127`;
                         <span className="material-symbols-outlined text-amber-400 text-base">sell</span>
                         Rate-Per-Kg Counter Discount
                       </h2>
-                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[10px] font-mono font-bold">
-                        {isOwnerAdmin ? "Owner Mode · Any ₹/Kg" : `Worker Limit: Min ₹${minRate}/Kg`}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold ${
+                          !guttedAllowed
+                            ? "bg-slate-800 border-slate-700 text-slate-300"
+                            : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                        }`}
+                      >
+                        {!guttedAllowed
+                          ? "Fixed Price · No Discount on Non-Gutted"
+                          : isOwnerAdmin
+                          ? "Owner Mode · Any ₹/Kg"
+                          : `Worker Limit: Min ₹${minRate}/Kg`}
                       </span>
                     </div>
 
@@ -3107,6 +3158,7 @@ Helpline: +91 84910 06127`;
                     <div className="grid grid-cols-2 gap-2">
                       {products.map((p) => {
                         const isSelected = selectedProductId === p.id || selectedProductId?.startsWith(p.id);
+                        const pIsGutted = isGuttedProduct(p);
                         return (
                           <button
                             key={p.id}
@@ -3119,7 +3171,12 @@ Helpline: +91 84910 06127`;
                             }`}
                           >
                             <div className="text-xs font-semibold truncate">{p.name}</div>
-                            <div className="text-[11px] font-mono text-cyan-400 mt-0.5">Std: ₹{p.pricePerKg}/Kg</div>
+                            <div className="flex items-center justify-between gap-1 mt-0.5">
+                              <span className="text-[11px] font-mono text-cyan-400">Std: ₹{p.pricePerKg}/Kg</span>
+                              <span className={`text-[9px] font-mono ${pIsGutted ? "text-amber-300" : "text-zinc-500"}`}>
+                                {pIsGutted ? "Discountable" : "No Discount"}
+                              </span>
+                            </div>
                           </button>
                         );
                       })}
@@ -3163,7 +3220,31 @@ Helpline: +91 84910 06127`;
                       </div>
                     </div>
 
-                    {/* Negotiated Rate Per Kg Input ONLY */}
+                    {/* Negotiated Rate Per Kg Input ONLY (Locked for Non-Gutted / Whole Trout) */}
+                    {!guttedAllowed ? (
+                      <div className="p-3.5 bg-[#000000] rounded-xl border border-[#2a2a2a] space-y-2.5 font-mono">
+                        <div className="flex items-start gap-2.5">
+                          <span className="material-symbols-outlined text-slate-400 text-lg mt-0.5">lock</span>
+                          <div className="space-y-1 flex-1">
+                            <div className="text-xs font-bold text-slate-200">
+                              No Discount on Non-Gutted / Whole Trout
+                            </div>
+                            <p className="text-[11px] text-zinc-400 leading-relaxed">
+                              Whole Rainbow Trout is fixed at <strong className="text-cyan-300">₹{stdRate}/Kg</strong>. Discounts apply only to Gutted Trout.
+                            </p>
+                          </div>
+                        </div>
+                        {guttedProd && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectProduct(guttedProd.id)}
+                            className="w-full py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            Switch to {guttedProd.name} (₹{guttedProd.pricePerKg}/Kg) →
+                          </button>
+                        )}
+                      </div>
+                    ) : (
                     <div className="p-3 bg-[#000000] rounded-xl border border-amber-500/35 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="uppercase tracking-wider font-bold text-amber-300 text-[10px] font-mono">
@@ -3228,6 +3309,7 @@ Helpline: +91 84910 06127`;
                         )}
                       </div>
                     </div>
+                    )}
 
                     {/* Live Standard vs Discounted Comparison */}
                     <div className="p-3 rounded-xl bg-[#000000] border border-[#222222] font-mono text-xs flex items-center justify-between gap-2">

@@ -605,7 +605,15 @@ export default function DealCalculatorTab({
     );
   };
 
-  const minAllowedRate = isOwnerAdmin ? 0 : (standardRate >= 570 ? 570 : Math.max(0, standardRate - 10));
+  const activeIsGutted = (() => {
+    const idL = (activeProduct?.id || "").toLowerCase();
+    const nameL = (activeProduct?.name || "").toLowerCase();
+    if (idL.includes("whole") || nameL.includes("whole") || nameL.includes("non gutted") || nameL.includes("non-gutted")) {
+      return false;
+    }
+    return idL.includes("gutted") || nameL.includes("gutted");
+  })();
+  const minAllowedRate = !activeIsGutted ? standardRate : isOwnerAdmin ? 0 : (standardRate >= 570 ? 570 : Math.max(0, standardRate - 10));
 
   const applyDealRate = (rateVal: number) => {
     setActiveInputMode("rate");
@@ -1366,7 +1374,10 @@ Naseem Bagh / Malabagh, Srinagar`;
                 ⚡ Quick Rate Per Kg Presets:
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
-                {[standardRate, ...(standardRate >= 575 ? [575] : []), ...(standardRate >= 570 ? [570] : [minAllowedRate]), ...(isOwnerAdmin && standardRate > 560 ? [560, 550] : [])]
+                {(!activeIsGutted
+                  ? [standardRate]
+                  : [standardRate, ...(standardRate >= 575 ? [575] : []), ...(standardRate >= 570 ? [570] : [minAllowedRate]), ...(isOwnerAdmin && standardRate > 560 ? [560, 550] : [])]
+                )
                   .filter((r, i, arr) => r > 0 && arr.indexOf(r) === i)
                   .map((r) => (
                     <button
