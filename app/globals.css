@@ -469,23 +469,22 @@ input[type="number"] {
   position: absolute;
   top: -16px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(186, 230, 253, 0.55) 70%, transparent 100%);
-  box-shadow: 0 0 6px rgba(186, 230, 253, 0.45);
+  background: rgba(226, 241, 255, 0.72);
   animation-name: utSnowFall;
-  animation-timing-function: ease-in-out;
+  animation-timing-function: linear;
   animation-iteration-count: infinite;
   will-change: transform;
 }
 
 @keyframes utSnowFall {
   0% {
-    transform: translate3d(0, -8vh, 0);
+    transform: translate3d(0, -6vh, 0);
   }
   50% {
-    transform: translate3d(24px, 52vh, 0);
+    transform: translate3d(12px, 50vh, 0);
   }
   100% {
-    transform: translate3d(-18px, 112vh, 0);
+    transform: translate3d(-10px, 108vh, 0);
   }
 }
 

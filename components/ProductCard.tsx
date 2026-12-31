@@ -108,19 +108,10 @@ export default function ProductCard({
 
   return (
     <div
-      className="group flex flex-col w-full rounded-2xl overflow-hidden transition-all duration-300"
+      className="group flex flex-col w-full rounded-2xl overflow-hidden transition-colors duration-200 border border-[#3d4a53]/50 hover:border-cyan-500/35"
       style={{
-        background: "rgba(16, 33, 44, 0.9)",
-        border: "1px solid rgba(61, 74, 83, 0.5)",
-        boxShadow: "0 4px 24px rgba(0,0,0,0.3)",
-      }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLElement).style.border = "1px solid rgba(114,221,253,0.3)";
-        (e.currentTarget as HTMLElement).style.boxShadow = "0 8px 40px rgba(114,221,253,0.12), 0 4px 24px rgba(0,0,0,0.4)";
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLElement).style.border = "1px solid rgba(61, 74, 83, 0.5)";
-        (e.currentTarget as HTMLElement).style.boxShadow = "0 4px 24px rgba(0,0,0,0.3)";
+        background: "#0c1d28",
+        boxShadow: "0 4px 20px rgba(0,0,0,0.28)",
       }}
     >
       {/* Clickable Image */}
@@ -135,7 +126,7 @@ export default function ProductCard({
           alt={p.name}
           fill
           sizes="(max-width: 640px) 380px, (max-width: 1024px) 50vw, 400px"
-          className="object-cover transition-transform duration-700 group-hover:scale-105"
+          className="object-cover"
         />
         {/* Gradient overlay — subtle, only at bottom */}
         <div
@@ -469,10 +460,8 @@ export default function ProductCard({
               <button
                 onClick={() => setQty((q) => Math.max(effectiveMin, q - 1))}
                 disabled={qty <= effectiveMin}
-                className="flex items-center justify-center transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex items-center justify-center transition-colors duration-150 hover:bg-cyan-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{ width: "38px", height: "40px", color: "#72ddfd" }}
-                onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)")}
-                onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
                 aria-label="Decrease quantity"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
@@ -488,12 +477,8 @@ export default function ProductCard({
               <button
                 onClick={() => setQty((q) => Math.min(maxStock, q + 1))}
                 disabled={qty >= maxStock}
-                className="flex items-center justify-center transition-colors duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
+                className="flex items-center justify-center transition-colors duration-150 hover:bg-cyan-500/10 disabled:opacity-30 disabled:cursor-not-allowed"
                 style={{ width: "38px", height: "40px", color: "#72ddfd" }}
-                onMouseEnter={(e) => {
-                  if (qty < maxStock) (e.currentTarget as HTMLElement).style.background = "rgba(114,221,253,0.1)";
-                }}
-                onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
                 aria-label="Increase quantity"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
@@ -506,20 +491,13 @@ export default function ProductCard({
             {/* Add to Cart */}
             <button
               onClick={handleAdd}
-              className="flex-1 relative overflow-hidden rounded-xl font-bold uppercase tracking-widest text-xs transition-all duration-200 active:scale-95"
+              className="flex-1 relative overflow-hidden rounded-xl font-bold uppercase tracking-widest text-xs transition-colors duration-150 active:scale-95 hover:brightness-105 cursor-pointer"
               style={{
                 height: "40px",
                 fontFamily: '"Space Grotesk", sans-serif',
                 background: added ? "rgba(114,221,253,0.15)" : "#3aadcc",
                 color: added ? "#72ddfd" : "#002730",
                 border: added ? "1px solid rgba(114,221,253,0.4)" : "1px solid transparent",
-                boxShadow: added ? "none" : "0 0 20px rgba(58,173,204,0.35)",
-              }}
-              onMouseEnter={(e) => {
-                if (!added) (e.currentTarget as HTMLElement).style.boxShadow = "0 0 30px rgba(58,173,204,0.55)";
-              }}
-              onMouseLeave={(e) => {
-                if (!added) (e.currentTarget as HTMLElement).style.boxShadow = "0 0 20px rgba(58,173,204,0.35)";
               }}
             >
               {added ? "✓ Added to Cart" : "Add to Cart"}

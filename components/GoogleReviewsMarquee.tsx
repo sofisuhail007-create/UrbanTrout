@@ -49,7 +49,7 @@ function ReviewCard({
       href={review.authorUrl || mapsUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className={`group relative flex-shrink-0 w-[300px] sm:w-[350px] p-5 sm:p-6 rounded-2xl bg-[#0a1622]/90 backdrop-blur-md border border-cyan-500/15 hover:border-cyan-400/50 shadow-[0_12px_36px_rgba(0,0,0,0.45)] hover:shadow-[0_16px_44px_rgba(38,170,219,0.16)] flex flex-col justify-between gap-4 transition-all duration-300 hover:-translate-y-1.5 ${
+      className={`group relative flex-shrink-0 w-[300px] sm:w-[350px] p-5 sm:p-6 rounded-2xl bg-[#0a1622] border border-cyan-500/15 hover:border-cyan-500/35 shadow-[0_10px_28px_rgba(0,0,0,0.4)] flex flex-col justify-between gap-4 transition-colors duration-200 ${
         floatVariant === "a" ? "ut-float-card-a" : "ut-float-card-b"
       }`}
     >

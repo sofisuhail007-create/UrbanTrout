@@ -102,15 +102,14 @@ export default function Navbar() {
                 style={{
                   width: `${pillRect.width}px`,
                   transform: `translate3d(${pillRect.left}px, 0, 0)`,
-                  background: "rgba(114,221,253,0.1)",
-                  border: "1px solid rgba(114,221,253,0.18)",
+                  background: "rgba(114,221,253,0.08)",
                   transition:
                     "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
               >
                 <span
                   className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full"
-                  style={{ background: "#72ddfd", boxShadow: "0 0 8px #72ddfd" }}
+                  style={{ background: "#72ddfd" }}
                 />
               </span>
             )}

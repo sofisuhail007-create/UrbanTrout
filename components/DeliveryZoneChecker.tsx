@@ -439,14 +439,12 @@ export default function DeliveryZoneChecker() {
                   <Link
                     href="/shop"
                     onClick={() => setIsNavigatingToShop(true)}
-                    className={`group relative overflow-hidden w-full sm:w-auto px-5 py-2.5 rounded-xl font-extrabold text-xs uppercase tracking-wider text-center shadow-lg transition-all duration-200 flex items-center justify-center gap-2 select-none active:scale-95 cursor-pointer ${
+                    className={`group relative overflow-hidden w-full sm:w-auto px-5 py-2.5 rounded-xl font-extrabold text-xs uppercase tracking-wider text-center shadow-lg transition-colors duration-200 flex items-center justify-center gap-2 select-none active:scale-95 cursor-pointer ${
                       isNavigatingToShop
-                        ? "bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 text-slate-950 shadow-[0_0_25px_rgba(52,211,153,0.7)] ring-2 ring-emerald-300 animate-pulse pointer-events-none"
-                        : "bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 hover:from-emerald-400 hover:via-teal-300 hover:to-cyan-300 text-slate-950 hover:scale-[1.03] hover:shadow-[0_0_22px_rgba(56,189,248,0.5)] shadow-emerald-500/20 active:brightness-90"
+                        ? "bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 text-slate-950 ring-2 ring-emerald-300 animate-pulse pointer-events-none"
+                        : "bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 hover:brightness-105 text-slate-950 shadow-emerald-500/20"
                     }`}
                   >
-                    {/* Shimmer sweep effect */}
-                    <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 ease-out pointer-events-none" />
 
                     {isNavigatingToShop ? (
                       <>

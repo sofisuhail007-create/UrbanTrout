@@ -9,32 +9,32 @@ interface WeatherEffectOverlayProps {
 }
 
 /**
- * Full-screen, non-blocking ambient rain / snow effect shown when a customer's
- * detected location is beyond the 7 km inclement-weather delivery perimeter.
+ * Full-screen, minimal ambient rain / snow effect shown during weather holds.
+ * Intentionally sparse and slow so page text and interactive items stay clear.
  */
 export default function WeatherEffectOverlay({ active, condition }: WeatherEffectOverlayProps) {
   const rainDrops = useMemo(
     () =>
-      Array.from({ length: 42 }, (_, i) => ({
+      Array.from({ length: 16 }, (_, i) => ({
         id: i,
-        left: `${((i * 23.7) % 100).toFixed(2)}%`,
-        delay: `${-((i * 0.37) % 2.4).toFixed(2)}s`,
-        duration: `${(0.75 + ((i * 17) % 10) * 0.055).toFixed(2)}s`,
-        height: `${18 + ((i * 13) % 18)}px`,
-        opacity: (0.28 + ((i * 7) % 5) * 0.09).toFixed(2),
+        left: `${((i * 29.3) % 98).toFixed(2)}%`,
+        delay: `${-((i * 0.65) % 4.0).toFixed(2)}s`,
+        duration: `${(1.35 + ((i * 17) % 8) * 0.08).toFixed(2)}s`,
+        height: `${14 + ((i * 11) % 12)}px`,
+        opacity: (0.14 + ((i * 7) % 4) * 0.04).toFixed(2),
       })),
     []
   );
 
   const snowFlakes = useMemo(
     () =>
-      Array.from({ length: 36 }, (_, i) => ({
+      Array.from({ length: 10 }, (_, i) => ({
         id: i,
-        left: `${((i * 27.3) % 100).toFixed(2)}%`,
-        delay: `${-((i * 0.65) % 6.0).toFixed(2)}s`,
-        duration: `${(4.2 + ((i * 19) % 12) * 0.35).toFixed(2)}s`,
-        size: `${4 + ((i * 11) % 6)}px`,
-        opacity: (0.45 + ((i * 9) % 5) * 0.1).toFixed(2),
+        left: `${((i * 31.7 + 7) % 96).toFixed(2)}%`,
+        delay: `${-((i * 2.1) % 14.0).toFixed(2)}s`,
+        duration: `${(16 + ((i * 7) % 10)).toFixed(2)}s`,
+        size: `${2.5 + ((i * 3) % 3) * 0.8}px`,
+        opacity: (0.18 + ((i * 5) % 4) * 0.045).toFixed(2),
       })),
     []
   );
@@ -48,17 +48,6 @@ export default function WeatherEffectOverlay({ active, condition }: WeatherEffec
       aria-hidden="true"
       className="fixed inset-0 z-40 pointer-events-none overflow-hidden select-none"
     >
-      {/* Subtle atmospheric top tint */}
-      <div
-        className="absolute inset-x-0 top-0 h-48"
-        style={{
-          background:
-            condition === "snow"
-              ? "linear-gradient(180deg, rgba(186,230,253,0.10) 0%, rgba(186,230,253,0) 100%)"
-              : "linear-gradient(180deg, rgba(56,189,248,0.09) 0%, rgba(56,189,248,0) 100%)",
-        }}
-      />
-
       {condition === "rain" &&
         rainDrops.map((drop) => (
           <span
