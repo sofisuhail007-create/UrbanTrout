@@ -443,6 +443,93 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     router.push("/admin");
   };
 
+  // Measure active sidebar nav link for spring Tab Pill Glide
+  const measureNavPill = useCallback(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const activeLink = navEl.querySelector<HTMLElement>('[data-nav-active="true"]');
+    if (!activeLink) {
+      setNavPillRect((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const nextTop = activeLink.offsetTop;
+    const nextLeft = activeLink.offsetLeft;
+    const nextWidth = activeLink.offsetWidth;
+    const nextHeight = activeLink.offsetHeight;
+    setNavPillRect((prev) => {
+      if (
+        prev.ready &&
+        prev.top === nextTop &&
+        prev.left === nextLeft &&
+        prev.width === nextWidth &&
+        prev.height === nextHeight
+      ) {
+        return prev;
+      }
+      return {
+        top: nextTop,
+        left: nextLeft,
+        width: nextWidth,
+        height: nextHeight,
+        ready: true,
+      };
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!mounted) return;
+    measureNavPill();
+  }, [measureNavPill, mounted, pathname, collapsed, mobileMenuOpen, permissions, adminEmail]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureNavPill());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [measureNavPill, mounted]);
+
+  // Global Stack Recede detector: automatically recedes `.ut-recede-surface` when any modal overlay is open
+  useEffect(() => {
+    if (!mounted) return;
+    const root = document.documentElement;
+    const updateModalState = () => {
+      const container = mainRef.current ?? document.body;
+      const modalNodes = container.querySelectorAll(
+        '.fixed.inset-0:not([data-mobile-drawer-backdrop="true"]), [role="dialog"]'
+      );
+      let hasVisibleModal = false;
+      modalNodes.forEach((node) => {
+        if (node instanceof HTMLElement && node.offsetParent !== null) {
+          hasVisibleModal = true;
+        } else if (node instanceof HTMLElement && getComputedStyle(node).position === "fixed") {
+          hasVisibleModal = true;
+        }
+      });
+      if (hasVisibleModal) {
+        if (root.getAttribute("data-admin-modal-open") !== "true") {
+          root.setAttribute("data-admin-modal-open", "true");
+        }
+      } else if (root.hasAttribute("data-admin-modal-open")) {
+        root.removeAttribute("data-admin-modal-open");
+      }
+    };
+
+    updateModalState();
+    const mo = new MutationObserver(() => updateModalState());
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "aria-modal"],
+    });
+    return () => {
+      mo.disconnect();
+      root.removeAttribute("data-admin-modal-open");
+    };
+  }, [pathname, mounted]);
+
   if (!mounted) {
     return (
       <div className="flex flex-col md:flex-row min-h-screen h-[100dvh] bg-[#090b0e] text-zinc-200">
@@ -501,73 +588,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
     return pathname === href || pathname.startsWith(href + "/");
   };
-
-  // Measure active sidebar nav link for spring Tab Pill Glide
-  const measureNavPill = useCallback(() => {
-    const navEl = navRef.current;
-    if (!navEl) return;
-    const activeLink = navEl.querySelector<HTMLElement>('[data-nav-active="true"]');
-    if (!activeLink) {
-      setNavPillRect((prev) => (prev.ready ? { ...prev, ready: false } : prev));
-      return;
-    }
-    setNavPillRect({
-      top: activeLink.offsetTop,
-      left: activeLink.offsetLeft,
-      width: activeLink.offsetWidth,
-      height: activeLink.offsetHeight,
-      ready: true,
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    measureNavPill();
-  }, [measureNavPill, pathname, collapsed, mobileMenuOpen, permissions, adminEmail]);
-
-  useEffect(() => {
-    const navEl = navRef.current;
-    if (!navEl || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measureNavPill());
-    ro.observe(navEl);
-    return () => ro.disconnect();
-  }, [measureNavPill]);
-
-  // Global Stack Recede detector: automatically recedes `.ut-recede-surface` when any modal overlay is open
-  useEffect(() => {
-    const root = document.documentElement;
-    const updateModalState = () => {
-      const container = mainRef.current ?? document.body;
-      const modalNodes = container.querySelectorAll(
-        '.fixed.inset-0:not([data-mobile-drawer-backdrop="true"]), [role="dialog"]'
-      );
-      let hasVisibleModal = false;
-      modalNodes.forEach((node) => {
-        if (node instanceof HTMLElement && node.offsetParent !== null) {
-          hasVisibleModal = true;
-        } else if (node instanceof HTMLElement && getComputedStyle(node).position === "fixed") {
-          hasVisibleModal = true;
-        }
-      });
-      if (hasVisibleModal) {
-        root.setAttribute("data-admin-modal-open", "true");
-      } else {
-        root.removeAttribute("data-admin-modal-open");
-      }
-    };
-
-    updateModalState();
-    const mo = new MutationObserver(() => updateModalState());
-    mo.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class", "style", "hidden", "aria-modal"],
-    });
-    return () => {
-      mo.disconnect();
-      root.removeAttribute("data-admin-modal-open");
-    };
-  }, [pathname]);
 
   return (
     <div className="flex flex-col md:flex-row min-h-screen h-[100dvh] bg-black text-zinc-200 overflow-hidden font-['Manrope']">

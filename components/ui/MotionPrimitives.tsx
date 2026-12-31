@@ -164,22 +164,39 @@ export function GlidingTabBar<T extends string>({
     ready: boolean;
   }>({ left: 0, top: 0, width: 0, height: 0, ready: false });
 
+  const optionsKey = options.map((o) => o.id).join("|");
+
   const measure = useCallback(() => {
     const activeBtn = buttonRefs.current[value];
     const container = containerRef.current;
     if (!activeBtn || !container) return;
-    setRect({
-      left: activeBtn.offsetLeft,
-      top: activeBtn.offsetTop,
-      width: activeBtn.offsetWidth,
-      height: activeBtn.offsetHeight,
-      ready: true,
+    const nextLeft = activeBtn.offsetLeft;
+    const nextTop = activeBtn.offsetTop;
+    const nextWidth = activeBtn.offsetWidth;
+    const nextHeight = activeBtn.offsetHeight;
+    setRect((prev) => {
+      if (
+        prev.ready &&
+        prev.left === nextLeft &&
+        prev.top === nextTop &&
+        prev.width === nextWidth &&
+        prev.height === nextHeight
+      ) {
+        return prev;
+      }
+      return {
+        left: nextLeft,
+        top: nextTop,
+        width: nextWidth,
+        height: nextHeight,
+        ready: true,
+      };
     });
   }, [value]);
 
   useLayoutEffect(() => {
     measure();
-  }, [measure, options]);
+  }, [measure, optionsKey]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -190,7 +207,7 @@ export function GlidingTabBar<T extends string>({
       if (btn) ro.observe(btn);
     });
     return () => ro.disconnect();
-  }, [measure, options]);
+  }, [measure, optionsKey]);
 
   const padCls =
     size === "xs"
