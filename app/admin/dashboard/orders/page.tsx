@@ -731,6 +731,12 @@ export default function OrdersPage() {
     return `Hello ${name}! ✨\n\nYour fresh trout order (${orderRefDisplay}) has been successfully delivered! We hope you and your family love the farm-fresh taste.\n\nYour feedback is truly important to us and helps our local farm grow. If you enjoyed your order, we would be grateful if you could spare 15 seconds to leave a *5-star review* on Google — your review can even get *featured in the Testimonials section on urbantrout.in*! 🌟\n\nhttps://g.page/r/CTVKEpV62HMmECE/review\n\nBon Appétit! — Urban Trout Aquaculture 🐟`;
   };
 
+  const getReviewRequestAlertText = (order: Order) => {
+    const rawName = getCleanCustomerGreetingName(order.customer_name);
+    const greetingName = rawName && rawName.toLowerCase() !== "there" ? rawName : "Customer";
+    return `Assalamualaikum ${greetingName}! ✨\n\nWe hope you and your family loved the farm-fresh taste of your Urban Trout order.\n\nYour honest feedback means a lot to us and helps our local farm grow. If you enjoyed your experience, please spare just 15 seconds to leave a *5-star review* on Google — your review can even get *featured in the Testimonials section on urbantrout.in*! 🌟\n\nhttps://g.page/r/CTVKEpV62HMmECE/review\n\nJazakAllah Khair & Warm Regards,\nUrban Trout Aquaculture 🐟`;
+  };
+
   // Copy alert text without opening WhatsApp / new tab (perfect on Mohd Amin's laptop)
   const copyAlertText = async (e: React.MouseEvent, text: string, alertKey: string) => {
     e.stopPropagation();
@@ -824,6 +830,12 @@ export default function OrdersPage() {
     if (!sendWhatsApp) return;
     const phone = String(order.customer_phone || "").replace(/\D/g, "").slice(-10);
     const msg = getDeliveredAlertText(order);
+    launchWhatsApp(phone, msg);
+  };
+
+  const handleSendReviewRequest = (order: Order) => {
+    const phone = String(order.customer_phone || "").replace(/\D/g, "").slice(-10);
+    const msg = getReviewRequestAlertText(order);
     launchWhatsApp(phone, msg);
   };
 
@@ -1792,7 +1804,7 @@ export default function OrdersPage() {
                           </span>
                           <span className="text-[10px] text-cyan-400">Tap to send • 📋 to copy text</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                           {/* Harvest Alert Split Button */}
                           <div
                             className={`flex items-stretch rounded-xl border transition-all overflow-hidden ${
@@ -1894,6 +1906,31 @@ export default function OrdersPage() {
                             >
                               {copiedAlertKey === `card-delivered-${order.id}` ? (
                                 <span className="font-bold text-xs">✓</span>
+                              ) : (
+                                <span className="text-xs">📋</span>
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Review Request Only Alert Split Button */}
+                          <div className="flex items-stretch rounded-xl border transition-all overflow-hidden bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-400/50 shadow-sm">
+                            <button
+                              type="button"
+                              onClick={() => handleSendReviewRequest(order)}
+                              className="flex-1 min-w-0 py-2 px-2 flex items-center justify-center gap-1.5 font-mono text-xs font-semibold transition-colors cursor-pointer text-amber-200"
+                              title="Send dedicated Google Review WhatsApp message (without changing order status)"
+                            >
+                              <span className="text-sm text-amber-300">★</span>
+                              <span className="truncate">Review Request</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => copyAlertText(e, getReviewRequestAlertText(order), `card-review-${order.id}`)}
+                              className="w-9 flex items-center justify-center border-l border-amber-400/35 hover:bg-amber-500/30 text-amber-200 transition-colors cursor-pointer shrink-0"
+                              title="Copy Google Review request text to clipboard without opening WhatsApp"
+                            >
+                              {copiedAlertKey === `card-review-${order.id}` ? (
+                                <span className="text-emerald-300 font-bold text-xs">✓</span>
                               ) : (
                                 <span className="text-xs">📋</span>
                               )}
@@ -2482,6 +2519,31 @@ export default function OrdersPage() {
                         >
                           {copiedAlertKey === `table-delivered-${order.id}` ? (
                             <span className="font-bold text-xs">✓</span>
+                          ) : (
+                            <span className="text-xs">📋</span>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Review Request Only Alert Split Button */}
+                      <div className="inline-flex items-stretch rounded-xl border transition-all overflow-hidden bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-400/50 shadow-sm">
+                        <button
+                          type="button"
+                          onClick={() => handleSendReviewRequest(order)}
+                          className="py-2 px-3 font-mono text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-amber-200"
+                          title="Send dedicated Google Review WhatsApp message (without changing order status)"
+                        >
+                          <span className="text-amber-300">★</span>
+                          <span>Review Request</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => copyAlertText(e, getReviewRequestAlertText(order), `table-review-${order.id}`)}
+                          className="px-2.5 flex items-center justify-center border-l border-amber-400/35 hover:bg-amber-500/30 text-amber-200 transition-colors cursor-pointer text-xs font-mono"
+                          title="Copy Google Review request text to clipboard without opening WhatsApp"
+                        >
+                          {copiedAlertKey === `table-review-${order.id}` ? (
+                            <span className="text-emerald-300 font-bold text-xs">✓</span>
                           ) : (
                             <span className="text-xs">📋</span>
                           )}
