@@ -630,7 +630,7 @@ export default function POSBillingPage() {
     (stdRate: number, prod = activeProduct) => {
       if (!isGuttedProduct(prod)) return stdRate; // Zero discount for Non-Gutted / Whole Trout
       if (isOwnerAdmin) return 0;
-      return stdRate >= 570 ? 570 : Math.max(0, stdRate - 10);
+      return stdRate >= 560 ? 560 : Math.max(0, stdRate - 20);
     },
     [isOwnerAdmin, activeProduct, isGuttedProduct]
   );
@@ -3146,8 +3146,9 @@ Helpline: +91 84910 06127`;
                   ? [
                       stdRate,
                       ...(stdRate >= 575 ? [575] : []),
-                      ...(stdRate >= 570 ? [570] : [minRate]),
-                      ...(isOwnerAdmin && stdRate > 560 ? [560, 550] : []),
+                      ...(stdRate >= 570 ? [570] : []),
+                      ...(stdRate >= 560 ? [560] : [minRate]),
+                      ...(isOwnerAdmin && stdRate > 550 ? [550] : []),
                     ].filter((r, i, arr) => r > 0 && arr.indexOf(r) === i)
                   : [stdRate];
 

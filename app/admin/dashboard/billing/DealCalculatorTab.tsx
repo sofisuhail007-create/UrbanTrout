@@ -613,7 +613,7 @@ export default function DealCalculatorTab({
     }
     return idL.includes("gutted") || nameL.includes("gutted");
   })();
-  const minAllowedRate = !activeIsGutted ? standardRate : isOwnerAdmin ? 0 : (standardRate >= 570 ? 570 : Math.max(0, standardRate - 10));
+  const minAllowedRate = !activeIsGutted ? standardRate : isOwnerAdmin ? 0 : (standardRate >= 560 ? 560 : Math.max(0, standardRate - 20));
 
   const applyDealRate = (rateVal: number) => {
     setActiveInputMode("rate");
@@ -1376,7 +1376,7 @@ Naseem Bagh / Malabagh, Srinagar`;
               <div className="flex flex-wrap items-center gap-1.5">
                 {(!activeIsGutted
                   ? [standardRate]
-                  : [standardRate, ...(standardRate >= 575 ? [575] : []), ...(standardRate >= 570 ? [570] : [minAllowedRate]), ...(isOwnerAdmin && standardRate > 560 ? [560, 550] : [])]
+                  : [standardRate, ...(standardRate >= 575 ? [575] : []), ...(standardRate >= 570 ? [570] : []), ...(standardRate >= 560 ? [560] : [minAllowedRate]), ...(isOwnerAdmin && standardRate > 550 ? [550] : [])]
                 )
                   .filter((r, i, arr) => r > 0 && arr.indexOf(r) === i)
                   .map((r) => (
