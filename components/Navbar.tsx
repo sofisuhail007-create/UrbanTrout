@@ -68,11 +68,9 @@ export default function Navbar() {
         className="fixed top-4 left-1/2 -translate-x-1/2 w-[94%] max-w-7xl z-50"
         style={{
           borderRadius: "16px",
-          border: "1px solid rgba(114,221,253,0.1)",
-          background: "rgba(3,16,24,0.75)",
-          backdropFilter: "blur(28px)",
-          WebkitBackdropFilter: "blur(28px)",
-          boxShadow: "0 0 40px rgba(114,221,253,0.08), 0 8px 32px rgba(0,0,0,0.4)",
+          border: "1px solid rgba(114,221,253,0.12)",
+          background: "#04121b",
+          boxShadow: "0 8px 28px rgba(0,0,0,0.45)",
         }}
       >
         <div className="flex items-center justify-between px-6 py-3">
@@ -102,7 +100,6 @@ export default function Navbar() {
                 style={{
                   width: `${pillRect.width}px`,
                   transform: `translate3d(${pillRect.left}px, 0, 0)`,
-                  background: "rgba(114,221,253,0.08)",
                   transition:
                     "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}

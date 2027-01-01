@@ -98,8 +98,7 @@ export default function CartDrawer() {
         style={{
           width: "100%",
           maxWidth: "420px",
-          background: "rgba(6,21,30,0.98)",
-          backdropFilter: "blur(28px)",
+          background: "#06151e",
           borderLeft: `1px solid rgba(61,74,83,0.5)`,
           boxShadow: "-12px 0 48px rgba(0,0,0,0.6)",
         }}

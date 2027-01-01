@@ -465,7 +465,7 @@ function RecipeCard({ recipe }: { recipe: RecipeItem }) {
   const [imgSrc, setImgSrc] = useState(`/images/recipes/${recipe.slug}.webp`);
 
   return (
-    <article className="group flex flex-col rounded-2xl bg-[#06151f] border border-[#142e40] hover:border-[#72ddfd]/50 transition-all duration-300 overflow-hidden shadow-lg hover:shadow-cyan-950/20">
+    <article className="group flex flex-col rounded-2xl bg-[#06151f] border border-[#142e40] hover:border-[#72ddfd]/40 transition-colors duration-200 overflow-hidden shadow-lg">
       {/* Card Image Header */}
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#091d2c]">
         <Image
@@ -473,7 +473,7 @@ function RecipeCard({ recipe }: { recipe: RecipeItem }) {
           alt={recipe.title}
           fill
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          className="object-cover group-hover:scale-105 transition-transform duration-500"
+          className="object-cover"
           loading="lazy"
           onError={() => setImgSrc("/images/gutted_trout_premium.webp")}
         />
@@ -481,10 +481,10 @@ function RecipeCard({ recipe }: { recipe: RecipeItem }) {
 
         {/* Category & Method Badges */}
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#031018]/85 backdrop-blur-md text-[#72ddfd] border border-[#72ddfd]/30">
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#031018] text-[#72ddfd] border border-[#72ddfd]/30">
             {recipe.category}
           </span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#102434]/85 backdrop-blur-md text-[#dfedf9]">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#102434] text-[#dfedf9]">
             {recipe.cookingMethod}
           </span>
         </div>

@@ -161,24 +161,18 @@ body {
               0 0 30px rgba(0, 140, 179, 0.08);
 }
 
-/* ─── Glass Components ─── */
+/* ─── Solid Surfaces (No distracting frosted glass blur) ─── */
 .glass-panel {
-  background: rgba(16, 33, 44, 0.6);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: #0c1d28;
 }
 
 .glass-nav {
-  background: rgba(3, 16, 24, 0.7);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  background: #031018;
 }
 
 .glass-card {
-  background: rgba(37, 74, 99, 0.35);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(0, 140, 179, 0.18);
+  background: #0f2433;
+  border-top: 1px solid rgba(0, 140, 179, 0.22);
 }
 
 /* ─── Ghost Border ─── */
@@ -315,25 +309,21 @@ input[type="number"] {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   GLOBAL TACTILE CLICK / TAP & NAVIGATION FEEDBACK SYSTEM
-   Applies site-wide across Desktop & Mobile (iOS Safari + Android)
+   CLEAN TOUCH & NAVIGATION FEEDBACK SYSTEM
+   No translucent glass ripples or brightness dim on mobile tap/hover
    ═══════════════════════════════════════════════════════════════ */
 :where(button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"]), input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled)) {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-  transition: scale 140ms cubic-bezier(0.22, 1, 0.36, 1),
-              filter 120ms ease,
-              opacity 130ms ease,
-              box-shadow 150ms ease,
-              background-color 150ms ease,
-              border-color 150ms ease,
-              color 150ms ease;
+  transition:
+    opacity 130ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
 }
 
-:where(button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"]), input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled)):active,
-.ut-pressed {
-  scale: 0.95 !important;
-  filter: brightness(0.9) !important;
+:where(button:not(:disabled), input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled)):active {
+  opacity: 0.9;
 }
 
 .ut-navigating {
@@ -469,7 +459,8 @@ input[type="number"] {
   position: absolute;
   top: -16px;
   border-radius: 9999px;
-  background: rgba(226, 241, 255, 0.72);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 0%, rgba(224, 242, 254, 0.65) 70%, transparent 100%);
+  box-shadow: 0 0 4px rgba(224, 242, 254, 0.45);
   animation-name: utSnowFall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;

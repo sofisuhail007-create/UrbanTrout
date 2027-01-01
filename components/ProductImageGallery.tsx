@@ -52,7 +52,7 @@ export default function ProductImageGallery({
       >
         <Image
           key={current.src}
-          className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+          className="object-cover"
           src={current.src}
           alt={current.alt}
           fill
@@ -100,8 +100,7 @@ export default function ProductImageGallery({
                 key={badge}
                 style={{
                   padding: "4px 11px",
-                  background: "rgba(16,33,44,0.88)",
-                  backdropFilter: "blur(12px)",
+                  background: "#0d1f2a",
                   borderRadius: "6px",
                   border: "1px solid rgba(114,221,253,0.25)",
                   fontFamily: '"Inter", sans-serif',

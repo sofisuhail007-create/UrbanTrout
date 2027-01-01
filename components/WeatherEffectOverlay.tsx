@@ -9,32 +9,32 @@ interface WeatherEffectOverlayProps {
 }
 
 /**
- * Full-screen, minimal ambient rain / snow effect shown during weather holds.
- * Intentionally sparse and slow so page text and interactive items stay clear.
+ * Full-screen, non-blocking ambient rain / snow effect shown during weather holds.
+ * Balanced visibility and calm fall cadence for both mobile and desktop screens.
  */
 export default function WeatherEffectOverlay({ active, condition }: WeatherEffectOverlayProps) {
   const rainDrops = useMemo(
     () =>
-      Array.from({ length: 16 }, (_, i) => ({
+      Array.from({ length: 24 }, (_, i) => ({
         id: i,
-        left: `${((i * 29.3) % 98).toFixed(2)}%`,
-        delay: `${-((i * 0.65) % 4.0).toFixed(2)}s`,
-        duration: `${(1.35 + ((i * 17) % 8) * 0.08).toFixed(2)}s`,
-        height: `${14 + ((i * 11) % 12)}px`,
-        opacity: (0.14 + ((i * 7) % 4) * 0.04).toFixed(2),
+        left: `${((i * 23.7 + 3) % 98).toFixed(2)}%`,
+        delay: `${-((i * 0.45) % 3.0).toFixed(2)}s`,
+        duration: `${(1.1 + ((i * 17) % 8) * 0.06).toFixed(2)}s`,
+        height: `${16 + ((i * 13) % 14)}px`,
+        opacity: (0.24 + ((i * 7) % 4) * 0.07).toFixed(2),
       })),
     []
   );
 
   const snowFlakes = useMemo(
     () =>
-      Array.from({ length: 10 }, (_, i) => ({
+      Array.from({ length: 28 }, (_, i) => ({
         id: i,
-        left: `${((i * 31.7 + 7) % 96).toFixed(2)}%`,
-        delay: `${-((i * 2.1) % 14.0).toFixed(2)}s`,
-        duration: `${(16 + ((i * 7) % 10)).toFixed(2)}s`,
-        size: `${2.5 + ((i * 3) % 3) * 0.8}px`,
-        opacity: (0.18 + ((i * 5) % 4) * 0.045).toFixed(2),
+        left: `${((i * 27.3 + 4) % 97).toFixed(2)}%`,
+        delay: `${-((i * 0.9) % 10.0).toFixed(2)}s`,
+        duration: `${(9 + ((i * 11) % 6) * 0.9).toFixed(2)}s`,
+        size: `${4.5 + ((i * 5) % 4)}px`,
+        opacity: (0.55 + ((i * 7) % 4) * 0.08).toFixed(2),
       })),
     []
   );

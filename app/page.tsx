@@ -293,7 +293,7 @@ export default async function HomePage() {
         {/* Hero Content */}
         <div style={{ position: "relative", zIndex: 10, textAlign: "center", padding: "0 1.5rem", maxWidth: "940px", margin: "0 auto" }}>
           {/* Dynamic Weather / Open Hours Status Eyebrow */}
-          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-950/75 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-4 backdrop-blur-md">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-[#061f2b] border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-4">
             <span
               className={`w-2 h-2 rounded-full animate-pulse ${
                 weatherPolicy.deliveriesPaused
@@ -369,7 +369,7 @@ export default async function HomePage() {
 
           {/* Snow / Ops Pause Alert Banner */}
           {weatherPolicy.deliveriesPaused && (
-            <div className="max-w-2xl mx-auto mb-6 p-4 rounded-2xl bg-rose-950/45 border border-rose-400/45 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-md">
+            <div className="max-w-2xl mx-auto mb-6 p-4 rounded-2xl bg-[#1f0b12] border border-rose-400/45 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                 <strong className="text-rose-300 block font-['Space_Grotesk'] text-sm mb-0.5">
                   {weatherPolicy.mode === "snow_halt"
@@ -394,7 +394,7 @@ export default async function HomePage() {
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "1rem" }}>
             <Link
               href={weatherPolicy.deliveriesPaused ? "/shop" : "/shop/gutted-trout"}
-              className="hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer select-none"
+              className="transition-colors duration-200 cursor-pointer select-none"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -423,21 +423,20 @@ export default async function HomePage() {
               href={whatsappOrderUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer select-none"
+              className="transition-colors duration-200 cursor-pointer select-none"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "8px",
                 padding: "15px 30px",
                 borderRadius: "12px",
-                background: "rgba(37, 211, 102, 0.12)",
+                background: "#09261b",
                 border: "1px solid rgba(37, 211, 102, 0.4)",
                 color: "#4ade80",
                 fontFamily: '"Space Grotesk", sans-serif',
                 fontWeight: 700,
                 fontSize: "0.95rem",
                 textDecoration: "none",
-                backdropFilter: "blur(8px)",
               }}
             >
               <span>Order on WhatsApp ⚡</span>
@@ -456,9 +455,8 @@ export default async function HomePage() {
                 fontWeight: 600,
                 fontSize: "0.95rem",
                 textDecoration: "none",
-                background: "rgba(255,255,255,0.03)",
-                backdropFilter: "blur(8px)",
-                transition: "all 0.3s",
+                background: "#071824",
+                transition: "border-color 0.2s, background-color 0.2s",
               }}
             >
               About Our Farm
@@ -557,7 +555,7 @@ export default async function HomePage() {
           </div>
 
           {/* Responsive Comparison Table */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950/70 shadow-2xl backdrop-blur-md">
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#051018] shadow-2xl">
             <table className="w-full text-left text-xs md:text-sm border-collapse min-w-[700px]">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-900/80">
@@ -804,7 +802,7 @@ export default async function HomePage() {
                 fill
                 unoptimized
                 sizes="(max-width: 768px) 100vw, 1200px"
-                className="object-cover opacity-20 group-hover:scale-105 transition-transform duration-700 pointer-events-none"
+                className="object-cover opacity-20 pointer-events-none"
               />
               <div className="relative z-10">
                 <svg className="w-9 h-9 text-[#72ddfd] mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">

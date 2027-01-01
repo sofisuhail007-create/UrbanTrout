@@ -140,9 +140,9 @@ export default function ProductCard({
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {/* Category / Form factor badge */}
             <span
-              className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md whitespace-nowrap"
+              className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap"
               style={{
-                background: "rgba(114,221,253,0.14)",
+                background: "#09212f",
                 border: "1px solid rgba(114,221,253,0.35)",
                 color: "#72ddfd",
                 fontFamily: '"Inter", sans-serif',
@@ -154,13 +154,12 @@ export default function ProductCard({
             {/* Promotional Discount Badge */}
             {hasDiscount && (
               <span
-                className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-md whitespace-nowrap"
+                className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap"
                 style={{
-                  background: "rgba(34,197,94,0.25)",
+                  background: "#092e20",
                   border: "1px solid rgba(74,222,128,0.55)",
                   color: "#4ade80",
                   fontFamily: '"Space Grotesk", sans-serif',
-                  boxShadow: "0 0 12px rgba(74, 222, 128, 0.25)",
                 }}
               >
                 {discountPercent}% OFF
