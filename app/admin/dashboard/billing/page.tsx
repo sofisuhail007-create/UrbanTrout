@@ -5688,24 +5688,24 @@ Helpline: +91 84910 06127`;
           <SharedModalSurface
             originKey="billing-qr-modal"
             onClick={(e) => e.stopPropagation()}
-            className="bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border-2 border-emerald-500/40 rounded-3xl p-4 sm:p-6 max-w-2xl w-full text-center space-y-4 shadow-2xl shadow-emerald-950/80 cursor-default my-auto max-h-[90dvh] overflow-y-auto overscroll-contain"
+            className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden text-left shadow-2xl shadow-black/80 cursor-default"
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-[#222222]/80 pb-3">
-              <div className="flex items-center gap-2.5 text-left">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-xl shadow-inner">
-                  🐟
+            {/* Sticky Modal Header */}
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-left min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-xl">qr_code_2</span>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm sm:text-base font-black text-white tracking-wide" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                       URBAN TROUT
                     </span>
-                    <span className="text-[9px] uppercase font-mono font-bold tracking-widest px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      {paymentMethod === "HdfcUpi" ? "HDFC Bank SmartHub Vyapar • Soundbox" : paymentMethod === "JkBankSoundbox" ? `Instant UPI QR • ${terminalId}` : "BharatQR"}
+                    <span className="text-[9.5px] uppercase font-mono font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      {paymentMethod === "HdfcUpi" ? "HDFC SmartHub Vyapar • Soundbox" : paymentMethod === "JkBankSoundbox" ? `Instant UPI QR • ${terminalId}` : "Cashfree Instant UPI"}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 font-mono">
+                  <p className="text-[11px] text-slate-400 font-mono truncate">
                     Fresh Himalayan Rainbow Trout • Customer Scan Screen
                   </p>
                 </div>
@@ -5715,11 +5715,13 @@ Helpline: +91 84910 06127`;
                 type="button"
                 onClick={() => setEnlargeQrModal(false)}
                 title="Close (Esc)"
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center cursor-pointer shrink-0"
               >
-                <span className="material-symbols-outlined text-base">close</span>
+                <span className="material-symbols-outlined text-lg">close</span>
               </button>
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
 
             {(soundboxPaid || cfPaid || hdfcPaid) ? (
               /* ─── PAYMENT CONFIRMED CELEBRATION VIEW INSIDE MODAL ─── */
@@ -5795,33 +5797,40 @@ Helpline: +91 84910 06127`;
                 </div>
               </div>
             ) : (
-              /* ─── ACTIVE PAYMENT PRESENTATION (TWO COLUMN ON DESKTOP, QR FIRST ON MOBILE) ─── */
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left items-start">
-                {/* ─── LEFT COLUMN: TOTAL AMOUNT & FISH DETAILS (Order 2 on mobile, Order 1 on Desktop) ─── */}
-                <div className="space-y-3 order-2 md:order-1">
+              /* ─── ACTIVE PAYMENT PRESENTATION (SPACIOUS 12-COL SPLIT, QR FIRST ON MOBILE) ─── */
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 text-left items-center">
+                {/* ─── LEFT COLUMN (7 Cols): TOTAL PAYABLE & CLEAR DISCOUNT BREAKDOWN ─── */}
+                <div className="md:col-span-7 space-y-3.5 order-2 md:order-1">
                   {/* Hero Amount Banner */}
-                  <div className="rounded-2xl bg-gradient-to-b from-slate-950 to-slate-900 border border-emerald-500/40 p-4 text-center space-y-1.5 shadow-lg shadow-emerald-950/40">
-                    <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-slate-400 block">
-                      Total Payable Amount
-                    </span>
-                    <div className="flex items-baseline justify-center gap-2.5 flex-wrap">
-                      {totalDiscountSaved > 0 && (
-                        <span className="text-lg sm:text-xl font-bold text-slate-500 line-through font-mono">
-                          ₹{standardBillTotal.toLocaleString("en-IN")}
-                        </span>
-                      )}
-                      <div className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono tracking-tight">
-                        ₹{grandTotal.toLocaleString("en-IN")}.00
+                  <div className="rounded-2xl bg-slate-950/90 border border-emerald-500/35 p-4 sm:p-5 space-y-2.5 shadow-lg shadow-emerald-950/30">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-slate-400">
+                        Total Payable Amount
+                      </span>
+                      <div className="inline-flex items-center gap-1.5 text-[10px] text-emerald-300 font-mono">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>Locked to counter scale</span>
                       </div>
                     </div>
-                    {totalDiscountSaved > 0 && (
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-[11px] text-amber-200 font-mono font-bold">
-                        <span>You Saved ₹{totalDiscountSaved.toLocaleString("en-IN")} ({discountPctSaved}% Discount)</span>
+
+                    <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                      <div className="flex items-baseline gap-2.5">
+                        <div className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono tracking-tight tabular-nums">
+                          ₹{grandTotal.toLocaleString("en-IN")}.00
+                        </div>
+                        {totalDiscountSaved > 0 && (
+                          <span className="text-base sm:text-lg font-bold text-slate-500 line-through font-mono tabular-nums">
+                            ₹{standardBillTotal.toLocaleString("en-IN")}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-300 font-mono">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Locked directly to counter scale</span>
+
+                      {totalDiscountSaved > 0 && (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200 font-mono font-bold">
+                          <span className="material-symbols-outlined text-sm text-amber-300">sell</span>
+                          <span>You Saved ₹{totalDiscountSaved.toLocaleString("en-IN")} ({discountPctSaved}% Off)</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -5842,13 +5851,13 @@ Helpline: +91 84910 06127`;
                         const { stdRate, perKgOff, stdTotal, saved } = getItemDiscountMeta(singleItem);
 
                         return (
-                          <div className="rounded-2xl bg-black/80 border border-emerald-500/30 p-3.5 space-y-3">
-                            <div className="flex items-center justify-between pb-2 border-b border-[#222222]">
-                              <div>
-                                <h4 className="text-sm font-bold text-white leading-tight" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                          <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                              <div className="min-w-0">
+                                <h4 className="text-sm sm:text-base font-bold text-white leading-tight truncate" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                                   {fishTypeName}
                                 </h4>
-                                <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                <p className="text-[11px] text-slate-400 font-mono mt-0.5">
                                   {isGutted
                                     ? "Hygienically gutted • Gills & entrails cleaned"
                                     : isWhole
@@ -5857,63 +5866,65 @@ Helpline: +91 84910 06127`;
                                 </p>
                               </div>
                               {isGutted ? (
-                                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9.5px] font-extrabold uppercase font-mono tracking-wider">
-                                  ✨ Gutted
+                                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold uppercase font-mono tracking-wider shrink-0">
+                                  Gutted
                                 </span>
                               ) : isWhole ? (
-                                <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[9.5px] font-extrabold uppercase font-mono tracking-wider">
-                                  🌊 Whole
+                                <span className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 text-[10px] font-bold uppercase font-mono tracking-wider shrink-0">
+                                  Whole
                                 </span>
                               ) : (
-                                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[9.5px] font-bold">
+                                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold shrink-0">
                                   Fresh
                                 </span>
                               )}
                             </div>
 
-                            {/* 3 Metric Pillars */}
-                            <div className="grid grid-cols-3 gap-1.5 text-center">
-                              <div className="p-2 rounded-xl bg-[#0a0a0a] border border-[#222222]">
-                                <span className="text-[8.5px] uppercase font-mono text-slate-400 block">Type</span>
-                                <span className="text-xs sm:text-sm font-black text-slate-100 block truncate mt-0.5">
+                            {/* 3 Clean Spacious Metric Tiles */}
+                            <div className="grid grid-cols-3 gap-2.5 text-center">
+                              <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                                <span className="text-[9.5px] uppercase font-mono text-slate-400 block">Type</span>
+                                <span className="text-sm font-black text-slate-100 block mt-0.5">
                                   {isGutted ? "Gutted" : isWhole ? "Whole" : "Trout"}
                                 </span>
-                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">
+                                <span className="text-[9.5px] text-slate-500 font-mono block mt-0.5">
                                   {isGutted ? "100% Meat" : "Harvested"}
                                 </span>
                               </div>
 
-                              <div className="p-2 rounded-xl bg-[#0a0a0a] border border-[#222222]">
-                                <span className="text-[8.5px] uppercase font-mono text-slate-400 block">Weight</span>
-                                <span className="text-xs sm:text-sm font-black text-white font-mono block mt-0.5">
+                              <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                                <span className="text-[9.5px] uppercase font-mono text-slate-400 block">Weight</span>
+                                <span className="text-sm font-black text-white font-mono tabular-nums block mt-0.5">
                                   {singleItem.weightKg.toFixed(2)} Kg
                                 </span>
-                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">Scale Net</span>
+                                <span className="text-[9.5px] text-slate-500 font-mono block mt-0.5">Scale Net</span>
                               </div>
 
-                              <div className={`p-2 rounded-xl border ${perKgOff > 0 ? "bg-amber-950/30 border-amber-500/40" : "bg-emerald-950/30 border-emerald-500/30"}`}>
-                                <span className={`text-[8.5px] uppercase font-mono block ${perKgOff > 0 ? "text-amber-300" : "text-emerald-300"}`}>
-                                  {perKgOff > 0 ? "Discounted Rate" : "Rate Given"}
+                              <div className={`p-2.5 rounded-xl border ${perKgOff > 0 ? "bg-amber-950/25 border-amber-500/40" : "bg-emerald-950/25 border-emerald-500/35"}`}>
+                                <span className={`text-[9.5px] uppercase font-mono block ${perKgOff > 0 ? "text-amber-300" : "text-emerald-300"}`}>
+                                  {perKgOff > 0 ? "Deal Rate" : "Rate Given"}
                                 </span>
-                                <span className="text-xs sm:text-sm font-black text-emerald-400 font-mono block mt-0.5">
+                                <div className="flex items-baseline justify-center gap-1 mt-0.5 whitespace-nowrap">
                                   {perKgOff > 0 && (
-                                    <span className="text-[10px] font-normal text-slate-500 line-through mr-1">
+                                    <span className="text-[11px] font-normal text-slate-500 line-through font-mono">
                                       ₹{stdRate}
                                     </span>
                                   )}
-                                  ₹{singleItem.pricePerKg} <span className="text-[9px] font-normal text-slate-400">/Kg</span>
-                                </span>
-                                <span className={`text-[8px] font-mono block mt-0.5 ${perKgOff > 0 ? "text-amber-300 font-bold" : "text-emerald-300/80"}`}>
-                                  {perKgOff > 0 ? `-₹${perKgOff}/Kg Off` : "Rate / Kg"}
+                                  <span className="text-sm font-black text-emerald-400 font-mono tabular-nums">
+                                    ₹{singleItem.pricePerKg}/Kg
+                                  </span>
+                                </div>
+                                <span className={`text-[9.5px] font-mono block mt-0.5 ${perKgOff > 0 ? "text-amber-300 font-bold" : "text-emerald-400/80"}`}>
+                                  {perKgOff > 0 ? `-₹${perKgOff}/Kg Off` : "Standard"}
                                 </span>
                               </div>
                             </div>
 
-                            {/* Equation calculation */}
-                            <div className="px-3 py-2 rounded-xl bg-[#0a0a0a]/60 border border-[#222222]/80 space-y-1 text-xs font-mono">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-400 text-[11px]">Breakdown:</span>
-                                <span className="text-slate-200">
+                            {/* Clean Single-Line Breakdown Rows */}
+                            <div className="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs font-mono">
+                              <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                                <span className="text-slate-400">Calculation:</span>
+                                <span className="text-slate-200 tabular-nums">
                                   {singleItem.weightKg.toFixed(2)} Kg × ₹{singleItem.pricePerKg}/Kg ={" "}
                                   {saved > 0 && (
                                     <span className="text-slate-500 line-through mr-1.5 font-normal">
@@ -5924,9 +5935,9 @@ Helpline: +91 84910 06127`;
                                 </span>
                               </div>
                               {saved > 0 && (
-                                <div className="flex items-center justify-between text-[10.5px] pt-1 border-t border-[#222222]/60 text-amber-300 font-bold">
-                                  <span>Special Counter Discount (-₹{perKgOff}/Kg):</span>
-                                  <span>Saved ₹{saved.toLocaleString("en-IN")}</span>
+                                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-amber-300 font-bold whitespace-nowrap">
+                                  <span>Special Counter Discount (-₹{perKgOff}/Kg)</span>
+                                  <span className="text-emerald-300">Saved ₹{saved.toLocaleString("en-IN")}</span>
                                 </div>
                               )}
                             </div>
@@ -5983,29 +5994,18 @@ Helpline: +91 84910 06127`;
 
                   {/* Customer information chip if available */}
                   {customerName && (
-                    <div className="px-3 py-2 rounded-xl bg-black/60 border border-[#222222] text-[11px] font-mono text-slate-300 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span>👤</span>
+                    <div className="px-3.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-mono text-slate-300 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className="material-symbols-outlined text-sm text-cyan-400">person</span>
                         <span>Billed to: <strong className="text-white">{customerName}</strong></span>
                       </span>
-                      {customerPhone && <span className="text-slate-400">📞 {customerPhone}</span>}
+                      {customerPhone && <span className="text-slate-400 shrink-0">{customerPhone}</span>}
                     </div>
                   )}
-
-                  {/* Modal Actions */}
-                  <div className="pt-2 flex flex-col sm:flex-row gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEnlargeQrModal(false)}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
-                    >
-                      Back to POS (Esc)
-                    </button>
-                  </div>
                 </div>
 
-                {/* ─── RIGHT COLUMN: CRISP SMART UPI QR CODE & APPS (Order 1 on mobile, Order 2 on Desktop) ─── */}
-                <div className="flex flex-col items-center space-y-2.5 order-1 md:order-2">
+                {/* ─── RIGHT COLUMN (5 Cols): CRISP SMART UPI QR CODE & APPS (Order 1 on mobile, Order 2 on Desktop) ─── */}
+                <div className="md:col-span-5 flex flex-col items-center space-y-3 order-1 md:order-2">
                   {/* Giant QR Box (Direct Counter VPA) or 1-Tap Cashfree Link */}
                   <div className="w-56 h-56 sm:w-64 sm:h-64 bg-white border-2 border-emerald-400 rounded-3xl shadow-2xl overflow-hidden relative flex items-center justify-center p-3">
                     {paymentMethod === "CashfreeQR" && cfPosShortUrl ? (
@@ -6078,6 +6078,21 @@ Helpline: +91 84910 06127`;
                 </div>
               </div>
             )}
+            </div>
+
+            {/* Sticky Full-Width Footer */}
+            <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-3">
+              <span className="text-[11px] text-slate-500 font-mono truncate">
+                Urban Trout Aquaculture · Instant Counter Checkout
+              </span>
+              <button
+                type="button"
+                onClick={() => setEnlargeQrModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+              >
+                Back to POS (Esc)
+              </button>
+            </div>
           </SharedModalSurface>
         </div>
       )}
