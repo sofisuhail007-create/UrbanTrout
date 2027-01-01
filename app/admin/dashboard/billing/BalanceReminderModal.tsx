@@ -1,15 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import type { CustomerBalanceRecord } from "@/app/api/customer-balance/route";
 import { adminFetch } from "@/lib/adminClient";
-import {
-  GlidingTabBar,
-  HoldToConfirmButton,
-  ProgressActionButton,
-  RollingNumber,
-  SharedModalSurface,
-} from "@/components/ui/MotionPrimitives";
 
 interface BalanceReminderModalProps {
   isOpen: boolean;
@@ -20,26 +14,9 @@ interface BalanceReminderModalProps {
   initialTab?: "remind" | "settle";
 }
 
-function formatSafeDate(dateStr?: string | null): string {
-  if (!dateStr) return "Recently";
-  const d = new Date(dateStr);
-  if (!isNaN(d.getTime())) {
-    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  }
-  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) {
-    const [, y, m, day] = match;
-    const fallback = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(day, 10));
-    if (!isNaN(fallback.getTime())) {
-      return fallback.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-    }
-  }
-  return dateStr;
-}
-
 function playSuccessChime() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
@@ -65,133 +42,128 @@ function playSuccessChime() {
   } catch (_) {}
 }
 
-type NoticeState = {
-  tone: "success" | "info" | "error";
-  text: string;
-} | null;
-
-const PAYMENT_METHODS = [
-  { id: "HDFC Bank Online", label: "HDFC Bank", sub: "SmartHub / UPI", icon: "account_balance" },
-  { id: "Cash at Counter", label: "Cash", sub: "Counter Drawer", icon: "payments" },
-  { id: "JK Bank Online", label: "JK Bank", sub: "mPay / Transfer", icon: "assured_workload" },
-  { id: "Cashfree Online", label: "Cashfree", sub: "Online / Link", icon: "qr_code_2" },
-] as const;
+function formatSafeDate(dateStr?: string | null): string {
+  if (!dateStr) return new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const d = new Date(dateStr);
+  if (!isNaN(d.getTime())) {
+    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const [, y, m, day] = match;
+    const fallback = new Date(parseInt(y), parseInt(m) - 1, parseInt(day));
+    if (!isNaN(fallback.getTime())) {
+      return fallback.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    }
+  }
+  return dateStr;
+}
 
 export default function BalanceReminderModal({
   isOpen,
   onClose,
   record,
   onBalanceUpdated,
-  initialTab = "settle",
+  initialTab,
 }: BalanceReminderModalProps) {
-  const [activeTab, setActiveTab] = useState<"remind" | "settle">(initialTab);
-  const [paymentLink, setPaymentLink] = useState("");
-  const [paymentLinkId, setPaymentLinkId] = useState("");
+  // Tabs: "remind" (WhatsApp link) | "settle" (Cash / Waiver)
+  const [activeTab, setActiveTab] = useState<"remind" | "settle">("settle");
+
+  // Cashfree Payment Link State
+  const [paymentLink, setPaymentLink] = useState<string>("");
+  const [paymentLinkId, setPaymentLinkId] = useState<string>("");
   const [generatingLink, setGeneratingLink] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [expiringLink, setExpiringLink] = useState(false);
-  const [gatewayPaid, setGatewayPaid] = useState(false);
-  const [gatewayStatus, setGatewayStatus] = useState("created");
-
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentMode, setPaymentMode] = useState("HDFC Bank Online");
-  const [settlementNote, setSettlementNote] = useState("");
-  const [waiverReason, setWaiverReason] = useState("Uncollectible debt / Courtesy concession loss");
-  const [settling, setSettling] = useState(false);
-  const [isFinalSettlement, setIsFinalSettlement] = useState(false);
-  const [partialPaidSuccess, setPartialPaidSuccess] = useState<{ remainingBalance: number } | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [msgCopied, setMsgCopied] = useState(false);
-  const [notice, setNotice] = useState<NoticeState>(null);
+  const [gatewayPaid, setGatewayPaid] = useState(false);
+  const [gatewayStatus, setGatewayStatus] = useState<string>("pending");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Settlement Form State
+  const [paymentAmount, setPaymentAmount] = useState<string>("");
+  const [paymentMode, setPaymentMode] = useState<string>("HDFC Bank Online");
+  const [settlementNote, setSettlementNote] = useState<string>("");
+  const [settling, setSettling] = useState(false);
+  const [partialPaidSuccess, setPartialPaidSuccess] = useState<{ remainingBalance: number } | null>(null);
+  const [isFinalSettlement, setIsFinalSettlement] = useState<boolean>(false);
+
+  // Auto-generation tracker
+  const autoGeneratedForRef = useRef<string | null>(null);
+
+  // Reset and load / auto-generate link when record changes
   useEffect(() => {
-    if (isOpen && record) {
-      setActiveTab(initialTab);
-      const existingUrl = record.payment_link_url || record.razorpay_payment_link_url || "";
-      const existingId = record.payment_link_id || record.razorpay_payment_link_id || "";
-      setPaymentLink(existingUrl);
-      setPaymentLinkId(existingId);
-      setPaymentAmount(record.balance_amount.toString());
-      setPaymentMode("HDFC Bank Online");
+    if (record && isOpen) {
+      setPaymentAmount((record.balance_amount ?? 0).toString());
       setSettlementNote("");
-      setWaiverReason("Uncollectible debt / Courtesy concession loss");
-      setIsFinalSettlement(false);
+      setGatewayPaid(record.status === "settled");
+      setErrorMessage(null);
+      setActiveTab(initialTab || (record.balance_amount > 0 ? "settle" : "remind"));
+      setPaymentMode("HDFC Bank Online");
       setPartialPaidSuccess(null);
-      setGatewayPaid(false);
-      setGatewayStatus(existingId ? "created" : "none");
-      setNotice(null);
+      setIsFinalSettlement(false);
 
-      if (initialTab === "remind" && !existingUrl && record.balance_amount > 0) {
-        void handleGeneratePaymentLink(record);
+      const savedLinkUrl = record.payment_link_url || record.razorpay_payment_link_url;
+      const savedLinkId = record.payment_link_id || record.razorpay_payment_link_id;
+      if (savedLinkUrl) {
+        setPaymentLink(savedLinkUrl);
+        setPaymentLinkId(savedLinkId || "");
+        setGatewayStatus("created");
+      } else {
+        setPaymentLink("");
+        setPaymentLinkId("");
+        setGatewayStatus("pending");
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, record, initialTab]);
+  }, [record, isOpen, initialTab]);
 
-  // Escape key close
+  // Poll Cashfree Payment Link status while modal is open (HOOK MUST REMAIN UNCONDITIONAL AT COMPONENT ROOT)
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [isOpen, onClose]);
+    if (!isOpen || !record || !paymentLinkId || gatewayPaid || record.balance_amount <= 0) return;
 
-  // Auto-generate Cashfree link when switching to remind tab without an active link
-  useEffect(() => {
-    if (isOpen && record && activeTab === "remind" && !paymentLink && !generatingLink && record.balance_amount > 0) {
-      void handleGeneratePaymentLink(record);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
-
-  // Background polling every 4s when Payment Link is active
-  useEffect(() => {
-    if (!isOpen || activeTab !== "remind" || !paymentLinkId || gatewayPaid || !record) return;
-
-    const timer = setInterval(async () => {
+    const interval = setInterval(async () => {
       try {
         const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
         const data = await res.json();
-        if (data?.success && (data.paid || data.status === "paid")) {
-          clearInterval(timer);
-          setGatewayPaid(true);
-          setGatewayStatus("paid");
-          playSuccessChime();
+        if (data?.success) {
+          if (data.paid || data.status === "paid") {
+            setGatewayPaid(true);
+            setGatewayStatus("paid");
+            playSuccessChime();
+            clearInterval(interval);
 
-          await adminFetch("/api/customer-balance", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: record.id,
-              action: "RECORD_PAYMENT",
-              amountReceived: record.balance_amount,
-              paymentMethod: "Cashfree Link (Verified)",
-              settlementNote: `Paid in full via Cashfree Payment Link (${data.payment?.id || paymentLinkId})`,
-            }),
-          });
+            // Record settled in API
+            await adminFetch("/api/customer-balance", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: record.id,
+                action: "RECORD_PAYMENT",
+                amountReceived: record.balance_amount,
+                paymentMethod: "Cashfree Link (Verified)",
+                settlementNote: `Paid in full via Cashfree Payment Link (${data.payment?.id || paymentLinkId})`,
+              }),
+            });
 
-          setNotice({
-            tone: "success",
-            text: `Payment confirmed via Cashfree (Rs. ${(Number(record.balance_amount) || 0).toLocaleString("en-IN")}). Ledger updated.`,
-          });
-          if (onBalanceUpdated) onBalanceUpdated();
-        } else if (data?.status) {
-          setGatewayStatus(data.status);
+            if (onBalanceUpdated) onBalanceUpdated();
+          } else if (data.status) {
+            setGatewayStatus(data.status);
+          }
         }
       } catch (_) {}
     }, 4000);
 
-    return () => clearInterval(timer);
-  }, [isOpen, activeTab, paymentLinkId, gatewayPaid, record, onBalanceUpdated]);
+    return () => clearInterval(interval);
+  }, [isOpen, record?.id, record?.balance_amount, paymentLinkId, gatewayPaid, onBalanceUpdated]);
 
-  const handleGeneratePaymentLink = async (currentRecord?: CustomerBalanceRecord) => {
+  // 1. Generate Cashfree Payment Link
+  const handleGeneratePaymentLink = async (currentRecord?: CustomerBalanceRecord | null) => {
     const rec = currentRecord || record;
     if (!rec || rec.balance_amount <= 0) return null;
 
     setGeneratingLink(true);
-    setNotice(null);
+    setErrorMessage(null);
     try {
       const cleanPhone = (rec.customer_phone || "").replace(/\D/g, "").slice(-10);
       const res = await adminFetch("/api/cashfree/payment-link", {
@@ -211,43 +183,45 @@ export default function BalanceReminderModal({
       const createdUrl = data?.branded_url || data?.short_url || data?.paymentLink?.short_url;
       const createdId = data?.id || data?.paymentLink?.id;
       if (data?.success && createdUrl) {
-        setPaymentLink(createdUrl);
-        setPaymentLinkId(createdId);
+        const linkUrl = createdUrl;
+        const linkId = createdId;
+        setPaymentLink(linkUrl);
+        setPaymentLinkId(linkId);
         setGatewayStatus("created");
 
+        // Sync to API
         await adminFetch("/api/customer-balance", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: rec.id,
             action: "UPDATE_LINKS",
-            paymentLinkId: createdId,
-            paymentLinkUrl: createdUrl,
-            razorpayPaymentLinkId: createdId,
-            razorpayPaymentLinkUrl: createdUrl,
+            paymentLinkId: linkId,
+            paymentLinkUrl: linkUrl,
+            razorpayPaymentLinkId: linkId,
+            razorpayPaymentLinkUrl: linkUrl,
           }),
         });
 
         if (onBalanceUpdated) onBalanceUpdated();
-        return createdUrl;
+        return linkUrl;
       } else {
-        setNotice({ tone: "error", text: data?.error || "Failed to generate Cashfree Payment Link." });
+        setErrorMessage(data?.error || "Failed to generate Cashfree Payment Link");
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to generate Cashfree Payment Link.";
-      setNotice({ tone: "error", text: msg });
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Failed to generate Cashfree Payment Link");
     } finally {
       setGeneratingLink(false);
     }
     return null;
   };
 
+  // Early return strictly AFTER all hooks have executed
   if (!isOpen || !record) return null;
 
   const cleanPhone = (record.customer_phone || "").replace(/\D/g, "").slice(-10);
-  const parsedPartialAmount = parseFloat(paymentAmount) || 0;
-  const remainingAfterPartial = Math.max(0, record.balance_amount - parsedPartialAmount);
 
+  // Generate polite automated WhatsApp message (100% Unicode-safe, no emojis)
   const generateWhatsAppMessage = (directPayLink?: string) => {
     const link = directPayLink || paymentLink;
     const paySection = link
@@ -281,6 +255,7 @@ Warm regards,
 Helpline: +91 84910 06127`;
   };
 
+  // 2. Open WhatsApp with prefilled polite system reminder
   const handleSendWhatsApp = async () => {
     const currentLink = paymentLink;
     const message = generateWhatsAppMessage(currentLink);
@@ -291,6 +266,7 @@ Helpline: +91 84910 06127`;
 
     window.open(url, "_blank");
 
+    // Mark reminder timestamp in API
     try {
       await adminFetch("/api/customer-balance", {
         method: "PATCH",
@@ -304,20 +280,20 @@ Helpline: +91 84910 06127`;
           razorpayPaymentLinkUrl: currentLink,
         }),
       });
-      setNotice({ tone: "success", text: "WhatsApp reminder opened and logged to ledger." });
       if (onBalanceUpdated) onBalanceUpdated();
     } catch (_) {}
   };
 
+  // 3. Manually check status now (like in WhatsApp ordering system)
   const handleCheckStatusNow = async () => {
     if (!paymentLinkId) return;
     setCheckingStatus(true);
-    setNotice(null);
+    setErrorMessage(null);
     try {
       const res = await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`);
       const data = await res.json();
       if (!data?.success) {
-        setNotice({ tone: "error", text: data?.error || "Status check failed." });
+        setErrorMessage(data?.error || "Status check failed");
         return;
       }
 
@@ -338,34 +314,33 @@ Helpline: +91 84910 06127`;
           }),
         });
 
-        setNotice({
-          tone: "success",
-          text: `Payment confirmed! Rs. ${(Number(record.balance_amount) || 0).toLocaleString("en-IN")} received from ${record.customer_name}.`,
-        });
         if (onBalanceUpdated) onBalanceUpdated();
+        alert(`🎉 Payment Confirmed! ₹${(Number(record.balance_amount) || 0).toLocaleString("en-IN")} received from ${record.customer_name}. Ledger auto-updated.`);
       } else {
         setGatewayStatus(data.status || "created");
-        setNotice({
-          tone: "info",
-          text: `Not paid yet (Cashfree status: "${data.status || "pending"}").`,
-        });
+        alert(`⏳ Customer has NOT paid yet (Cashfree link status: "${data.status || "pending"}").`);
       }
-    } catch (e: unknown) {
-      setNotice({ tone: "error", text: e instanceof Error ? e.message : "Could not check status." });
+    } catch (e: any) {
+      setErrorMessage(e?.message || "Could not check status");
     } finally {
       setCheckingStatus(false);
     }
   };
 
+  // 4. Expire / Cancel link on Cashfree so customer cannot pay twice
   const handleExpirePaymentLink = async () => {
     if (!paymentLinkId) return;
+    if (!window.confirm(`Cancel & Expire Cashfree link (${paymentLinkId}) so the customer cannot pay it online?`)) {
+      return;
+    }
+
     setExpiringLink(true);
-    setNotice(null);
     try {
       await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
         method: "DELETE",
       });
 
+      // Clear from record in DB
       await adminFetch("/api/customer-balance", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -378,19 +353,20 @@ Helpline: +91 84910 06127`;
       setPaymentLink("");
       setPaymentLinkId("");
       setGatewayStatus("cancelled");
-      setNotice({ tone: "info", text: "Cashfree payment link expired and removed." });
       if (onBalanceUpdated) onBalanceUpdated();
-    } catch (e: unknown) {
-      setNotice({ tone: "error", text: e instanceof Error ? e.message : "Failed to expire link." });
+      alert("Payment link has been cancelled and expired on Cashfree.");
+    } catch (e: any) {
+      alert("Failed to cancel link: " + (e?.message || "Unknown error"));
     } finally {
       setExpiringLink(false);
     }
   };
 
+  // 5. Quick Settle Full Balance (1-Click)
   const handleQuickSettleFull = async (fullAmount: number) => {
     if (!record || fullAmount <= 0) return;
     setSettling(true);
-    setNotice(null);
+    setErrorMessage(null);
     try {
       const res = await adminFetch("/api/customer-balance", {
         method: "PATCH",
@@ -415,21 +391,23 @@ Helpline: +91 84910 06127`;
           } catch (_) {}
         }
         if (onBalanceUpdated) onBalanceUpdated();
+        alert(`🎉 Full Khata Settled! Received ₹${fullAmount.toLocaleString("en-IN")} from ${record.customer_name} via ${paymentMode}. Ledger updated.`);
         onClose();
       } else {
-        setNotice({ tone: "error", text: data?.error || "Failed to settle payment." });
+        alert(data?.error || "Failed to settle payment");
       }
-    } catch (e: unknown) {
-      setNotice({ tone: "error", text: e instanceof Error ? e.message : "Failed to settle payment." });
+    } catch (e: any) {
+      alert(e?.message || "Failed to settle payment");
     } finally {
       setSettling(false);
     }
   };
 
+  // 6. Record Cash/Online Repayment (or Final Settlement with Concession)
   const handleRecordRepayment = async () => {
     const amount = Number(paymentAmount);
     if (isNaN(amount) || amount <= 0) {
-      setNotice({ tone: "error", text: "Enter a valid amount greater than Rs. 0." });
+      alert("Please enter a valid amount greater than ₹0");
       return;
     }
 
@@ -438,7 +416,6 @@ Helpline: +91 84910 06127`;
     const concession = isFinalSettlement && remainingDue > 0 ? remainingDue : 0;
 
     setSettling(true);
-    setNotice(null);
     try {
       const res = await adminFetch("/api/customer-balance", {
         method: "PATCH",
@@ -461,6 +438,7 @@ Helpline: +91 84910 06127`;
       const data = await res.json();
       if (data?.success) {
         playSuccessChime();
+        // If paid in full or final settlement with concession, expire online link
         if (isFinal && paymentLinkId) {
           try {
             await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
@@ -472,29 +450,43 @@ Helpline: +91 84910 06127`;
         if (onBalanceUpdated) onBalanceUpdated();
 
         if (isFinal) {
+          if (concession > 0) {
+            alert(`🎉 Final Settlement Recorded!\n\nReceived ₹${amount.toLocaleString("en-IN")} via ${paymentMode}.\nWaived ₹${concession.toLocaleString("en-IN")} courtesy concession.\nKhata closed in full for ${record.customer_name}.`);
+          } else {
+            alert(`🎉 Full Payment Cleared!\n\nReceived ₹${amount.toLocaleString("en-IN")} from ${record.customer_name} via ${paymentMode}.`);
+          }
           onClose();
         } else {
+          // If partial payment with remaining balance, stay open and show quick next-step actions
           setPartialPaidSuccess({ remainingBalance: remainingDue });
           setPaymentAmount(remainingDue.toString());
           setSettlementNote("");
-          setNotice({
-            tone: "success",
-            text: `Recorded Rs. ${amount.toLocaleString("en-IN")} via ${paymentMode}. Remaining: Rs. ${remainingDue.toLocaleString("en-IN")}.`,
-          });
         }
       } else {
-        setNotice({ tone: "error", text: data?.error || "Failed to record payment." });
+        alert(data?.error || "Failed to record payment");
       }
-    } catch (e: unknown) {
-      setNotice({ tone: "error", text: e instanceof Error ? e.message : "Failed to record payment." });
+    } catch (e: any) {
+      alert(e?.message || "Failed to record payment");
     } finally {
       setSettling(false);
     }
   };
 
+  // 7. Forgive as Courtesy Loss / Bad Debt Waiver (Customer Paid ₹0)
   const handleSettleFinalWaiver = async () => {
+    const confirmed = window.confirm(
+      `⚠️ WARNING: Marking as Courtesy Loss Waiver records that the customer paid ₹0 and forgives the remaining ₹${record.balance_amount} as an uncollectible loss.\n\nOnly use this if customer is NOT paying money.\n\nAre you sure you want to forgive ₹${record.balance_amount} as a loss?`
+    );
+    if (!confirmed) return;
+
+    const reason = window.prompt(
+      `Enter reason for forgiving ₹${record.balance_amount} loss:`,
+      "Uncollectible debt / Courtesy concession loss"
+    );
+
+    if (reason === null) return;
+
     setSettling(true);
-    setNotice(null);
     try {
       const res = await adminFetch("/api/customer-balance", {
         method: "PATCH",
@@ -502,12 +494,13 @@ Helpline: +91 84910 06127`;
         body: JSON.stringify({
           id: record.id,
           action: "SETTLE_FINAL_WAIVER",
-          settlementNote: waiverReason.trim() || "Courtesy concession loss (Paid ₹0)",
+          settlementNote: reason.trim() || "Courtesy concession loss (Paid ₹0)",
         }),
       });
 
       const data = await res.json();
       if (data?.success) {
+        // Expire active payment link on Cashfree
         if (paymentLinkId) {
           try {
             await adminFetch(`/api/cashfree/payment-link?link_id=${encodeURIComponent(paymentLinkId)}`, {
@@ -515,469 +508,174 @@ Helpline: +91 84910 06127`;
             });
           } catch (_) {}
         }
+
         if (onBalanceUpdated) onBalanceUpdated();
+        alert(`Recorded ₹${record.balance_amount} as forgiven loss.`);
         onClose();
       } else {
-        setNotice({ tone: "error", text: data?.error || "Failed to forgive balance." });
+        alert(data?.error || "Failed to settle balance");
       }
-    } catch (e: unknown) {
-      setNotice({ tone: "error", text: e instanceof Error ? e.message : "Failed to forgive balance." });
+    } catch (e: any) {
+      alert(e?.message || "Failed to settle balance");
     } finally {
       setSettling(false);
     }
   };
 
-  const statusBadge =
-    record.status === "settled" || gatewayPaid
-      ? { label: gatewayPaid ? "PAID" : "SETTLED", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" }
-      : record.status === "waived_final"
-      ? { label: "WAIVED", cls: "bg-sky-500/15 text-sky-300 border-sky-500/35" }
-      : { label: "PENDING", cls: "bg-amber-500/15 text-amber-300 border-amber-500/35" };
-
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <SharedModalSurface
-        originKey="khata-modal"
-        role="dialog"
-        aria-modal={true}
-        className="w-full max-w-lg max-h-[86dvh] flex flex-col overflow-hidden bg-[#0A0B0D] border border-white/[0.1] rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.88)]"
-      >
-        {/* 1. Compact Sticky Header */}
-        <div className="shrink-0 px-4 py-3 bg-[#08090B] border-b border-white/[0.08] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                activeTab === "settle"
-                  ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-400"
-                  : "bg-cyan-500/12 border-cyan-500/30 text-cyan-400"
-              }`}
-            >
-              <span className="material-symbols-outlined text-[19px]">
-                {activeTab === "settle" ? "payments" : "link"}
-              </span>
+      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
+        {/* Header */}
+        <div className="shrink-0 p-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 flex items-center justify-center font-bold text-lg">
+              <span className="material-symbols-outlined text-lg">link</span>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3
-                  className="font-bold text-white text-sm sm:text-[15px] leading-tight truncate max-w-[230px] sm:max-w-[270px]"
-                  style={{ fontFamily: '"Space Grotesk", sans-serif' }}
-                >
-                  {record.customer_name}
-                </h3>
-                <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase border ${statusBadge.cls}`}>
-                  {statusBadge.label}
+            <div>
+              <h3 className="font-bold text-white text-base" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                Cashfree Payment Link &amp; Balance Reminder
+              </h3>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="text-slate-400 text-xs font-mono">
+                  Invoice #{record.invoice_id} · {record.customer_name}
                 </span>
-              </div>
-              <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px] font-mono text-zinc-400">
-                <span className="text-zinc-300">#{record.invoice_id}</span>
-                <span className="text-zinc-600">·</span>
-                <span>{cleanPhone ? `+91 ${cleanPhone}` : "No Phone"}</span>
                 <a
                   href={`/invoice/${record.invoice_id}?download=true`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-cyan-500/15 text-zinc-300 hover:text-cyan-300 border border-white/[0.09] hover:border-cyan-500/35 text-[10px] font-semibold inline-flex items-center gap-1 transition-colors"
-                  title="Download Official A4 Tax Invoice PDF"
+                  className="px-2 py-0.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold font-mono transition-all inline-flex items-center gap-1 cursor-pointer"
+                  title="Direct Download Official A4 Tax Invoice PDF"
                 >
-                  <span className="material-symbols-outlined text-[12px]">picture_as_pdf</span>
-                  <span>PDF</span>
+                  <span className="material-symbols-outlined text-xs">picture_as_pdf</span>
+                  <span>A4 PDF</span>
                 </a>
               </div>
             </div>
           </div>
-
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
-            className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors text-sm"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            ✕
           </button>
         </div>
 
-        {/* 2. Compact 3-Metric Ledger Strip */}
-        <div className="shrink-0 px-4 py-2.5 bg-[#0D0F13] border-b border-white/[0.08] grid grid-cols-3 gap-2">
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#12141A] border border-white/[0.06] text-center">
-            <span className="block text-[9.5px] uppercase tracking-wider text-zinc-500 font-semibold">Total Bill</span>
-            <RollingNumber
-              value={Number(record.total_amount) || 0}
-              prefix="₹"
-              className="text-xs sm:text-sm font-bold text-zinc-100 font-mono mt-0.5 block"
-            />
+        {/* Balance Overview Card */}
+        <div className="shrink-0 p-3.5 bg-gradient-to-r from-cyan-950/30 via-slate-900 to-amber-950/20 border-b border-slate-800">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+              <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total Bill</p>
+              <p className="text-sm font-bold text-white font-mono mt-0.5">₹{(Number(record.total_amount) || 0).toLocaleString("en-IN")}</p>
+            </div>
+            <div className="bg-slate-950/60 p-2.5 rounded-xl border border-emerald-500/20">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">Paid So Far</p>
+              <p className="text-sm font-bold text-emerald-300 font-mono mt-0.5">₹{(Number(record.paid_amount) || 0).toLocaleString("en-IN")}</p>
+            </div>
+            <div className="bg-slate-950/80 p-2.5 rounded-xl border border-cyan-500/40 shadow-inner">
+              <p className="text-[10px] uppercase tracking-wider text-cyan-400 font-bold">Remaining Balance</p>
+              <p className="text-base font-extrabold text-cyan-300 font-mono mt-0.5">₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}</p>
+            </div>
           </div>
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#12141A] border border-emerald-500/20 text-center">
-            <span className="block text-[9.5px] uppercase tracking-wider text-emerald-400/80 font-semibold">Paid So Far</span>
-            <RollingNumber
-              value={Number(record.paid_amount) || 0}
-              prefix="₹"
-              className="text-xs sm:text-sm font-bold text-emerald-300 font-mono mt-0.5 block"
-            />
-          </div>
-          <div className="px-2.5 py-1.5 rounded-lg bg-cyan-950/25 border border-cyan-500/35 text-center">
-            <span className="block text-[9.5px] uppercase tracking-wider text-cyan-400 font-semibold">Due Balance</span>
-            <RollingNumber
-              value={gatewayPaid ? 0 : Number(record.balance_amount) || 0}
-              prefix="₹"
-              flashOnChange
-              className="text-xs sm:text-sm font-extrabold text-cyan-300 font-mono mt-0.5 block"
-            />
-          </div>
-        </div>
 
-        {/* 3. Gliding Pill Tab Bar */}
-        <div className="shrink-0 px-4 py-2 bg-[#0A0B0D] border-b border-white/[0.08]">
-          <GlidingTabBar
-            value={activeTab}
-            onChange={(next) => {
-              setNotice(null);
-              setActiveTab(next);
-            }}
-            size="sm"
-            className="w-full flex"
-            tabClassName="flex-1 justify-center"
-            pillClassName={
-              activeTab === "settle"
-                ? "bg-emerald-500/20 border border-emerald-500/45 shadow-[0_2px_10px_rgba(16,185,129,0.2)]"
-                : "bg-cyan-500/20 border border-cyan-500/45 shadow-[0_2px_10px_rgba(6,182,212,0.2)]"
-            }
-            options={[
-              {
-                id: "settle",
-                label: "Settle Khata",
-                icon: <span className="material-symbols-outlined text-[15px]">payments</span>,
-              },
-              {
-                id: "remind",
-                label: "Remind & Cashfree Link",
-                icon: <span className="material-symbols-outlined text-[15px]">link</span>,
-              },
-            ]}
-          />
-        </div>
-
-        {/* 4. Scrollable Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 space-y-3">
-          {notice && (
-            <div
-              className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-                notice.tone === "success"
-                  ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-200"
-                  : notice.tone === "error"
-                  ? "bg-rose-950/40 border-rose-500/40 text-rose-200"
-                  : "bg-cyan-950/40 border-cyan-500/40 text-cyan-200"
-              }`}
-            >
-              <span className="font-mono leading-snug">{notice.text}</span>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                className="text-current/70 hover:text-current shrink-0 cursor-pointer"
-                aria-label="Dismiss message"
+          <div className="flex items-center justify-between text-xs text-slate-400 mt-3 pt-2 border-t border-slate-800/60">
+            <div className="flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-sm text-cyan-400">phone</span>
+              <span className="font-mono text-slate-200">{cleanPhone ? `+91 ${cleanPhone}` : "No Phone"}</span>
+            </div>
+            <div>
+              Status:{" "}
+              <span
+                className={`font-bold px-2 py-0.5 rounded text-[10px] uppercase ${
+                  record.status === "settled" || gatewayPaid
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                    : record.status === "waived_final"
+                    ? "bg-blue-500/20 text-blue-300 border border-blue-500/40"
+                    : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                }`}
               >
-                <span className="material-symbols-outlined text-[15px]">close</span>
-              </button>
+                {gatewayPaid ? "PAID ✓" : record.status === "waived_final" ? "Waived Final" : record.status}
+              </span>
             </div>
-          )}
+          </div>
+        </div>
 
-          {/* TAB: SETTLE KHATA */}
-          {activeTab === "settle" && (
-            <div className="space-y-3">
-              {partialPaidSuccess ? (
-                <div className="p-4 bg-[#101815] border border-emerald-500/40 rounded-xl space-y-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-[18px]">check_circle</span>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-emerald-300">Part Payment Recorded</p>
-                      <p className="text-[11px] text-zinc-400 font-mono">
-                        Remaining due:{" "}
-                        <span className="text-amber-300 font-bold">
-                          ₹{partialPaidSuccess.remainingBalance.toLocaleString("en-IN")}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPartialPaidSuccess(null);
-                        setActiveTab("remind");
-                      }}
-                      className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">send</span>
-                      <span>
-                        Send Cashfree Payment Link on WhatsApp (₹{partialPaidSuccess.remainingBalance.toLocaleString("en-IN")})
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="w-full py-2 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <span>Done — Collect Remaining Later</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Card 1: 1-Click Full Settlement */}
-                  <div className="p-3.5 rounded-xl bg-[#0E1513] border border-emerald-500/35 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
-                          <span className="material-symbols-outlined text-[18px]">bolt</span>
-                        </div>
-                        <div>
-                          <h4 className="text-xs sm:text-sm font-bold text-white" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                            1-Click Full Settlement
-                          </h4>
-                          <p className="text-[10.5px] text-zinc-400 font-mono">
-                            Clear entire outstanding Khata balance
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="text-[9.5px] uppercase tracking-wider text-zinc-500 block font-mono">Due</span>
-                        <span className="text-base sm:text-lg font-extrabold text-emerald-300 font-mono tabular-nums">
-                          ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    </div>
+        {/* Navigation Tabs */}
+        <div className="shrink-0 flex border-b border-slate-800 bg-slate-950/50 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveTab("remind")}
+            className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+              activeTab === "remind"
+                ? "border-cyan-400 text-cyan-300 bg-cyan-500/10"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <span className="material-symbols-outlined text-sm">chat</span>
+            WhatsApp Cashfree Link
+          </button>
 
-                    <div>
-                      <span className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 font-mono block mb-1.5">
-                        Payment Received Via
-                      </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                        {PAYMENT_METHODS.map((m) => {
-                          const selected = paymentMode === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setPaymentMode(m.id)}
-                              className={`py-2 px-2 rounded-lg text-left transition-all cursor-pointer flex items-center gap-1.5 border ${
-                                selected
-                                  ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/70 shadow-sm"
-                                  : "bg-[#12161A] text-zinc-400 border-white/[0.07] hover:text-zinc-200 hover:border-white/[0.14]"
-                              }`}
-                            >
-                              <span className={`material-symbols-outlined text-[15px] shrink-0 ${selected ? "text-emerald-300" : "text-zinc-500"}`}>
-                                {m.icon}
-                              </span>
-                              <div className="min-w-0">
-                                <span className="block text-[11px] font-bold leading-tight truncate">{m.label}</span>
-                                <span className="block text-[9px] opacity-75 font-mono truncate">{m.sub}</span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("settle")}
+            className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+              activeTab === "settle"
+                ? "border-amber-400 text-amber-300 bg-amber-500/10"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <span className="material-symbols-outlined text-sm">payments</span>
+            Cash Settlement &amp; Waiver
+          </button>
+        </div>
 
-                    <ProgressActionButton
-                      onClick={() => handleQuickSettleFull(record.balance_amount)}
-                      phase={settling ? "loading" : "idle"}
-                      loadingLabel="Settling Khata..."
-                      successLabel="Settled!"
-                      disabled={settling || record.balance_amount <= 0}
-                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-xs sm:text-sm shadow-lg shadow-emerald-950/50 cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">check_circle</span>
-                      <span>
-                        Mark ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} Paid in Full ({paymentMode.replace(" Online", "")})
-                      </span>
-                    </ProgressActionButton>
-                  </div>
-
-                  {/* Card 2: Partial Payment & Concession */}
-                  <div className="p-3.5 rounded-xl bg-[#111317] border border-white/[0.08] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10.5px] font-bold text-zinc-300 uppercase tracking-wider font-mono">
-                        Or Record Partial Payment
-                      </span>
-                      <span className="text-[10.5px] text-amber-400 font-mono font-semibold">
-                        Max ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-zinc-400 font-semibold block mb-1">Amount Received (₹)</label>
-                        <input
-                          type="number"
-                          value={paymentAmount}
-                          onChange={(e) => setPaymentAmount(e.target.value)}
-                          className="w-full bg-[#090B0E] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-white font-mono text-xs sm:text-sm focus:border-amber-400/70 focus:outline-none"
-                          placeholder="e.g. 500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-zinc-400 font-semibold block mb-1">Payment Method</label>
-                        <select
-                          value={paymentMode}
-                          onChange={(e) => setPaymentMode(e.target.value)}
-                          className="w-full bg-[#090B0E] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-white text-xs h-[34px] focus:border-amber-400/70 focus:outline-none"
-                        >
-                          <option value="HDFC Bank Online">HDFC Bank Online</option>
-                          <option value="Cash at Counter">Cash at Counter</option>
-                          <option value="JK Bank Online">JK Bank Online</option>
-                          <option value="Cashfree Online">Cashfree Online</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={settlementNote}
-                      onChange={(e) => setSettlementNote(e.target.value)}
-                      placeholder="Optional note (e.g. Part cash handed over at counter)"
-                      className="w-full bg-[#090B0E] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-white text-xs focus:border-amber-400/70 focus:outline-none"
-                    />
-
-                    {parsedPartialAmount > 0 && parsedPartialAmount < record.balance_amount && (
-                      <div className="space-y-1.5">
-                        <label
-                          className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer select-none transition-colors ${
-                            isFinalSettlement
-                              ? "bg-emerald-950/45 border-emerald-500/50"
-                              : "bg-[#0B0D10] border-white/[0.07] hover:border-white/[0.14]"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isFinalSettlement}
-                            onChange={(e) => setIsFinalSettlement(e.target.checked)}
-                            className="mt-0.5 w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
-                          />
-                          <div className="text-[11px] leading-snug">
-                            <span className={`font-bold ${isFinalSettlement ? "text-emerald-300" : "text-zinc-200"}`}>
-                              Accept ₹{parsedPartialAmount.toLocaleString("en-IN")} as Final Settlement
-                            </span>
-                            <p className="text-zinc-400 font-mono text-[10px] mt-0.5">
-                              Waive remaining ₹{remainingAfterPartial.toLocaleString("en-IN")} as round-off concession and close Khata.
-                            </p>
-                          </div>
-                        </label>
-
-                        {!isFinalSettlement && (
-                          <p className="text-[10.5px] text-amber-300/90 font-mono px-1">
-                            Remaining balance after payment: ₹{remainingAfterPartial.toLocaleString("en-IN")}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <ProgressActionButton
-                      onClick={handleRecordRepayment}
-                      phase={settling ? "loading" : "idle"}
-                      loadingLabel="Recording..."
-                      successLabel="Recorded"
-                      disabled={settling}
-                      className={`w-full py-2 px-3 rounded-xl font-bold text-xs cursor-pointer ${
-                        isFinalSettlement
-                          ? "bg-emerald-400 hover:bg-emerald-300 text-black"
-                          : "bg-amber-400 hover:bg-amber-300 text-black"
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {isFinalSettlement ? "handshake" : "add_card"}
-                      </span>
-                      <span>
-                        {isFinalSettlement
-                          ? `Settle Full: ₹${paymentAmount || 0} (Waive ₹${remainingAfterPartial.toLocaleString("en-IN")})`
-                          : `Record ₹${paymentAmount || 0} Partial Payment`}
-                      </span>
-                    </ProgressActionButton>
-                  </div>
-
-                  {/* Card 3: Forgive Loss Waiver with Hold-to-Confirm */}
-                  <details className="rounded-xl bg-rose-950/15 border border-rose-500/25 group">
-                    <summary className="px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-rose-300 cursor-pointer select-none">
-                      <span className="flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[15px] text-rose-400">warning</span>
-                        Courtesy Loss / Bad Debt Waiver (Paid ₹0)
-                      </span>
-                      <span className="material-symbols-outlined text-[16px] text-zinc-400 group-open:rotate-180 transition-transform">
-                        expand_more
-                      </span>
-                    </summary>
-                    <div className="px-3.5 pb-3 pt-2 border-t border-rose-500/20 space-y-2">
-                      <p className="text-[11px] text-zinc-300 font-mono leading-relaxed">
-                        Forgives ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} as absorbed loss (records ₹0 received).
-                      </p>
-                      <input
-                        type="text"
-                        value={waiverReason}
-                        onChange={(e) => setWaiverReason(e.target.value)}
-                        placeholder="Reason for forgiving balance"
-                        className="w-full bg-[#090B0E] border border-rose-500/25 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-rose-400/60 focus:outline-none"
-                      />
-                      <HoldToConfirmButton
-                        onConfirm={handleSettleFinalWaiver}
-                        disabled={settling}
-                        holdMs={900}
-                        holdingLabel="Keep holding to forgive loss..."
-                        confirmedLabel="Loss Waived"
-                        className="w-full py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold font-mono cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">gavel</span>
-                        <span>Hold to Forgive ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} Loss</span>
-                      </HoldToConfirmButton>
-                    </div>
-                  </details>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* TAB: REMIND & CASHFREE LINK */}
+        {/* Tab Body */}
+        <div className="p-4 overflow-y-auto flex-1 min-h-0 space-y-3.5">
+          {/* TAB 1: WHATSAPP PAYMENT LINK */}
           {activeTab === "remind" && (
             <div className="space-y-3">
+              {/* Paid Banner */}
               {gatewayPaid ? (
-                <div className="p-4 bg-[#0E1814] border border-emerald-500/45 rounded-xl text-center space-y-1.5">
-                  <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
-                    <span className="material-symbols-outlined text-[20px]">check_circle</span>
+                <div className="p-4 bg-emerald-950/40 border border-emerald-500/50 rounded-2xl text-center space-y-1.5">
+                  <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-xl font-bold">
+                    ✓
                   </div>
-                  <h4 className="text-sm font-bold text-white">Payment Received</h4>
-                  <p className="text-xs text-emerald-300 font-mono">
-                    ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} cleared via Cashfree Link &amp; synced.
+                  <h4 className="text-base font-bold text-white">Payment Received!</h4>
+                  <p className="text-xs text-emerald-300">
+                    Remaining balance of ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} cleared via Cashfree Payment Link. Auto-logged to Vending Log.
                   </p>
                 </div>
               ) : (
-                <div className="p-3.5 bg-[#0E1217] border border-cyan-500/30 rounded-xl space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                /* Active Cashfree Link Card */
+                <div className="p-3.5 bg-slate-950/90 border border-cyan-500/30 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                      <span className="text-[10.5px] uppercase tracking-wider font-bold text-cyan-300">
-                        Cashfree 1-Tap Link
+                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                      <span className="text-[11px] uppercase tracking-wider font-bold text-cyan-300">
+                        Official Cashfree Payment Link
                       </span>
                     </div>
                     {paymentLinkId && (
-                      <span className="text-[10px] font-mono text-zinc-400 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded truncate max-w-[180px]">
+                      <span className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-700/80 px-2 py-0.5 rounded">
                         {paymentLinkId}
                       </span>
                     )}
                   </div>
 
                   {generatingLink ? (
-                    <div className="p-2.5 bg-[#090B0E] rounded-lg flex items-center justify-center gap-2 text-cyan-300 text-xs font-mono">
-                      <div className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-                      <span>Generating Cashfree Payment Link...</span>
+                    <div className="p-3 bg-slate-900 rounded-lg flex items-center justify-center gap-2 text-cyan-300 text-xs font-mono">
+                      <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                      Generating single-use Cashfree Link...
                     </div>
                   ) : paymentLink ? (
                     <div className="space-y-2">
-                      <div className="flex items-center gap-2 p-2 bg-[#090B0E] border border-white/[0.08] rounded-lg">
-                        <span className="material-symbols-outlined text-[15px] text-cyan-400 shrink-0">link</span>
+                      <div className="flex items-center gap-2 p-2 bg-slate-900 border border-slate-800 rounded-lg">
+                        <span className="material-symbols-outlined text-sm text-cyan-400">link</span>
                         <input
                           type="text"
                           readOnly
@@ -991,89 +689,89 @@ Helpline: +91 84910 06127`;
                             setLinkCopied(true);
                             setTimeout(() => setLinkCopied(false), 2000);
                           }}
-                          className="px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 text-[10.5px] font-bold shrink-0 transition-colors cursor-pointer"
+                          className="px-2 py-1 rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 text-[10.5px] font-bold shrink-0 transition-colors cursor-pointer"
                         >
-                          {linkCopied ? "Copied" : "Copy"}
+                          {linkCopied ? "✓ Copied" : "Copy"}
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <ProgressActionButton
+                      {/* Link Actions Row */}
+                      <div className="flex items-center justify-between gap-1.5 pt-1">
+                        <button
+                          type="button"
                           onClick={handleCheckStatusNow}
-                          phase={checkingStatus ? "loading" : "idle"}
-                          loadingLabel="Checking..."
-                          successLabel="Checked"
                           disabled={checkingStatus}
-                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 text-[11px] font-bold font-mono cursor-pointer"
+                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold font-mono flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                          title="Poll Cashfree status directly"
                         >
-                          <span className="material-symbols-outlined text-[14px]">sync</span>
-                          <span>Check Status</span>
-                        </ProgressActionButton>
+                          <span className={`material-symbols-outlined text-xs ${checkingStatus ? "animate-spin" : ""}`}>
+                            sync
+                          </span>
+                          {checkingStatus ? "Checking..." : "Check Status Now"}
+                        </button>
 
                         <a
                           href={paymentLink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-1.5 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 text-[11px] font-bold font-mono inline-flex items-center gap-1 transition-colors"
+                          className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold font-mono flex items-center justify-center gap-1 transition-all"
                         >
-                          <span className="material-symbols-outlined text-[13px]">open_in_new</span>
-                          <span>Open</span>
+                          <span className="material-symbols-outlined text-xs">open_in_new</span>
+                          Open
                         </a>
 
-                        <HoldToConfirmButton
-                          onConfirm={handleExpirePaymentLink}
+                        <button
+                          type="button"
+                          onClick={handleExpirePaymentLink}
                           disabled={expiringLink}
-                          holdMs={750}
-                          holdingLabel="Expiring..."
-                          confirmedLabel="Expired"
-                          className="py-1.5 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/35 text-[11px] font-bold font-mono cursor-pointer"
-                          title="Hold to cancel & expire Cashfree link"
+                          className="py-1.5 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 text-[11px] font-bold font-mono flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                          title="Cancel and expire this link on Cashfree"
                         >
-                          <span className="material-symbols-outlined text-[13px]">link_off</span>
-                          <span>Expire</span>
-                        </HoldToConfirmButton>
+                          <span className="material-symbols-outlined text-xs">delete_forever</span>
+                          {expiringLink ? "..." : "Expire Link"}
+                        </button>
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
-                        <span className="flex items-center gap-1.5 text-emerald-400">
+                      <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-mono pt-0.5">
+                        <span className="flex items-center gap-1 text-emerald-400">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Auto-polling Cashfree ({gatewayStatus})
+                          Live auto-monitoring payment status ({gatewayStatus})
                         </span>
                         <span>Locked: ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}</span>
                       </div>
                     </div>
                   ) : (
-                    <div className="text-center py-1">
-                      <ProgressActionButton
+                    <div className="text-center py-2">
+                      <button
+                        type="button"
                         onClick={() => handleGeneratePaymentLink()}
-                        phase={generatingLink ? "loading" : "idle"}
-                        loadingLabel="Generating..."
-                        className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow-lg transition-all"
                       >
-                        <span className="material-symbols-outlined text-[15px]">add_link</span>
-                        <span>Generate Cashfree Payment Link</span>
-                      </ProgressActionButton>
+                        Generate Cashfree Payment Link
+                      </button>
                     </div>
                   )}
+
+                  {errorMessage && <p className="text-xs text-rose-400 font-mono">{errorMessage}</p>}
                 </div>
               )}
 
-              {/* WhatsApp Statement Preview */}
-              <div className="bg-[#090B0E] border border-white/[0.08] rounded-xl p-3 text-zinc-300 text-[11px] font-mono whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+              {/* Message Preview Box */}
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-slate-300 text-xs font-mono whitespace-pre-wrap leading-relaxed max-h-52 overflow-y-auto">
                 {generateWhatsAppMessage()}
               </div>
 
-              <div className="flex items-center gap-2">
-                <ProgressActionButton
+              {/* Send Buttons */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
                   onClick={handleSendWhatsApp}
                   disabled={!cleanPhone || generatingLink}
-                  loadingLabel="Opening WhatsApp..."
-                  successLabel="Sent!"
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-xs shadow-lg shadow-emerald-950/50 cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 transition-all cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[16px]">send</span>
-                  <span>Send on WhatsApp (+91 {cleanPhone || "N/A"})</span>
-                </ProgressActionButton>
+                  <span className="material-symbols-outlined text-sm">send</span>
+                  Send on WhatsApp (+91 {cleanPhone || "N/A"})
+                </button>
 
                 <button
                   type="button"
@@ -1082,31 +780,285 @@ Helpline: +91 84910 06127`;
                     setMsgCopied(true);
                     setTimeout(() => setMsgCopied(false), 2000);
                   }}
-                  className="py-2.5 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                  className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all cursor-pointer"
                 >
-                  {msgCopied ? "Copied!" : "Copy Text"}
+                  {msgCopied ? "✓ Copied" : "Copy Message"}
                 </button>
               </div>
+
+              {record.last_reminder_sent_at && (
+                <p className="text-center text-[11px] text-slate-400 font-mono">
+                  Last reminder sent: {formatSafeDate(record.last_reminder_sent_at)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: CASH SETTLEMENT & WAIVER */}
+          {activeTab === "settle" && (
+            <div className="space-y-4">
+              {/* POST PARTIAL PAYMENT QUICK ACTIONS BANNER */}
+              {partialPaidSuccess && (
+                <div className="p-3.5 bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-500/50 rounded-2xl space-y-3 animate-fadeIn shadow-lg">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-bold text-lg">
+                      ✓
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-emerald-300">Cash Payment Recorded!</p>
+                      <p className="text-[11px] text-slate-400 font-mono">
+                        Remaining balance: <span className="text-amber-400 font-bold">₹{partialPaidSuccess.remainingBalance.toLocaleString("en-IN")}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-300 font-mono">
+                    How would you like to collect the remaining ₹{partialPaidSuccess.remainingBalance.toLocaleString("en-IN")}?
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    {/* Option A: Send Cashfree Link on WhatsApp */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPartialPaidSuccess(null);
+                        setActiveTab("remind");
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-green-500/20 to-emerald-500/20 hover:from-green-500/30 hover:to-emerald-500/30 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span className="text-base">📲</span>
+                      Send Cashfree Payment Link on WhatsApp (₹{partialPaidSuccess.remainingBalance.toLocaleString("en-IN")})
+                    </button>
+                    {/* Option B: Done - close */}
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">check_circle</span>
+                      Done — Close (Collect remaining later)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Option 1: 1-Click Full Settlement (Prominent & Foolproof) */}
+              {!partialPaidSuccess && (
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-950 border-2 border-emerald-500/60 shadow-xl space-y-3 animate-fadeIn">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-bold text-lg">
+                        ⚡
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-white" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+                          1-Click Full Settlement
+                        </h4>
+                        <p className="text-[11px] text-slate-400 font-mono">
+                          Customer cleared the outstanding balance
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block font-mono">Full Amount Due</span>
+                      <span className="text-xl font-black text-emerald-300 font-mono">
+                        ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-300 font-mono block mb-1.5">
+                      Payment Received Via:
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { id: "HDFC Bank Online", label: "🏦 HDFC Bank", sub: "SmartHub / UPI" },
+                        { id: "Cash at Counter", label: "💵 Cash", sub: "Counter Drawer" },
+                        { id: "JK Bank Online", label: "🏛️ JK Bank", sub: "mPay / Transfer" },
+                        { id: "Cashfree Online", label: "⚡ Cashfree", sub: "Online / Link" },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPaymentMode(m.id)}
+                          className={`py-2 px-2 rounded-xl text-center transition-all cursor-pointer ${
+                            paymentMode === m.id
+                              ? "bg-emerald-500/30 text-emerald-200 border-2 border-emerald-400 shadow-md font-bold"
+                              : "bg-slate-950/80 text-slate-400 border border-slate-800 hover:text-white"
+                          }`}
+                        >
+                          <span className="block text-xs font-bold leading-tight">{m.label}</span>
+                          <span className="text-[9.5px] opacity-75 font-mono block mt-0.5">{m.sub}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleQuickSettleFull(record.balance_amount)}
+                    disabled={settling}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg shadow-emerald-950/60 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
+                  >
+                    <span className="material-symbols-outlined text-lg">check_circle</span>
+                    {settling
+                      ? "Recording Full Settlement..."
+                      : `✓ Mark ₹${(Number(record.balance_amount) || 0).toLocaleString("en-IN")} Paid in Full (${paymentMode})`}
+                  </button>
+                </div>
+              )}
+
+              {/* Option 2: Record Partial Payment (Custom Amount) */}
+              {!partialPaidSuccess && (
+                <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
+                      Or Record Partial Payment (Customer Paid Part)
+                    </h4>
+                    <span className="text-[11px] text-amber-400 font-mono font-bold">
+                      Balance: ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-400 font-bold block mb-1">Amount Received (₹)</label>
+                      <input
+                        type="number"
+                        value={paymentAmount}
+                        onChange={(e) => setPaymentAmount(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono text-sm focus:border-amber-400 focus:outline-none"
+                        placeholder="e.g. 500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 font-bold block mb-1">Payment Method</label>
+                      <select
+                        value={paymentMode}
+                        onChange={(e) => setPaymentMode(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs focus:border-amber-400 focus:outline-none"
+                      >
+                        <option value="HDFC Bank Online">HDFC Bank Online (SmartHub UPI)</option>
+                        <option value="Cash at Counter">Cash at Counter</option>
+                        <option value="JK Bank Online">JK Bank Online (mPay)</option>
+                        <option value="Cashfree Online">Cashfree Online (Link / QR)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-slate-400 font-bold block mb-1">Note (Optional)</label>
+                    <input
+                      type="text"
+                      value={settlementNote}
+                      onChange={(e) => setSettlementNote(e.target.value)}
+                      placeholder="e.g. Part cash handed over at counter"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white text-xs focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  {paymentAmount && parseFloat(paymentAmount) > 0 && parseFloat(paymentAmount) < record.balance_amount && (
+                    <div className="space-y-2">
+                      <div className={`p-3 rounded-xl border transition-all cursor-pointer ${
+                        isFinalSettlement
+                          ? "bg-emerald-950/60 border-emerald-500/60 shadow-md ring-1 ring-emerald-500/30"
+                          : "bg-slate-900/80 border-slate-700/70 hover:border-slate-600"
+                      }`}>
+                        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={isFinalSettlement}
+                            onChange={(e) => setIsFinalSettlement(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 border-slate-700 bg-slate-950 cursor-pointer"
+                          />
+                          <div className="text-xs">
+                            <span className={`font-bold ${isFinalSettlement ? "text-emerald-300" : "text-slate-200"}`}>
+                              Accept ₹{Number(paymentAmount).toLocaleString("en-IN")} as Final Settlement
+                            </span>
+                            <p className="text-[11px] text-slate-400 font-mono mt-0.5 leading-snug">
+                              Waive remaining <strong className="text-amber-300">₹{(record.balance_amount - parseFloat(paymentAmount)).toLocaleString("en-IN")}</strong> as courtesy concession / round-off discount and close this Khata in full (Balance becomes ₹0, status marked Settled ✓).
+                            </p>
+                          </div>
+                        </label>
+                      </div>
+
+                      {!isFinalSettlement && (
+                        <div className="p-2 rounded-lg bg-amber-950/30 border border-amber-500/30 text-[11px] text-amber-300 font-mono">
+                          Remaining after this payment: ₹{(record.balance_amount - parseFloat(paymentAmount)).toLocaleString("en-IN")} — will remain pending on Khata.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleRecordRepayment}
+                    disabled={settling}
+                    className={`w-full py-2.5 rounded-xl disabled:opacity-50 text-slate-950 font-bold text-xs shadow-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      isFinalSettlement
+                        ? "bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-300 hover:from-emerald-300 hover:to-teal-200 shadow-emerald-950/50"
+                        : "bg-amber-500/90 hover:bg-amber-400 shadow-amber-950/40"
+                    }`}
+                  >
+                    {settling ? (
+                      "Recording..."
+                    ) : isFinalSettlement ? (
+                      <>
+                        <span className="material-symbols-outlined text-sm">handshake</span>
+                        <span>
+                          ✓ Settle Khata in Full: Received ₹{paymentAmount || 0} (Waive ₹{(record.balance_amount - (parseFloat(paymentAmount) || 0)).toLocaleString("en-IN")} Concession)
+                        </span>
+                      </>
+                    ) : (
+                      `Record ₹${paymentAmount || 0} Partial Payment (${paymentMode})`
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {/* Option 3: Collapsible Courtesy Loss Waiver (Customer Paid ₹0) */}
+              {!partialPaidSuccess && (
+                <details className="p-3 bg-rose-950/20 border border-rose-500/30 rounded-xl group transition-all">
+                  <summary className="flex items-center justify-between text-xs font-bold text-rose-300 cursor-pointer select-none">
+                    <div className="flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-sm text-rose-400">warning</span>
+                      <span>Courtesy Loss / Bad Debt Waiver (Customer Paid ₹0)</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+                  </summary>
+                  <div className="mt-3 space-y-2 pt-2 border-t border-rose-500/20 text-xs">
+                    <p className="text-[11px] text-slate-300 leading-relaxed font-mono">
+                      ⚠️ <strong>Warning:</strong> Use this ONLY if you are forgiving the remaining balance of ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} as a courtesy concession or uncollectible bad debt. This will record in the system that the customer paid <strong>₹0</strong> and you absorbed the loss.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSettleFinalWaiver}
+                      disabled={settling}
+                      className="w-full py-2 px-3 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/40 text-rose-200 text-xs font-bold transition-all cursor-pointer font-mono"
+                    >
+                      Forgive Remaining ₹{(Number(record.balance_amount) || 0).toLocaleString("en-IN")} as Loss (Customer Paid ₹0)
+                    </button>
+                  </div>
+                </details>
+              )}
             </div>
           )}
         </div>
 
-        {/* 5. Pinned Compact Footer */}
-        <div className="shrink-0 px-4 py-2.5 bg-[#08090B] border-t border-white/[0.08] flex items-center justify-between text-xs">
-          <span className="text-zinc-500 font-mono text-[10.5px] truncate pr-2">
-            {record.last_reminder_sent_at
-              ? `Last reminded: ${formatSafeDate(record.last_reminder_sent_at)}`
-              : "Urban Trout · Cashfree Khata Ledger"}
-          </span>
+        {/* Footer */}
+        <div className="shrink-0 p-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs">
+          <span className="text-slate-500 font-mono text-[11px]">Urban Trout · Cashfree Khata</span>
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 font-semibold text-xs transition-colors shrink-0 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
           >
             Close
           </button>
         </div>
-      </SharedModalSurface>
+      </div>
     </div>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(modalContent, document.body);
 }
