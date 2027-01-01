@@ -107,7 +107,7 @@ function normalizeDisplayName(rawName: string): string {
 
 /**
  * Fetches LIVE real Google Maps reviews + customer profile photos + live rating/count
- * from Featurable v2 JSON API (cached for 24 hours via Next.js revalidate, ₹0/month).
+ * from Featurable v2 JSON API (30-min Next.js revalidate, ₹0/month).
  */
 export async function fetchLiveFeaturableReviews(
   widgetId: string = DEFAULT_FEATURABLE_WIDGET_ID,
@@ -123,7 +123,7 @@ export async function fetchLiveFeaturableReviews(
     `https://featurable.com/api/v2/widgets/${encodeURIComponent(widgetId)}`,
     bypassCache
       ? { cache: "no-store", signal: AbortSignal.timeout(6000) }
-      : { next: { revalidate: 86400 }, signal: AbortSignal.timeout(4500) }
+      : { next: { revalidate: 1800 }, signal: AbortSignal.timeout(4500) }
   );
 
   if (!res.ok) {
@@ -191,7 +191,7 @@ export async function fetchLiveGooglePlacesReviews(
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask": "id,displayName,rating,userRatingCount,reviews,reviewSummary,googleMapsLinks",
       },
-      ...(bypassCache ? { cache: "no-store" as const } : { next: { revalidate: 86400 } }),
+      ...(bypassCache ? { cache: "no-store" as const } : { next: { revalidate: 1800 } }),
       signal: AbortSignal.timeout(4500),
     }
   );
@@ -279,12 +279,19 @@ export function mergeGoogleReviewItems(
     }
   }
 
-  return Array.from(byAuthor.values()).sort((a, b) => {
-    // Live reviews with Google profile photos & newest publishTime first
-    const timeDiff = (b.publishTime || "").localeCompare(a.publishTime || "");
-    if (timeDiff !== 0) return timeDiff;
-    return (b.photoUrl ? 1 : 0) - (a.photoUrl ? 1 : 0);
-  });
+  return Array.from(byAuthor.values())
+    .map((item) => ({
+      ...item,
+      relativeTime: item.publishTime
+        ? formatRelativeDate(item.publishTime)
+        : item.relativeTime || "Google Review",
+    }))
+    .sort((a, b) => {
+      // Live reviews with Google profile photos & newest publishTime first
+      const timeDiff = (b.publishTime || "").localeCompare(a.publishTime || "");
+      if (timeDiff !== 0) return timeDiff;
+      return (b.photoUrl ? 1 : 0) - (a.photoUrl ? 1 : 0);
+    });
 }
 
 /**
@@ -341,7 +348,7 @@ export async function getGoogleReviewsData(): Promise<GoogleReviewsData> {
     const shouldAutoSyncPlaces =
       Boolean(googleApiKey) && (!lastPlacesSyncTs || isNaN(lastPlacesSyncTs) || Date.now() - lastPlacesSyncTs >= TWO_HOURS_MS);
 
-    // Fetch Featurable (hourly cached 5★ reviews + avatars) and Google Places API (2-hourly live count + Gemini summary) in parallel
+    // Fetch Featurable (30-min cached 5★ reviews + avatars) and Google Places API (30-min revalidate live count + Gemini summary) in parallel
     const [featSettled, placesSettled] = await Promise.allSettled([
       fetchLiveFeaturableReviews(widgetId),
       shouldAutoSyncPlaces ? fetchLiveGooglePlacesReviews(placeId, googleApiKey) : Promise.resolve(null),
