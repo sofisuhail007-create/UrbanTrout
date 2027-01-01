@@ -2917,10 +2917,18 @@ Helpline: +91 84910 06127`;
               className="w-full grid grid-cols-3 !p-0.5 !bg-[#000000] !border-[#222222] !rounded-lg font-mono"
               pillClassName={
                 posInputMode === "discount"
-                  ? "bg-amber-500/20 border border-amber-500/50 shadow-[0_2px_10px_rgba(245,158,11,0.18)]"
-                  : "bg-[#161616] border border-[#333333] shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
+                  ? "bg-amber-500/20 border border-amber-500/50 shadow-[0_2px_12px_rgba(245,158,11,0.2)] transition-colors duration-300"
+                  : posInputMode === "custom_amount"
+                  ? "bg-cyan-500/20 border border-cyan-500/50 shadow-[0_2px_12px_rgba(6,182,212,0.22)] transition-colors duration-300"
+                  : "bg-emerald-500/20 border border-emerald-500/50 shadow-[0_2px_12px_rgba(16,185,129,0.22)] transition-colors duration-300"
               }
-              activeTextClassName={posInputMode === "discount" ? "text-amber-200 font-semibold" : "text-white font-semibold"}
+              activeTextClassName={
+                posInputMode === "discount"
+                  ? "text-amber-200 font-semibold"
+                  : posInputMode === "custom_amount"
+                  ? "text-cyan-200 font-semibold"
+                  : "text-emerald-200 font-semibold"
+              }
               tabClassName="w-full justify-center py-1.5 px-2 !rounded-md"
               value={posInputMode}
               onChange={(mode) => {
