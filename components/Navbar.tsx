@@ -20,12 +20,17 @@ export default function Navbar() {
   const { openCart, itemCount } = useCart();
   const { user } = useCustomerAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const [pillRect, setPillRect] = useState<{ left: number; width: number; ready: boolean }>({
     left: 0,
     width: 0,
     ready: false,
   });
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   const isHiddenRoute =
     Boolean(pathname?.startsWith("/admin") || pathname?.startsWith("/invoice"));
@@ -50,7 +55,7 @@ export default function Navbar() {
   useLayoutEffect(() => {
     if (isHiddenRoute) return;
     measurePill();
-  }, [isHiddenRoute, measurePill, pathname]);
+  }, [isHiddenRoute, measurePill, pathname, pendingHref]);
 
   useEffect(() => {
     if (isHiddenRoute) return;
@@ -91,7 +96,7 @@ export default function Navbar() {
             {pillRect.ready && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-lg"
+                className="ut-liquid-pill pointer-events-none absolute top-0 bottom-0 left-0 rounded-xl"
                 style={{
                   width: `${pillRect.width}px`,
                   transform: `translate3d(${pillRect.left}px, 0, 0)`,
@@ -101,24 +106,26 @@ export default function Navbar() {
               >
                 <span
                   className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full"
-                  style={{ background: "#72ddfd" }}
+                  style={{ background: "#72ddfd", boxShadow: "0 0 8px #72ddfd" }}
                 />
               </span>
             )}
             {navLinks.map((link) => {
+              const targetHref = pendingHref || pathname;
               const isActive =
                 link.href === "/"
-                  ? pathname === "/"
-                  : pathname === link.href || pathname?.startsWith(link.href + "/");
+                  ? targetHref === "/"
+                  : targetHref === link.href || targetHref?.startsWith(link.href + "/");
               return (
                 <Link
                   key={link.href}
                   href={link.href}
+                  onClick={() => setPendingHref(link.href)}
                   data-store-nav-active={isActive ? "true" : undefined}
-                  className="relative z-10 px-4 py-2 text-sm font-medium transition-colors duration-200"
+                  className="relative z-10 px-4 py-2 text-sm font-medium transition-colors duration-200 rounded-xl"
                   style={{
                     fontFamily: '"Space Grotesk", sans-serif',
-                    color: isActive ? "#72ddfd" : "#9fadb8",
+                    color: isActive ? "#72ddfd" : "#b4c3cf",
                     letterSpacing: "-0.01em",
                   }}
                 >
@@ -228,11 +235,11 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Mobile Nav */}
+            {/* Mobile Nav */}
         {mobileOpen && (
           <nav
-            className="md:hidden border-t px-4 py-4 flex flex-col gap-1"
-            style={{ borderColor: "rgba(114,221,253,0.08)" }}
+            className="md:hidden border-t px-4 py-4 flex flex-col gap-1.5"
+            style={{ borderColor: "rgba(114,221,253,0.12)" }}
             aria-label="Mobile navigation"
           >
             {navLinks.map((link) => {
@@ -241,15 +248,19 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="px-4 py-3 rounded-lg text-sm font-medium transition-all"
+                  onClick={() => {
+                    setPendingHref(link.href);
+                    setMobileOpen(false);
+                  }}
+                  className={`px-4 py-3 rounded-xl text-sm font-medium transition-colors flex items-center justify-between ${
+                    isActive ? "ut-liquid-pill text-[#72ddfd]" : "text-[#b4c3cf]"
+                  }`}
                   style={{
                     fontFamily: '"Space Grotesk", sans-serif',
-                    color: isActive ? "#72ddfd" : "#9fadb8",
-                    background: isActive ? "rgba(114,221,253,0.08)" : "transparent",
                   }}
                 >
-                  {link.label}
+                  <span>{link.label}</span>
+                  {isActive && <span className="w-1.5 h-1.5 rounded-full bg-cyan-300" />}
                 </Link>
               );
             })}
@@ -257,12 +268,13 @@ export default function Navbar() {
             {/* Account in mobile drawer */}
             <Link
               href="/account"
-              onClick={() => setMobileOpen(false)}
-              className="mt-2 flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all border border-cyan-500/25"
+              onClick={() => {
+                setPendingHref("/account");
+                setMobileOpen(false);
+              }}
+              className="ut-liquid-pill mt-2 flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold text-[#72ddfd]"
               style={{
                 fontFamily: '"Space Grotesk", sans-serif',
-                color: "#72ddfd",
-                background: "rgba(114,221,253,0.08)",
               }}
             >
               <div className="flex items-center gap-2.5">

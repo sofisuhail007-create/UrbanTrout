@@ -17,11 +17,11 @@ export default function HomeFaqAccordion({ faqs }: { faqs: HomeFaqItem[] }) {
         return (
           <div
             key={i}
-            className="rounded-2xl overflow-hidden transition-all"
-            style={{
-              background: isOpen ? "rgba(16,33,44,0.88)" : "rgba(16,33,44,0.58)",
-              border: isOpen ? "1px solid rgba(114,221,253,0.35)" : "1px solid rgba(61,74,83,0.45)",
-            }}
+            className={`rounded-2xl overflow-hidden transition-colors ${
+              isOpen
+                ? "ut-liquid-glass !border-cyan-400/35"
+                : "bg-[#071620] border border-[#193344]"
+            }`}
           >
             <button
               type="button"
