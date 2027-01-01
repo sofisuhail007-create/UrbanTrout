@@ -1003,78 +1003,382 @@ export default function POSBillingPage() {
     [hdfcUpiPayUri]
   );
 
+  const renderCounterQrSlipBlob = async (): Promise<Blob> => {
+    const W = 1120;
+    const H = 640;
+    const DPR = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable");
+    ctx.scale(DPR, DPR);
+
+    const rr = (x: number, y: number, w: number, h: number, r: number) => {
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rad);
+      ctx.arcTo(x + w, y + h, x, y + h, rad);
+      ctx.arcTo(x, y + h, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+      ctx.closePath();
+    };
+
+    const fillRR = (x: number, y: number, w: number, h: number, r: number, fill: string, stroke?: string, lw = 1) => {
+      rr(x, y, w, h, r);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+    };
+
+    // Card backdrop
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, W, H);
+    fillRR(12, 12, W - 24, H - 24, 24, "#0f172a", "#334155", 1.5);
+
+    // Header band
+    ctx.save();
+    rr(12, 12, W - 24, 84, 24);
+    ctx.clip();
+    ctx.fillStyle = "#020617";
+    ctx.fillRect(12, 12, W - 24, 84);
+    ctx.restore();
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(12, 96);
+    ctx.lineTo(W - 12, 96);
+    ctx.stroke();
+
+    // Header badge + brand
+    fillRR(36, 28, 48, 48, 14, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.45)", 1.5);
+    ctx.fillStyle = "#34d399";
+    ctx.font = "900 19px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("QR", 60, 59);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText("URBAN TROUT", 100, 52);
+
+    const modeBadge =
+      paymentMethod === "HdfcUpi"
+        ? "HDFC SMARTHUB VYAPAR • SOUNDBOX"
+        : paymentMethod === "JkBankSoundbox"
+        ? `INSTANT UPI QR • ${terminalId}`
+        : "CASHFREE INSTANT UPI";
+    ctx.font = "700 11px monospace";
+    const badgeW = ctx.measureText(modeBadge).width + 22;
+    fillRR(266, 33, badgeW, 24, 12, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.4)");
+    ctx.fillStyle = "#6ee7b7";
+    ctx.fillText(modeBadge, 277, 49);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 13px monospace";
+    ctx.fillText(`Fresh Himalayan Rainbow Trout • ${qrIstStamp} IST`, 100, 74);
+
+    // LEFT COLUMN: Total Payable Hero Box (x=36..640)
+    const LX = 36;
+    const LW = 604;
+    fillRR(LX, 118, LW, 122, 20, "#020617", "rgba(16,185,129,0.38)", 1.5);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 12px monospace";
+    ctx.fillText("TOTAL PAYABLE AMOUNT", LX + 24, 146);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#6ee7b7";
+    ctx.font = "600 12px monospace";
+    ctx.fillText("● Locked to counter scale", LX + LW - 24, 146);
+
+    ctx.textAlign = "left";
+    const payableText = `₹${grandTotal.toLocaleString("en-IN")}.00`;
+    ctx.fillStyle = "#34d399";
+    ctx.font = "900 44px monospace";
+    ctx.fillText(payableText, LX + 24, 208);
+
+    if (totalDiscountSaved > 0) {
+      const pWidth = ctx.measureText(payableText).width;
+      const origText = `₹${standardBillTotal.toLocaleString("en-IN")}`;
+      ctx.fillStyle = "#64748b";
+      ctx.font = "700 22px monospace";
+      const ox = LX + 24 + pWidth + 14;
+      ctx.fillText(origText, ox, 206);
+      const ow = ctx.measureText(origText).width;
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ox - 2, 198);
+      ctx.lineTo(ox + ow + 2, 198);
+      ctx.stroke();
+
+      const savText = `You Saved ₹${totalDiscountSaved.toLocaleString("en-IN")} (${discountPctSaved}% Off)`;
+      ctx.font = "700 13px monospace";
+      const sw = ctx.measureText(savText).width + 24;
+      fillRR(LX + LW - 22 - sw, 178, sw, 32, 16, "rgba(245,158,11,0.2)", "rgba(251,191,36,0.55)", 1.2);
+      ctx.fillStyle = "#fde68a";
+      ctx.textAlign = "center";
+      ctx.fillText(savText, LX + LW - 22 - sw / 2, 199);
+      ctx.textAlign = "left";
+    }
+
+    // LEFT COLUMN: Catch / Item Card (y=258..540)
+    fillRR(LX, 258, LW, 282, 20, "#050b16", "#1e293b", 1.5);
+
+    if (!isCustomAmountMode && billItems.length === 1) {
+      const single = billItems[0];
+      const nl = (single.name || "").toLowerCase();
+      const isGutted = nl.includes("gutted");
+      const isWhole = nl.includes("whole");
+      const title = isGutted ? "Premium Gutted Rainbow Trout" : isWhole ? "Whole Rainbow Trout" : single.name;
+      const sub = isGutted ? "Hygienically gutted • Gills & entrails cleaned" : isWhole ? "Live harvested whole fresh trout" : "Farm-fresh aquaculture trout";
+      const { stdRate, perKgOff, stdTotal, saved } = getItemDiscountMeta(single);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 20px system-ui, -apple-system, sans-serif";
+      ctx.fillText(title, LX + 22, 292);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 13px monospace";
+      ctx.fillText(sub, LX + 22, 314);
+
+      const tagLabel = isGutted ? "GUTTED" : isWhole ? "WHOLE" : "FRESH";
+      fillRR(LX + LW - 102, 274, 80, 28, 8, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.4)");
+      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "700 12px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(tagLabel, LX + LW - 62, 292);
+      ctx.textAlign = "left";
+
+      ctx.strokeStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.moveTo(LX + 22, 330);
+      ctx.lineTo(LX + LW - 22, 330);
+      ctx.stroke();
+
+      // 3 Metric Tiles
+      const tileW = (LW - 44 - 24) / 3;
+      const tileY = 344;
+      const tileH = 96;
+      const tiles = [
+        { k: "TYPE", v: isGutted ? "Gutted" : isWhole ? "Whole" : "Trout", s: isGutted ? "100% Meat" : "Harvested", hi: false },
+        { k: "WEIGHT", v: `${single.weightKg.toFixed(2)} Kg`, s: "Scale Net", hi: false },
+        {
+          k: perKgOff > 0 ? "DEAL RATE" : "RATE GIVEN",
+          v: `₹${single.pricePerKg}/Kg`,
+          s: perKgOff > 0 ? `Std ₹${stdRate} • -₹${perKgOff}/Kg Off` : "Standard",
+          hi: perKgOff > 0,
+        },
+      ];
+      tiles.forEach((t, i) => {
+        const tx = LX + 22 + i * (tileW + 12);
+        fillRR(
+          tx,
+          tileY,
+          tileW,
+          tileH,
+          14,
+          t.hi ? "rgba(120,53,15,0.22)" : "#0f172a",
+          t.hi ? "rgba(245,158,11,0.45)" : "#1e293b",
+          1.2
+        );
+        ctx.textAlign = "center";
+        ctx.fillStyle = t.hi ? "#fcd34d" : "#94a3b8";
+        ctx.font = "700 11px monospace";
+        ctx.fillText(t.k, tx + tileW / 2, tileY + 24);
+        ctx.fillStyle = i === 2 ? "#34d399" : "#ffffff";
+        ctx.font = "900 20px monospace";
+        ctx.fillText(t.v, tx + tileW / 2, tileY + 56);
+        ctx.fillStyle = t.hi ? "#fcd34d" : "#64748b";
+        ctx.font = "600 11px monospace";
+        ctx.fillText(t.s, tx + tileW / 2, tileY + 80);
+      });
+
+      // Calculation footer box
+      fillRR(LX + 22, 454, LW - 44, saved > 0 ? 70 : 48, 12, "#0f172a", "#1e293b");
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 13px monospace";
+      ctx.fillText("Calculation:", LX + 38, 483);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "700 14px monospace";
+      const calcText =
+        saved > 0
+          ? `${single.weightKg.toFixed(2)} Kg × ₹${single.pricePerKg}/Kg = ₹${single.total.toLocaleString("en-IN")} (Std ₹${stdTotal.toLocaleString("en-IN")})`
+          : `${single.weightKg.toFixed(2)} Kg × ₹${single.pricePerKg}/Kg = ₹${single.total.toLocaleString("en-IN")}`;
+      ctx.fillText(calcText, LX + LW - 38, 483);
+
+      if (saved > 0) {
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#fcd34d";
+        ctx.font = "700 13px monospace";
+        ctx.fillText(`Special Counter Discount (-₹${perKgOff}/Kg)`, LX + 38, 510);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#6ee7b7";
+        ctx.fillText(`Saved ₹${saved.toLocaleString("en-IN")}`, LX + LW - 38, 510);
+      }
+      ctx.textAlign = "left";
+    } else if (!isCustomAmountMode && billItems.length > 1) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 17px monospace";
+      ctx.fillText(`CATCH ITEMS BREAKDOWN (${billItems.length}) • ${totalWeight.toFixed(2)} Kg`, LX + 22, 294);
+      billItems.slice(0, 4).forEach((item, idx) => {
+        const iy = 314 + idx * 50;
+        fillRR(LX + 22, iy, LW - 44, 42, 10, "#0f172a", "#1e293b");
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "700 13px monospace";
+        ctx.fillText(`${item.name.slice(0, 26)} (${item.weightKg.toFixed(2)} Kg @ ₹${item.pricePerKg})`, LX + 34, iy + 26);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#34d399";
+        ctx.fillText(`₹${item.total.toLocaleString("en-IN")}`, LX + LW - 34, iy + 26);
+        ctx.textAlign = "left";
+      });
+    } else {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "700 12px monospace";
+      ctx.fillText("DIRECT PAYMENT BILL", LX + 24, 304);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+      ctx.fillText(customNote.trim() || "Counter Direct QR Payment", LX + 24, 344);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 14px monospace";
+      ctx.fillText("Exact amount locked directly on UPI QR.", LX + 24, 380);
+    }
+
+    if (customerName.trim()) {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "600 13px monospace";
+      ctx.fillText(
+        `Customer: ${customerName.trim()}${customerPhone.trim() ? ` · ${customerPhone.trim()}` : ""}`,
+        LX + 4,
+        566
+      );
+    }
+
+    // RIGHT COLUMN: White QR Card & Instructions (x=676..1084)
+    const RX = 676;
+    const RW = 408;
+    const qrBoxSize = 310;
+    const qrX = RX + (RW - qrBoxSize) / 2;
+    const qrY = 124;
+    fillRR(qrX, qrY, qrBoxSize, qrBoxSize, 26, "#ffffff", "#34d399", 3);
+
+    const qrSrc =
+      paymentMethod === "HdfcUpi"
+        ? hdfcQrCodeUrl
+        : paymentMethod === "CashfreeQR"
+        ? (cfPosShortUrl ? generateFastQrDataUrl(cfPosShortUrl, { darkColor: "#020d12", margin: 2 }) : hdfcQrCodeUrl)
+        : upiQrCodeUrl;
+
+    await new Promise<void>((resolve) => {
+      const qrImg = new Image();
+      const timeout = window.setTimeout(() => resolve(), 2500);
+      qrImg.onload = () => {
+        window.clearTimeout(timeout);
+        ctx.drawImage(qrImg, qrX + 14, qrY + 14, qrBoxSize - 28, qrBoxSize - 28);
+        resolve();
+      };
+      qrImg.onerror = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      qrImg.src = qrSrc;
+    });
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Scan with Google Pay, PhonePe, Paytm or Any UPI App", RX + RW / 2, 466);
+
+    const vpaLabel =
+      paymentMethod === "HdfcUpi"
+        ? HDFC_COUNTER_VPA
+        : paymentMethod === "CashfreeQR"
+        ? cfPosShortUrl || "Cashfree 1-Tap Link"
+        : upiId;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 13px monospace";
+    ctx.fillText(vpaLabel, RX + RW / 2, 494);
+
+    if (paymentMethod !== "CashfreeQR") {
+      const noteLine = `Note: ${posUpiNote}`;
+      ctx.font = "600 11.5px monospace";
+      const nw = Math.min(RW - 16, ctx.measureText(noteLine).width + 24);
+      fillRR(RX + (RW - nw) / 2, 510, nw, 28, 8, "#020617", "#1e293b");
+      ctx.fillStyle = "#67e8f9";
+      ctx.fillText(noteLine, RX + RW / 2, 529);
+    }
+
+    // Footer strip inside exported card
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b";
+    ctx.font = "600 12px monospace";
+    ctx.fillText("Urban Trout Aquaculture · Malabagh, Srinagar · +91 84910 06127", 36, H - 30);
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("PNG encoding failed"))),
+        "image/png",
+        1
+      );
+    });
+  };
+
   const handleCopyQrAsImage = async (downloadOnly = false) => {
-    const node = qrCardCaptureRef.current;
-    if (!node) return;
     setCopyingQrImage(true);
     setQrCopyNotice(null);
     try {
-      const { toBlob, toPng } = await import("html-to-image");
-      const filterFn = (el: HTMLElement) =>
-        !(el instanceof HTMLElement && el.classList.contains("pdf-exclude"));
-
+      const blob = await renderCounterQrSlipBlob();
       const stampSlug = qrIstStamp.replace(/\s+/g, "-").replace(/[^A-Za-z0-9.-]/g, "");
       const fileName = `UrbanTrout-QR-Rs${Math.round(grandTotal || 0)}-${stampSlug}.png`;
 
-      if (downloadOnly) {
-        const dataUrl = await toPng(node, {
-          pixelRatio: 2.5,
-          backgroundColor: "#0f172a",
-          cacheBust: true,
-          filter: filterFn,
-        });
+      const triggerDownload = (imgBlob: Blob) => {
+        const url = URL.createObjectURL(imgBlob);
         const a = document.createElement("a");
-        a.href = dataUrl;
+        a.href = url;
         a.download = fileName;
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      if (downloadOnly) {
+        triggerDownload(blob);
         setQrCopyNotice("Saved PNG image!");
         setTimeout(() => setQrCopyNotice(null), 2800);
         return;
       }
 
-      const blob = await toBlob(node, {
-        pixelRatio: 2.5,
-        backgroundColor: "#0f172a",
-        cacheBust: true,
-        filter: filterFn,
-      });
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        try {
+          await Promise.race([
+            navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]),
+            new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("Clipboard timeout")), 2500)),
+          ]);
+          setCopiedQrImage(true);
+          setQrCopyNotice("Copied! Paste directly in WhatsApp (Ctrl+V)");
+          setTimeout(() => {
+            setCopiedQrImage(false);
+            setQrCopyNotice(null);
+          }, 3000);
+          return;
+        } catch (clipErr) {
+          console.warn("Clipboard write failed, downloading PNG instead:", clipErr);
+        }
+      }
 
-      if (blob && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        setCopiedQrImage(true);
-        setQrCopyNotice("Copied QR Image — Paste directly in WhatsApp (Ctrl+V)");
-        setTimeout(() => {
-          setCopiedQrImage(false);
-          setQrCopyNotice(null);
-        }, 3200);
-      } else if (blob) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = fileName;
-        a.click();
-        URL.revokeObjectURL(url);
-        setQrCopyNotice("Clipboard unavailable here — Downloaded PNG instead!");
-        setTimeout(() => setQrCopyNotice(null), 3200);
-      }
+      triggerDownload(blob);
+      setQrCopyNotice("Downloaded PNG image!");
+      setTimeout(() => setQrCopyNotice(null), 3000);
     } catch (err) {
-      console.warn("QR image copy fallback:", err);
-      try {
-        const { toPng } = await import("html-to-image");
-        const dataUrl = await toPng(node, {
-          pixelRatio: 2.2,
-          backgroundColor: "#0f172a",
-          cacheBust: true,
-        });
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = `UrbanTrout-QR-Rs${Math.round(grandTotal || 0)}.png`;
-        a.click();
-        setQrCopyNotice("Downloaded PNG image!");
-        setTimeout(() => setQrCopyNotice(null), 3000);
-      } catch (_) {
-        setQrCopyNotice("Could not capture QR image.");
-      }
+      console.warn("QR image render failed:", err);
+      setQrCopyNotice("Could not generate QR image.");
     } finally {
       setCopyingQrImage(false);
     }
