@@ -10454,35 +10454,46 @@ export default function VendingCenterLoggerPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setNewEntryModalOpen(false);
           }}
-          className="ut-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+          className="ut-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-md"
         >
           <SharedModalSurface
             originKey="vending-log-sale-modal"
-            className="bg-[#0a0a0a] border border-emerald-500/40 rounded-3xl p-5 sm:p-7 max-w-lg w-full text-slate-200 shadow-2xl space-y-4 my-auto max-h-[90dvh] overflow-y-auto overscroll-contain"
+            className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-5xl max-h-[92dvh] flex flex-col overflow-hidden text-slate-200 shadow-2xl"
           >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#222222] pb-3">
-              <div>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-400 font-mono">
-                  {editingEntry ? "Edit Sale Record" : "Log New Counter Sale"}
-                </span>
-                <h3
-                  className="text-lg sm:text-xl font-black text-white"
-                  style={{ fontFamily: '"Space Grotesk", sans-serif' }}
-                >
-                  Urban Trout Vending Entry
-                </h3>
+            {/* Sticky Header */}
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">point_of_sale</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-400 font-mono block">
+                    {editingEntry ? "Edit Sale Record" : "Log New Counter Sale"}
+                  </span>
+                  <h3
+                    className="text-base sm:text-lg font-black text-white leading-tight"
+                    style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+                  >
+                    Urban Trout Vending Entry
+                  </h3>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setNewEntryModalOpen(false)}
-                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-all cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Close modal"
               >
                 <span className="material-symbols-outlined text-lg">close</span>
               </button>
             </div>
 
-            <form onSubmit={handleSubmitEntry} className="space-y-4">
+            <form onSubmit={handleSubmitEntry} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 overscroll-contain">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* LEFT COLUMN: Date/Time, Channel, Product, Weight, Customer & Staff */}
+                  <div className="lg:col-span-6 space-y-3.5">
+
               {/* Row 1: Symmetrical Twin Cards (Date & Time) */}
               <div className="grid grid-cols-2 gap-3">
                 {/* Date Card */}
@@ -11115,6 +11126,250 @@ export default function VendingCenterLoggerPage() {
                 </div>
               </div>
 
+
+              {/* Dynamic Custom Columns Fields */}
+              {customColumns.filter((c) => c.visible).length > 0 && (
+                <div className="pt-2 border-t border-[#222222] space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-cyan-400 font-mono block">
+                    Additional Custom Fields
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {customColumns
+                      .filter((c) => c.visible)
+                      .map((c) => (
+                        <div key={c.id}>
+                          <label className="block text-[10px] uppercase font-mono text-slate-400 mb-1">
+                            {c.name}
+                          </label>
+                          {c.type === "select" && c.options ? (
+                            <select
+                              value={formCustomFields[c.id] || ""}
+                              onChange={(e) =>
+                                setFormCustomFields({ ...formCustomFields, [c.id]: e.target.value })
+                              }
+                              className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400"
+                            >
+                              <option value="">Select...</option>
+                              {c.options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={c.type === "number" ? "number" : "text"}
+                              value={formCustomFields[c.id] || ""}
+                              onChange={(e) =>
+                                setFormCustomFields({ ...formCustomFields, [c.id]: e.target.value })
+                              }
+                              placeholder={`Enter ${c.name}`}
+                              className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400"
+                            />
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Customer Info & Quick Lookup ──────────────── */}
+              <div ref={customerDropdownRef} className="pt-3 border-t border-[#222222]/80 space-y-2 relative">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-xs text-slate-400">person_search</span>
+                    <span className="text-[10px] uppercase font-bold text-slate-400 font-mono tracking-wider">
+                      Customer Info
+                    </span>
+                    <span className="text-[9px] font-mono text-slate-500">
+                      (Type name or phone to search)
+                    </span>
+                  </div>
+                  {selectedCustomer && (
+                    <button
+                      type="button"
+                      onClick={handleClearCustomer}
+                      className="text-[10px] font-mono text-rose-400 hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-xs">close</span>
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {/* Two clean input fields */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 relative">
+                  {/* Customer Name Input */}
+                  <div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={formCustomerName}
+                        onChange={(e) => handleCustomerSearchChange("name", e.target.value)}
+                        placeholder="Customer Name (e.g. Ovais / Zubair)"
+                        className="w-full bg-black border border-[#333333]/80 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none transition-all placeholder:text-slate-600"
+                      />
+                      {isSearchingCustomer && (
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-xs text-cyan-400 animate-spin">
+                          sync
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Customer Phone Input */}
+                  <div>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500 font-mono select-none">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        value={formCustomerPhone}
+                        onChange={(e) => handleCustomerSearchChange("phone", e.target.value)}
+                        placeholder="10-digit Phone"
+                        maxLength={10}
+                        className="w-full bg-black border border-[#333333]/80 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-xs text-white font-mono focus:outline-none transition-all placeholder:text-slate-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Floating Autocomplete Dropdown - Positioned strictly BELOW inputs */}
+                  {customerDropdownOpen && (formCustomerName.trim() || formCustomerPhone.trim()) && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0a0a0a] border border-cyan-500/40 rounded-xl shadow-2xl shadow-black/80 max-h-48 overflow-y-auto divide-y divide-[#222222]">
+                      {isSearchingCustomer ? (
+                        <div className="py-3 px-3 text-center text-[11px] text-slate-400 font-mono flex items-center justify-center gap-2">
+                          <span className="material-symbols-outlined text-xs animate-spin text-cyan-400">sync</span>
+                          Searching customer database...
+                        </div>
+                      ) : customerSearchResults.length > 0 ? (
+                        customerSearchResults.slice(0, 5).map((cust) => {
+                          const isVip = (cust.total_spent || 0) >= 2500 || (cust.total_orders || 0) >= 3;
+                          return (
+                            <div
+                              key={cust.id || cust.phone}
+                              onClick={() => handleSelectCustomer(cust)}
+                              className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-800/90 transition-colors"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold text-white font-mono truncate">
+                                  {cust.name}
+                                </span>
+                                {isVip && (
+                                  <span className="text-[8.5px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">
+                                    VIP
+                                  </span>
+                                )}
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  +91 {cust.phone}
+                                </span>
+                              </div>
+
+                              <div className="text-right shrink-0 flex items-center gap-1.5 font-mono">
+                                <span className="text-xs font-bold text-emerald-400">
+                                  ₹{Number(cust.total_spent || 0).toLocaleString("en-IN")}
+                                </span>
+                                <span className="text-[9px] text-slate-400">
+                                  ({cust.total_orders || 0} {cust.total_orders === 1 ? "order" : "orders"})
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3 py-2.5 text-center text-[10.5px] text-slate-400 font-mono">
+                          No customer found matching &quot;{formCustomerName || formCustomerPhone}&quot;. Auto-creates on save.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sleek 1-Line Status Strip When Customer is Selected */}
+                {selectedCustomer ? (
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-xs font-mono">
+                    <div className="flex items-center gap-2 min-w-0 truncate">
+                      <span className="material-symbols-outlined text-sm text-emerald-400 shrink-0">verified</span>
+                      <span className="font-bold text-white truncate">{selectedCustomer.name}</span>
+                      <span className="text-slate-400 text-[11px] shrink-0">+91 {selectedCustomer.phone}</span>
+                      <span className="text-[10.5px] font-bold text-emerald-400 shrink-0">
+                        · ₹{Number(selectedCustomer.total_spent || 0).toLocaleString("en-IN")} Lifetime ({selectedCustomer.total_orders || 0} {selectedCustomer.total_orders === 1 ? "visit" : "visits"})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearCustomer}
+                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-slate-800 ml-2 shrink-0 transition-colors"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : formCustomerName.trim() && formCustomerPhone.trim().length === 10 ? (
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 text-[11px] font-mono text-cyan-300">
+                    <span className="flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-xs text-cyan-400">person_add</span>
+                      New customer · Will automatically save to database
+                    </span>
+                    <span className="text-[9px] uppercase font-bold text-cyan-400 bg-cyan-900/40 px-1.5 py-0.5 rounded">
+                      Auto-Enroll
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Row 6: Notes & Staff */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-slate-400 font-mono mb-1">
+                    Customer / Notes
+                  </label>
+                  <input
+                    type="text"
+                    value={formNotes}
+                    onChange={(e) => setFormNotes(e.target.value)}
+                    placeholder="e.g. Suhail / 3 fish cleaned"
+                    className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[10px] uppercase font-bold text-slate-400 font-mono">
+                      Logged By
+                    </label>
+                    <span className="text-[9px] font-mono text-cyan-400">Staff Worker</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={formLoggedBy}
+                    onChange={(e) => setFormLoggedBy(e.target.value)}
+                    placeholder="e.g. Tariq or Mohd. Amin"
+                    className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400 mb-1.5"
+                  />
+                  {/* Quick Staff Selection Chips */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {staffListNames.map((sName) => (
+                      <button
+                        key={sName}
+                        type="button"
+                        onClick={() => setFormLoggedBy(sName)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-all cursor-pointer ${
+                          formLoggedBy === sName
+                            ? "bg-emerald-500 text-slate-950 font-bold shadow-sm"
+                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white border border-[#333333]"
+                        }`}
+                      >
+                        {sName === "Suhail" ? "👑 Suhail" : `👤 ${sName}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+
+                  </div>
+
+                  {/* RIGHT COLUMN: Rate, Live Cost Waterfall, Khata Balance & Payment Mode */}
+                  <div className="lg:col-span-6 space-y-3.5">
               {/* Expected vs Actual Price & Negotiation Loss Section */}
               {(() => {
                 const defaultStandardRate = formType === "Gutted" ? (guttedPrice || DEFAULT_GUTTED_PRICE) : (nonGuttedPrice || DEFAULT_NON_GUTTED_PRICE);
@@ -11954,255 +12209,29 @@ export default function VendingCenterLoggerPage() {
                 )}
               </div>
 
-              {/* Dynamic Custom Columns Fields */}
-              {customColumns.filter((c) => c.visible).length > 0 && (
-                <div className="pt-2 border-t border-[#222222] space-y-2">
-                  <span className="text-[10px] uppercase font-bold text-cyan-400 font-mono block">
-                    Additional Custom Fields
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {customColumns
-                      .filter((c) => c.visible)
-                      .map((c) => (
-                        <div key={c.id}>
-                          <label className="block text-[10px] uppercase font-mono text-slate-400 mb-1">
-                            {c.name}
-                          </label>
-                          {c.type === "select" && c.options ? (
-                            <select
-                              value={formCustomFields[c.id] || ""}
-                              onChange={(e) =>
-                                setFormCustomFields({ ...formCustomFields, [c.id]: e.target.value })
-                              }
-                              className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400"
-                            >
-                              <option value="">Select...</option>
-                              {c.options.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              type={c.type === "number" ? "number" : "text"}
-                              value={formCustomFields[c.id] || ""}
-                              onChange={(e) =>
-                                setFormCustomFields({ ...formCustomFields, [c.id]: e.target.value })
-                              }
-                              placeholder={`Enter ${c.name}`}
-                              className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400"
-                            />
-                          )}
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              )}
 
-              {/* ── Customer Info & Quick Lookup ──────────────── */}
-              <div ref={customerDropdownRef} className="pt-3 border-t border-[#222222]/80 space-y-2 relative">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-xs text-slate-400">person_search</span>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 font-mono tracking-wider">
-                      Customer Info
-                    </span>
-                    <span className="text-[9px] font-mono text-slate-500">
-                      (Type name or phone to search)
-                    </span>
-                  </div>
-                  {selectedCustomer && (
-                    <button
-                      type="button"
-                      onClick={handleClearCustomer}
-                      className="text-[10px] font-mono text-rose-400 hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-xs">close</span>
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                {/* Two clean input fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 relative">
-                  {/* Customer Name Input */}
-                  <div>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={formCustomerName}
-                        onChange={(e) => handleCustomerSearchChange("name", e.target.value)}
-                        placeholder="Customer Name (e.g. Ovais / Zubair)"
-                        className="w-full bg-black border border-[#333333]/80 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none transition-all placeholder:text-slate-600"
-                      />
-                      {isSearchingCustomer && (
-                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-xs text-cyan-400 animate-spin">
-                          sync
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Customer Phone Input */}
-                  <div>
-                    <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500 font-mono select-none">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        value={formCustomerPhone}
-                        onChange={(e) => handleCustomerSearchChange("phone", e.target.value)}
-                        placeholder="10-digit Phone"
-                        maxLength={10}
-                        className="w-full bg-black border border-[#333333]/80 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-xs text-white font-mono focus:outline-none transition-all placeholder:text-slate-600"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Floating Autocomplete Dropdown - Positioned strictly BELOW inputs */}
-                  {customerDropdownOpen && (formCustomerName.trim() || formCustomerPhone.trim()) && (
-                    <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0a0a0a] border border-cyan-500/40 rounded-xl shadow-2xl shadow-black/80 max-h-48 overflow-y-auto divide-y divide-[#222222]">
-                      {isSearchingCustomer ? (
-                        <div className="py-3 px-3 text-center text-[11px] text-slate-400 font-mono flex items-center justify-center gap-2">
-                          <span className="material-symbols-outlined text-xs animate-spin text-cyan-400">sync</span>
-                          Searching customer database...
-                        </div>
-                      ) : customerSearchResults.length > 0 ? (
-                        customerSearchResults.slice(0, 5).map((cust) => {
-                          const isVip = (cust.total_spent || 0) >= 2500 || (cust.total_orders || 0) >= 3;
-                          return (
-                            <div
-                              key={cust.id || cust.phone}
-                              onClick={() => handleSelectCustomer(cust)}
-                              className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-800/90 transition-colors"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-xs font-bold text-white font-mono truncate">
-                                  {cust.name}
-                                </span>
-                                {isVip && (
-                                  <span className="text-[8.5px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">
-                                    VIP
-                                  </span>
-                                )}
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  +91 {cust.phone}
-                                </span>
-                              </div>
-
-                              <div className="text-right shrink-0 flex items-center gap-1.5 font-mono">
-                                <span className="text-xs font-bold text-emerald-400">
-                                  ₹{Number(cust.total_spent || 0).toLocaleString("en-IN")}
-                                </span>
-                                <span className="text-[9px] text-slate-400">
-                                  ({cust.total_orders || 0} {cust.total_orders === 1 ? "order" : "orders"})
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <div className="px-3 py-2.5 text-center text-[10.5px] text-slate-400 font-mono">
-                          No customer found matching &quot;{formCustomerName || formCustomerPhone}&quot;. Auto-creates on save.
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Sleek 1-Line Status Strip When Customer is Selected */}
-                {selectedCustomer ? (
-                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-xs font-mono">
-                    <div className="flex items-center gap-2 min-w-0 truncate">
-                      <span className="material-symbols-outlined text-sm text-emerald-400 shrink-0">verified</span>
-                      <span className="font-bold text-white truncate">{selectedCustomer.name}</span>
-                      <span className="text-slate-400 text-[11px] shrink-0">+91 {selectedCustomer.phone}</span>
-                      <span className="text-[10.5px] font-bold text-emerald-400 shrink-0">
-                        · ₹{Number(selectedCustomer.total_spent || 0).toLocaleString("en-IN")} Lifetime ({selectedCustomer.total_orders || 0} {selectedCustomer.total_orders === 1 ? "visit" : "visits"})
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleClearCustomer}
-                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-slate-800 ml-2 shrink-0 transition-colors"
-                    >
-                      Change
-                    </button>
-                  </div>
-                ) : formCustomerName.trim() && formCustomerPhone.trim().length === 10 ? (
-                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 text-[11px] font-mono text-cyan-300">
-                    <span className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-xs text-cyan-400">person_add</span>
-                      New customer · Will automatically save to database
-                    </span>
-                    <span className="text-[9px] uppercase font-bold text-cyan-400 bg-cyan-900/40 px-1.5 py-0.5 rounded">
-                      Auto-Enroll
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-
-              {/* Row 6: Notes & Staff */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] uppercase font-bold text-slate-400 font-mono mb-1">
-                    Customer / Notes
-                  </label>
-                  <input
-                    type="text"
-                    value={formNotes}
-                    onChange={(e) => setFormNotes(e.target.value)}
-                    placeholder="e.g. Suhail / 3 fish cleaned"
-                    className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] uppercase font-bold text-slate-400 font-mono">
-                      Logged By
-                    </label>
-                    <span className="text-[9px] font-mono text-cyan-400">Staff Worker</span>
-                  </div>
-                  <input
-                    type="text"
-                    value={formLoggedBy}
-                    onChange={(e) => setFormLoggedBy(e.target.value)}
-                    placeholder="e.g. Tariq or Mohd. Amin"
-                    className="w-full bg-black border border-[#333333] rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400 mb-1.5"
-                  />
-                  {/* Quick Staff Selection Chips */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {staffListNames.map((sName) => (
-                      <button
-                        key={sName}
-                        type="button"
-                        onClick={() => setFormLoggedBy(sName)}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-all cursor-pointer ${
-                          formLoggedBy === sName
-                            ? "bg-emerald-500 text-slate-950 font-bold shadow-sm"
-                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white border border-[#333333]"
-                        }`}
-                      >
-                        {sName === "Suhail" ? "👑 Suhail" : `👤 ${sName}`}
-                      </button>
-                    ))}
                   </div>
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <div className="pt-2">
+              {/* Sticky Action Footer */}
+              <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setNewEntryModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
                 <ProgressActionButton
                   type="submit"
                   phase={saving ? "loading" : "idle"}
                   loadingLabel="Saving Entry..."
                   successLabel="Entry Saved!"
                   disabled={saving}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm uppercase tracking-wider transition-all shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-75"
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
                 >
-                  <span className="material-symbols-outlined text-lg">check_circle</span>
+                  <span className="material-symbols-outlined text-base">check_circle</span>
                   <span>{editingEntry ? "Update Entry" : "Save Sales Entry (✓)"}</span>
                 </ProgressActionButton>
               </div>
