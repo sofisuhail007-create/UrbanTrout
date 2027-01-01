@@ -1114,10 +1114,31 @@ export default function OrdersPage() {
   };
 
   const parsedQrAmount = parseFloat(qrAmount) || (qrModalOrder ? Number(qrModalOrder.total) : 0);
+  const orderQrIstStamp = (() => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).formatToParts(new Date());
+      const map: Record<string, string> = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const period = (map.dayPeriod || "").toUpperCase().replace(/[^APMapm]/g, "");
+      return `${map.day || "01"}${map.month || "Jan"} ${map.hour || "12"}.${map.minute || "00"}${period}`;
+    } catch {
+      return "";
+    }
+  })();
+  const orderUpiNote = qrModalOrder
+    ? `Order ${qrModalOrder.order_number} ${orderQrIstStamp}`.replace(/[^A-Za-z0-9 .-]/g, " ").trim().slice(0, 48)
+    : "";
 
   // Dynamic HDFC SmartHub Vyapar Locked UPI URI & Fast QR
   const hdfcUpiUri = qrModalOrder
-    ? `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&am=${parsedQrAmount.toFixed(2)}&cu=INR&tn=Order%20${qrModalOrder.order_number}`
+    ? `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&am=${parsedQrAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderUpiNote)}`
     : "";
   const hdfcUpiQrUrl = hdfcUpiUri
     ? generateFastQrDataUrl(hdfcUpiUri, { darkColor: "#000000", margin: 2 })
@@ -1125,7 +1146,7 @@ export default function OrdersPage() {
 
   // Dynamic J&K Bank Soundbox Locked UPI URI & Fast QR
   const directUpiUri = qrModalOrder
-    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=TERM${String(qrModalOrder.order_number)}&am=${parsedQrAmount.toFixed(2)}&cu=INR&tn=Order%20${qrModalOrder.order_number}`
+    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=TERM${String(qrModalOrder.order_number)}&am=${parsedQrAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderUpiNote)}`
     : "";
   const directUpiQrUrl = directUpiUri
     ? generateFastQrDataUrl(directUpiUri, { darkColor: "#000000", margin: 2 })

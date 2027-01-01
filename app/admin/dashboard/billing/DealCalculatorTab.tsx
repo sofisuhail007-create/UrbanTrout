@@ -562,8 +562,28 @@ export default function DealCalculatorTab({
   const terminalId = upiId.includes("@")
     ? `TERM${upiId.split("@")[0].replace(/^JKBMERC/, "")}`
     : "TERM00828895";
+  const dealIstStamp = useMemo(() => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).formatToParts(new Date());
+      const map: Record<string, string> = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const period = (map.dayPeriod || "").toUpperCase().replace(/[^APMapm]/g, "");
+      return `${map.day || "01"}${map.month || "Jan"} ${map.hour || "12"}.${map.minute || "00"}${period}`;
+    } catch {
+      return "";
+    }
+  }, [combinedDealTotal, activeDealNumber]);
+  const dealUpiNote = `Deal-${activeDealNumber || "POS"} ${dealIstStamp}`.replace(/[^A-Za-z0-9 .-]/g, " ").trim().slice(0, 48);
+
   const soundboxUpiUri = combinedDealTotal > 0
-    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&am=${combinedDealTotal}&mam=${combinedDealTotal}&cu=INR&tn=Deal-${activeDealNumber || Date.now().toString().slice(-4)}`
+    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&am=${combinedDealTotal}&mam=${combinedDealTotal}&cu=INR&tn=${encodeURIComponent(dealUpiNote)}`
     : `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&cu=INR`;
   const soundboxQrUrl = useMemo(
     () => generateFastQrDataUrl(soundboxUpiUri, { darkColor: "#020d12", margin: 2 }),
@@ -574,7 +594,7 @@ export default function DealCalculatorTab({
   const HDFC_DEAL_VPA = "Vyapar.178760132267@hdfcbank";
   const HDFC_DEAL_REF = "STQU178760132267";
   const hdfcDealUpiUri = combinedDealTotal > 0
-    ? `upi://pay?pa=${HDFC_DEAL_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_DEAL_REF}&am=${combinedDealTotal}&mam=${combinedDealTotal}&cu=INR&tn=Deal-${activeDealNumber || Date.now().toString().slice(-4)}`
+    ? `upi://pay?pa=${HDFC_DEAL_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_DEAL_REF}&am=${combinedDealTotal}&mam=${combinedDealTotal}&cu=INR&tn=${encodeURIComponent(dealUpiNote)}`
     : `upi://pay?pa=${HDFC_DEAL_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_DEAL_REF}&cu=INR`;
   const hdfcDealQrUrl = useMemo(
     () => generateFastQrDataUrl(hdfcDealUpiUri, { darkColor: "#020d12", margin: 2 }),

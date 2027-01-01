@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { adminFetch } from "@/lib/adminClient";
 import type { InventoryItem } from "@/lib/supabase";
@@ -127,6 +127,11 @@ export default function POSBillingPage() {
   const [lastHdfcAmount, setLastHdfcAmount] = useState<number>(0);
 
   const [showInlineQr, setShowInlineQr] = useState(false);
+  const [qrTimestampMs, setQrTimestampMs] = useState<number>(() => Date.now());
+  const qrCardCaptureRef = useRef<HTMLDivElement | null>(null);
+  const [copyingQrImage, setCopyingQrImage] = useState(false);
+  const [copiedQrImage, setCopiedQrImage] = useState(false);
+  const [qrCopyNotice, setQrCopyNotice] = useState<string | null>(null);
 
   // Cashfree 1-Tap Payment Link State (Counter)
   const [cfQrId, setCfQrId] = useState<string | null>(null);
@@ -925,6 +930,56 @@ export default function POSBillingPage() {
       ? Number(((totalDiscountSaved / standardBillTotal) * 100).toFixed(1))
       : 0;
 
+  // Refresh UPI timestamp snapshot whenever bill totals, items, or QR popup opens
+  useEffect(() => {
+    setQrTimestampMs(Date.now());
+  }, [grandTotal, totalWeight, posInputMode, enlargeQrModal, showInlineQr]);
+
+  const qrIstStamp = useMemo(() => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).formatToParts(new Date(qrTimestampMs));
+      const map: Record<string, string> = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const period = (map.dayPeriod || "").toUpperCase().replace(/[^APMapm]/g, "");
+      return `${map.day || "01"}${map.month || "Jan"} ${map.hour || "12"}.${map.minute || "00"}${period}`;
+    } catch {
+      return "Live";
+    }
+  }, [qrTimestampMs]);
+
+  // Concise NPCI-safe transaction note (<=48 chars, alphanumeric + spaces/dots/hyphens) for Bank & GPay/PhonePe statements
+  const posUpiNote = useMemo(() => {
+    const cleanText = (s: string) => s.replace(/[^A-Za-z0-9 .-]/g, " ").replace(/\s+/g, " ").trim();
+    const shortCust = cleanText(customerName).split(" ")[0]?.slice(0, 10) || "";
+    if (grandTotal <= 0) return cleanText(`UT POS ${qrIstStamp}`).slice(0, 48);
+    if (isCustomAmountMode) {
+      const raw = shortCust
+        ? `UT ${shortCust} QR Rs${Math.round(grandTotal)} ${qrIstStamp}`
+        : `UT DirectQR Rs${Math.round(grandTotal)} ${qrIstStamp}`;
+      return cleanText(raw).slice(0, 48);
+    }
+    const itemTag =
+      billItems.length === 1
+        ? billItems[0].name.toLowerCase().includes("gutted")
+          ? "Gutted"
+          : billItems[0].name.toLowerCase().includes("whole")
+          ? "Whole"
+          : "Trout"
+        : `${billItems.length}Items`;
+    const wtPart = `${totalWeight.toFixed(2)}Kg`;
+    const raw = shortCust
+      ? `UT ${shortCust} ${wtPart} ${itemTag} ${qrIstStamp}`
+      : `UT ${wtPart} ${itemTag} Rs${Math.round(grandTotal)} ${qrIstStamp}`;
+    return cleanText(raw).slice(0, 48);
+  }, [customerName, grandTotal, isCustomAmountMode, billItems, totalWeight, qrIstStamp]);
+
   // Derive terminal ID from UPI merchant ID (e.g. JKBMERC00828895@jkb -> TERM00828895)
   const terminalId = upiId.includes("@")
     ? `TERM${upiId.split("@")[0].replace(/^JKBMERC/, "")}`
@@ -932,8 +987,8 @@ export default function POSBillingPage() {
 
   // Dynamic J&K Bank Soundbox UPI URI & High-Res QR Code
   const upiPayUri = grandTotal > 0
-    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&am=${grandTotal}&cu=INR&tn=Urban%20Trout%20POS`
-    : `upi://pay?pa=${upiId}&pn=JKBANK%20MERCHANT&mc=&tr=${terminalId}&tn=&am=&mam=&cu=INR&refUrl=https://jkbank.com/`;
+    ? `upi://pay?pa=${upiId}&pn=Urban%20Trout%20Aquaculture&tr=${terminalId}&am=${grandTotal}&cu=INR&tn=${encodeURIComponent(posUpiNote)}`
+    : `upi://pay?pa=${upiId}&pn=JKBANK%20MERCHANT&mc=&tr=${terminalId}&tn=${encodeURIComponent(posUpiNote)}&am=&mam=&cu=INR&refUrl=https://jkbank.com/`;
   const upiQrCodeUrl = useMemo(
     () => generateFastQrDataUrl(upiPayUri, { darkColor: "#020d12", margin: 2 }),
     [upiPayUri]
@@ -941,12 +996,89 @@ export default function POSBillingPage() {
 
   // Dynamic HDFC Bank SmartHub Vyapar Soundbox Locked UPI URI & High-Res QR Code
   const hdfcUpiPayUri = grandTotal > 0
-    ? `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&am=${grandTotal}&cu=INR&tn=Urban%20Trout%20POS`
-    : `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&cu=INR&tn=Urban%20Trout%20POS`;
+    ? `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&am=${grandTotal}&cu=INR&tn=${encodeURIComponent(posUpiNote)}`
+    : `upi://pay?pa=${HDFC_COUNTER_VPA}&pn=Urban%20Trout%20Aquaculture&mc=8999&tr=${HDFC_MERCHANT_REF}&cu=INR&tn=${encodeURIComponent(posUpiNote)}`;
   const hdfcQrCodeUrl = useMemo(
     () => generateFastQrDataUrl(hdfcUpiPayUri, { darkColor: "#020d12", margin: 2 }),
     [hdfcUpiPayUri]
   );
+
+  const handleCopyQrAsImage = async (downloadOnly = false) => {
+    const node = qrCardCaptureRef.current;
+    if (!node) return;
+    setCopyingQrImage(true);
+    setQrCopyNotice(null);
+    try {
+      const { toBlob, toPng } = await import("html-to-image");
+      const filterFn = (el: HTMLElement) =>
+        !(el instanceof HTMLElement && el.classList.contains("pdf-exclude"));
+
+      const stampSlug = qrIstStamp.replace(/\s+/g, "-").replace(/[^A-Za-z0-9.-]/g, "");
+      const fileName = `UrbanTrout-QR-Rs${Math.round(grandTotal || 0)}-${stampSlug}.png`;
+
+      if (downloadOnly) {
+        const dataUrl = await toPng(node, {
+          pixelRatio: 2.5,
+          backgroundColor: "#0f172a",
+          cacheBust: true,
+          filter: filterFn,
+        });
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = fileName;
+        a.click();
+        setQrCopyNotice("Saved PNG image!");
+        setTimeout(() => setQrCopyNotice(null), 2800);
+        return;
+      }
+
+      const blob = await toBlob(node, {
+        pixelRatio: 2.5,
+        backgroundColor: "#0f172a",
+        cacheBust: true,
+        filter: filterFn,
+      });
+
+      if (blob && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        setCopiedQrImage(true);
+        setQrCopyNotice("Copied QR Image — Paste directly in WhatsApp (Ctrl+V)");
+        setTimeout(() => {
+          setCopiedQrImage(false);
+          setQrCopyNotice(null);
+        }, 3200);
+      } else if (blob) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        setQrCopyNotice("Clipboard unavailable here — Downloaded PNG instead!");
+        setTimeout(() => setQrCopyNotice(null), 3200);
+      }
+    } catch (err) {
+      console.warn("QR image copy fallback:", err);
+      try {
+        const { toPng } = await import("html-to-image");
+        const dataUrl = await toPng(node, {
+          pixelRatio: 2.2,
+          backgroundColor: "#0f172a",
+          cacheBust: true,
+        });
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = `UrbanTrout-QR-Rs${Math.round(grandTotal || 0)}.png`;
+        a.click();
+        setQrCopyNotice("Downloaded PNG image!");
+        setTimeout(() => setQrCopyNotice(null), 3000);
+      } catch (_) {
+        setQrCopyNotice("Could not capture QR image.");
+      }
+    } finally {
+      setCopyingQrImage(false);
+    }
+  };
 
   const copyUpi = () => {
     navigator.clipboard.writeText(upiId);
@@ -5690,6 +5822,8 @@ Helpline: +91 84910 06127`;
             onClick={(e) => e.stopPropagation()}
             className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden text-left shadow-2xl shadow-black/80 cursor-default"
           >
+            {/* Shareable Capture Card Region (Header + Details + QR) */}
+            <div ref={qrCardCaptureRef} className="flex-1 min-h-0 flex flex-col overflow-y-auto bg-slate-900">
             {/* Sticky Modal Header */}
             <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 text-left min-w-0">
@@ -5706,7 +5840,7 @@ Helpline: +91 84910 06127`;
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 font-mono truncate">
-                    Fresh Himalayan Rainbow Trout • Customer Scan Screen
+                    Fresh Himalayan Rainbow Trout • {qrIstStamp} IST
                   </p>
                 </div>
               </div>
@@ -5715,13 +5849,13 @@ Helpline: +91 84910 06127`;
                 type="button"
                 onClick={() => setEnlargeQrModal(false)}
                 title="Close (Esc)"
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center cursor-pointer shrink-0"
+                className="pdf-exclude w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center cursor-pointer shrink-0"
               >
                 <span className="material-symbols-outlined text-lg">close</span>
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+            <div className="p-4 sm:p-6">
 
             {(soundboxPaid || cfPaid || hdfcPaid) ? (
               /* ─── PAYMENT CONFIRMED CELEBRATION VIEW INSIDE MODAL ─── */
@@ -6069,26 +6203,71 @@ Helpline: +91 84910 06127`;
                           setCopiedUpi(true);
                           setTimeout(() => setCopiedUpi(false), 2500);
                         }}
-                        className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-emerald-400 cursor-pointer border border-[#333333] transition-colors"
+                        className="pdf-exclude text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-emerald-400 cursor-pointer border border-[#333333] transition-colors"
                       >
                         {copiedUpi ? "✓ Copied" : "Copy"}
                       </button>
                     </div>
+                    {paymentMethod !== "CashfreeQR" && (
+                      <div className="text-[9.5px] text-cyan-300/80 font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1 inline-block">
+                        Bank Note: <strong className="text-slate-200">{posUpiNote}</strong>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
             )}
             </div>
+            </div>
 
-            {/* Sticky Full-Width Footer */}
-            <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-slate-500 font-mono truncate">
-                Urban Trout Aquaculture · Instant Counter Checkout
-              </span>
+            {/* Sticky Full-Width Footer with Copy QR Image + Save PNG + Back */}
+            <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyQrAsImage(false)}
+                  disabled={copyingQrImage}
+                  className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-lg ${
+                    copiedQrImage
+                      ? "bg-emerald-400 text-slate-950 shadow-emerald-500/30"
+                      : "bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20"
+                  } disabled:opacity-60`}
+                  title="Copy high-res QR & Bill card as PNG image to paste directly in WhatsApp"
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {copiedQrImage ? "check_circle" : copyingQrImage ? "hourglass_top" : "content_copy"}
+                  </span>
+                  <span>
+                    {copiedQrImage
+                      ? "Copied Image! Paste in WhatsApp"
+                      : copyingQrImage
+                      ? "Capturing..."
+                      : "Copy QR Image"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyQrAsImage(true)}
+                  disabled={copyingQrImage}
+                  className="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  title="Download QR & Bill card as PNG image"
+                >
+                  <span className="material-symbols-outlined text-[15px]">download</span>
+                  <span>Save PNG</span>
+                </button>
+
+                {qrCopyNotice && !copiedQrImage && (
+                  <span className="text-[11px] font-mono text-emerald-300 hidden sm:inline truncate">
+                    {qrCopyNotice}
+                  </span>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setEnlargeQrModal(false)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer shrink-0 ml-auto"
               >
                 Back to POS (Esc)
               </button>
