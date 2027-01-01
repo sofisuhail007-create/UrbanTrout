@@ -572,88 +572,91 @@ export default function PublicInvoicePage() {
     <div className="invoice-page-wrapper min-h-screen bg-[#020d12] py-6 px-3 sm:px-6">
       <div className="invoice-max-width max-w-3xl mx-auto space-y-4">
         {/* Top Customer Action Bar (Hidden in Print) */}
-        <div className="flex items-center justify-between gap-2 flex-wrap print:hidden">
+        <div className="flex items-center justify-between gap-2.5 flex-wrap print:hidden">
           {invoice.isKhata ? (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 text-xs font-semibold">
-              <span>📖</span>
+              <span className="material-symbols-outlined text-[15px]">menu_book</span>
               <span>
                 Customer Khata Ledger Bill &bull; {invoice.balanceAmount && invoice.balanceAmount > 0 ? `Balance Due: ₹${invoice.balanceAmount.toLocaleString("en-IN")}` : "Settled / Paid in Full"}
               </span>
             </div>
           ) : (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-400 text-xs font-semibold">
-              <span>⏱️</span>
+              <span className="material-symbols-outlined text-[15px]">schedule</span>
               <span>Live Tax Invoice &bull; Expires in ~{invoice.expiresInHours || 48} Hours</span>
             </div>
           )}
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={handleDirectDownloadPdf}
+              disabled={downloadingPdf}
+              className="py-2 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
+              title="Direct Download Official 1-Page A4 PDF"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {downloadingPdf ? "hourglass_top" : "download"}
+              </span>
+              <span>{downloadingPdf ? "Generating A4 PDF..." : "Download A4 PDF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              title="Print Invoice"
+            >
+              <span className="material-symbols-outlined text-[16px]">print</span>
+              <span>Print</span>
+            </button>
+          </div>
         </div>
 
         {/* ─── PRINTABLE A4 INVOICE SHEET ─── */}
         <div
           id="printable-invoice"
-          className="bg-white text-slate-950 rounded-2xl p-4 sm:p-6 shadow-2xl border border-slate-200 font-sans space-y-3.5"
+          className="bg-white text-slate-950 rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 font-sans space-y-2.5"
         >
           {/* 1. Official Header */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b-2 border-slate-900">
-            <div className="flex items-center gap-3">
+          <div className="a4-header-row flex flex-col sm:flex-row items-start justify-between gap-3 pb-3 border-b-2 border-slate-900">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/headerfooterlogo.png"
                 alt="Urban Trout Aquaculture"
                 className="h-10 w-auto object-contain shrink-0"
               />
-              <div>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight leading-none" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight leading-tight" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                   URBAN TROUT AQUACULTURE
                 </h1>
-                <p className="text-[11px] text-slate-600 font-semibold tracking-wide uppercase mt-1">
+                <p className="text-[10.5px] text-slate-600 font-semibold tracking-wide uppercase mt-0.5">
                   High-Altitude Mountain Spring RAS Facility · Srinagar, Kashmir
                 </p>
-                <p className="text-[10.5px] text-slate-500 font-mono mt-0.5">
+                <p className="text-[10px] text-slate-500 font-mono mt-0.5">
                   Malabagh / Naseem Bagh, Srinagar, J&amp;K — 190006 · Helpline: +91 84910 06127
                 </p>
               </div>
             </div>
 
-            <div className="text-left sm:text-right shrink-0">
-              <div className="flex items-center sm:justify-end gap-2 flex-wrap">
-                <span className="inline-block px-3 py-1 rounded-md bg-slate-900 text-white text-[11px] font-black uppercase tracking-widest font-mono">
-                  {invoice.isKhata ? "TAX INVOICE · KHATA BILL" : "TAX INVOICE"}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleDirectDownloadPdf}
-                  disabled={downloadingPdf}
-                  className="print:hidden py-1 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-[11px] font-mono flex items-center gap-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50"
-                  title="Direct Download Official 1-Page A4 PDF"
-                >
-                  <span>{downloadingPdf ? "⏳" : "📥"}</span>
-                  <span>{downloadingPdf ? "Saving PDF..." : "DOWNLOAD INVOICE PDF"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="print:hidden py-1 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-[11px] font-mono flex items-center gap-1 cursor-pointer transition-all shadow-sm active:scale-95"
-                  title="Print Invoice"
-                >
-                  <span>🖨️</span>
-                  <span>Print</span>
-                </button>
-              </div>
-              <p className="text-[11px] font-mono font-bold text-slate-700 mt-1">
+            <div className="a4-header-meta text-left sm:text-right shrink-0">
+              <span className="inline-block px-2.5 py-0.5 rounded bg-slate-900 text-white text-[10.5px] font-black uppercase tracking-widest font-mono">
+                {invoice.isKhata ? "TAX INVOICE · KHATA BILL" : "TAX INVOICE"}
+              </span>
+              <p className="text-[10.5px] font-mono font-bold text-slate-700 mt-1">
                 GSTIN: <span className="font-normal text-slate-600">Exempt (0% Farm Produce)</span>
               </p>
               <p className="text-[10px] text-slate-600 font-mono">
                 State: <strong>Jammu &amp; Kashmir (Code: 01)</strong>
               </p>
-              <p className="text-[10px] text-slate-500 font-mono">Original for Recipient</p>
+              <p className="text-[9.5px] text-slate-500 font-mono">Original for Recipient</p>
             </div>
           </div>
 
           {/* 2. Metadata Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono print-avoid-break">
+          <div className="a4-grid-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono print-avoid-break">
             {/* Customer Details Box */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
               <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block font-sans">
                 BILLED TO / CUSTOMER
               </span>
@@ -671,7 +674,7 @@ export default function PublicInvoicePage() {
             </div>
 
             {/* Invoice & Status Box */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 relative overflow-hidden">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 relative overflow-hidden">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block font-sans">
                   INVOICE &amp; PAYMENT DETAILS
@@ -808,9 +811,9 @@ export default function PublicInvoicePage() {
           </div>
 
           {/* 4. Accounting & Financial Reconciliation Summary */}
-          <div className="flex flex-col sm:flex-row justify-between gap-4 pt-1 print-avoid-break">
+          <div className="a4-flex-row flex flex-col sm:flex-row justify-between gap-3 pt-0.5 print-avoid-break">
             {/* Left: Notes / Delivery Instructions */}
-            <div className="text-xs text-slate-600 max-w-sm space-y-1">
+            <div className="a4-notes-box text-xs text-slate-600 max-w-sm space-y-1">
               {invoice.notes && (
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                   <span className="font-bold text-slate-800 font-sans block text-[11px]">Note / Memo:</span>
@@ -823,7 +826,7 @@ export default function PublicInvoicePage() {
             </div>
 
             {/* Right: Numbers Summary */}
-            <div className="w-full sm:w-72 space-y-1.5 font-mono text-xs text-right">
+            <div className="a4-totals-box w-full sm:w-72 space-y-1 font-mono text-xs text-right">
               {invoice.totalWeight > 0 && (
                 <div className="flex justify-between text-slate-600">
                   <span>Total Harvest Weight:</span>
@@ -964,9 +967,9 @@ export default function PublicInvoicePage() {
           {/* 5. Payment QR Code & Settlement (Print-Friendly) */}
           {!isPaidInvoice && (!invoice.refundAmount || invoice.refundAmount === 0) && remainingAmount > 0 && (
             isGatewayCheckout ? (
-              <div className="p-4 rounded-xl bg-gradient-to-br from-slate-50 to-cyan-50/40 border-2 border-cyan-500/40 print-avoid-break flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
-                <div className="flex items-center gap-4">
-                  <div className="w-32 h-32 sm:w-36 sm:h-36 bg-white border border-slate-300 rounded-xl p-1.5 shrink-0 flex items-center justify-center shadow-sm">
+              <div className="a4-flex-row p-3 rounded-xl bg-gradient-to-br from-slate-50 to-cyan-50/40 border-2 border-cyan-500/40 print-avoid-break flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-3.5">
+                  <div className="a4-qr-box w-24 h-24 sm:w-28 sm:h-28 bg-white border border-slate-300 rounded-xl p-1 shrink-0 flex items-center justify-center shadow-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={
@@ -1006,7 +1009,7 @@ export default function PublicInvoicePage() {
                       ? invoice.paymentLinkUrl
                       : "#";
                   return (
-                    <div className="print:hidden w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-end gap-2">
+                    <div className="print:hidden pdf-hide w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-end gap-2">
                       <a
                         href={safePayUrl}
                         target="_blank"
@@ -1035,9 +1038,9 @@ export default function PublicInvoicePage() {
                 })()}
               </div>
             ) : (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 print-avoid-break flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-32 h-32 sm:w-36 sm:h-36 bg-white border border-slate-300 rounded-xl p-1 shrink-0 flex items-center justify-center shadow-sm">
+              <div className="a4-flex-row p-3 rounded-xl bg-slate-50 border border-slate-300 print-avoid-break flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <div className="a4-qr-box w-24 h-24 sm:w-28 sm:h-28 bg-white border border-slate-300 rounded-xl p-1 shrink-0 flex items-center justify-center shadow-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={invoice.qrImageUrl || upiQrCodeUrl}
@@ -1072,7 +1075,7 @@ export default function PublicInvoicePage() {
                 </div>
 
                 {/* 1-Tap UPI App Buttons (Hidden in Print) */}
-                <div className="print:hidden w-full sm:w-auto shrink-0 space-y-1.5">
+                <div className="print:hidden pdf-hide w-full sm:w-auto shrink-0 space-y-1.5">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block text-center sm:text-left">
                     1-Tap Pay on Phone:
                   </span>
@@ -1108,7 +1111,7 @@ export default function PublicInvoicePage() {
           )}
 
           {/* 6. Regulatory Disclosures: Visceral Loss Notice & Care Tips */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[10.5px] leading-snug print-avoid-break">
+          <div className="a4-grid-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] leading-snug print-avoid-break">
             {/* Visceral Loss Notice */}
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-0.5">
               <div className="font-bold text-slate-900 text-[11px] flex items-center gap-1">
@@ -1133,7 +1136,7 @@ export default function PublicInvoicePage() {
           </div>
 
           {/* 6b. Statutory Declaration & Authorized Signatory Block (Commercial Standard) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5 print-avoid-break">
+          <div className="a4-grid-2 grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5 print-avoid-break">
             {/* Left: Bank Account / Gateway Details */}
             {isGatewayCheckout ? (
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[10.5px] font-mono space-y-0.5">
@@ -1248,7 +1251,7 @@ export default function PublicInvoicePage() {
           </div>
 
           {/* 7. Sign-off & Support Footer */}
-          <div className="pt-2.5 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-[10px] text-slate-500 font-mono print-avoid-break">
+          <div className="a4-footer-row pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-[10px] text-slate-500 font-mono print-avoid-break">
             <div>
               <p className="font-bold text-slate-700 font-sans">Thank you for supporting sustainable Kashmiri aquaculture!</p>
               <p>For inquiries, bulk orders, or chef support: +91 84910 06127 · info.urbantrout@gmail.com</p>
@@ -1261,8 +1264,59 @@ export default function PublicInvoicePage() {
         </div>
       </div>
 
-      {/* Global Print Media CSS injection for Executive A4 Portrait Output */}
+      {/* Deterministic A4 Single-Sheet Capture & Print Media CSS */}
       <style jsx global>{`
+        /* Force exact A4 two-column desktop layout during PDF export regardless of screen width or foreignObject */
+        #printable-invoice.ut-pdf-capture {
+          width: 794px !important;
+          max-width: 794px !important;
+          min-width: 794px !important;
+          padding: 16px 22px !important;
+          border-radius: 0 !important;
+          border: none !important;
+          box-shadow: none !important;
+          margin: 0 !important;
+        }
+        #printable-invoice.ut-pdf-capture > * + * {
+          margin-top: 8px !important;
+        }
+        #printable-invoice.ut-pdf-capture .pdf-hide {
+          display: none !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-header-row {
+          flex-direction: row !important;
+          align-items: flex-start !important;
+          justify-content: space-between !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-header-meta {
+          text-align: right !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-grid-2 {
+          display: grid !important;
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-flex-row {
+          flex-direction: row !important;
+          align-items: flex-start !important;
+          justify-content: space-between !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-notes-box {
+          flex: 1 1 0% !important;
+          max-width: 400px !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-totals-box {
+          width: 290px !important;
+          flex-shrink: 0 !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-qr-box {
+          width: 96px !important;
+          height: 96px !important;
+        }
+        #printable-invoice.ut-pdf-capture .a4-footer-row {
+          flex-direction: row !important;
+          text-align: left !important;
+        }
+
         @media print {
           html,
           body {
