@@ -163,12 +163,35 @@ export async function GET(request: Request) {
     }
 
     // 2. Always harvest live balances from vending_sales_log (Vending Center dispatches)
+    const settledSalesLookup: Array<{ phone: string; amount: number; ts: number }> = [];
     try {
       const { data: vslRows } = await supabase
         .from("vending_sales_log")
         .select("*")
         .or("payment_mode.ilike.%credit%,payment_mode.ilike.%khata%,custom_fields->>balance_amount.not.is.null,custom_fields->>balance_ref_id.not.is.null")
         .order("entry_date", { ascending: false });
+
+      // Also track recent settled VSL counter sales so stale/unupdated UT-REM invoices don't pollute Khata
+      try {
+        const { data: recentSettledVsl } = await supabase
+          .from("vending_sales_log")
+          .select("amount_paid, created_at, entry_date, custom_fields")
+          .gt("amount_paid", 0)
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (Array.isArray(recentSettledVsl)) {
+          for (const sv of recentSettledVsl) {
+            const scf = sv.custom_fields || {};
+            const sBal = Number(scf.balance_amount ?? 0);
+            const sPhone = String(scf.customer_phone || "").replace(/\D/g, "").slice(-10);
+            const sPaid = Number(sv.amount_paid || 0);
+            const sTs = sv.created_at ? new Date(sv.created_at).getTime() : 0;
+            if (sBal <= 0 && sPhone.length >= 10 && sPaid > 0 && sTs > 0) {
+              settledSalesLookup.push({ phone: sPhone, amount: sPaid, ts: sTs });
+            }
+          }
+        }
+      } catch (_) {}
 
       if (Array.isArray(vslRows)) {
         vslRows.forEach((r) => {
@@ -257,12 +280,33 @@ export async function GET(request: Request) {
         invRows.forEach((r) => {
           const d = typeof r.data === "object" ? r.data : JSON.parse(r.data || "{}");
           const bal = Number(d.balanceAmount || 0);
-          const invNum = d.num || r.id;
+          const invNum = String(d.num || r.id || "");
           const existing = records.find((b) => b.invoice_id === invNum || b.id === r.id);
 
           const pStatus = String(d.paymentStatus || d.status || "").toUpperCase();
           const isPaid = pStatus === "PAID" || pStatus === "CONFIRMED";
-          const resolvedBal = isPaid ? 0 : bal;
+          const isExplicitlyExpired = Boolean(d.isExpired);
+          const invTs = Number(d.ts || (r.created_at ? new Date(r.created_at).getTime() : 0));
+          const isRemoteExpired48h =
+            invNum.startsWith("UT-REM-") &&
+            invTs > 0 &&
+            Date.now() - invTs > 48 * 60 * 60 * 1000 &&
+            d.balanceStatus !== "pending";
+
+          const invPhone = String(d.phone || d.customerPhone || "").replace(/\D/g, "").slice(-10);
+          const invTot = Number(d.tot || d.grandTotal || bal || 0);
+          const isSettledElsewhere =
+            invPhone.length >= 10 &&
+            invTot > 0 &&
+            settledSalesLookup.some(
+              (s) =>
+                s.phone === invPhone &&
+                Math.abs(s.amount - invTot) <= 2 &&
+                s.ts >= invTs - 12 * 60 * 60 * 1000 &&
+                s.ts <= invTs + 72 * 60 * 60 * 1000
+            );
+
+          const resolvedBal = isPaid || isExplicitlyExpired || isRemoteExpired48h || isSettledElsewhere ? 0 : bal;
 
           // Only harvest if there is an ACTUAL pending balance AND invoice is NOT already paid or dismissed
           if (
@@ -631,6 +675,38 @@ export async function PATCH(request: Request) {
             razorpay_payment_link_url: cf.razorpay_payment_link_url || cf.payment_link_url,
             last_reminder_sent_at: cf.last_reminder_sent_at,
             created_at: vslMatch.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+        }
+      } catch (_) {}
+    }
+
+    // Check invoices table if not found yet (for invoice-sourced Khata rows like UT-REM-*)
+    if (!current) {
+      try {
+        const cleanDigits = String(lookupId).replace(/\D/g, "");
+        const { data: invRows } = await supabase
+          .from("invoices")
+          .select("id, data, created_at")
+          .or(cleanDigits ? `id.eq.${cleanDigits},id.eq.${lookupId}` : `id.eq.${lookupId}`)
+          .limit(3);
+        const matchedInv = invRows?.[0];
+        if (matchedInv) {
+          const d = typeof matchedInv.data === "object" ? matchedInv.data : JSON.parse(matchedInv.data || "{}");
+          current = {
+            id: matchedInv.id,
+            invoice_id: d.num || matchedInv.id,
+            customer_name: d.name || d.customerName || "Customer",
+            customer_phone: d.phone || d.customerPhone || "N/A",
+            total_amount: Number(d.tot || d.grandTotal || 0),
+            paid_amount: Number(d.paidAmount || 0),
+            balance_amount: Number(d.balanceAmount || 0),
+            status: (d.balanceStatus as any) || "pending",
+            payment_method: d.paymentMethod || "Cashfree Link",
+            razorpay_payment_link_id: d.paymentLinkId || d.payment_link_id,
+            razorpay_payment_link_url: d.paymentLinkUrl || d.payment_link_url,
+            last_reminder_sent_at: d.last_reminder_sent_at,
+            created_at: matchedInv.created_at || new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
         }

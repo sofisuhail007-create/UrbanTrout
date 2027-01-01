@@ -5,6 +5,7 @@ import type { CustomerBalanceRecord } from "@/app/api/customer-balance/route";
 import { adminFetch } from "@/lib/adminClient";
 import BalanceReminderModal from "./BalanceReminderModal";
 import PaginationBar from "@/components/PaginationBar";
+import { captureSharedOrigin } from "@/components/ui/MotionPrimitives";
 
 interface CustomerBalancesTabProps {
   upiId?: string;
@@ -120,7 +121,12 @@ export default function CustomerBalancesTab({
 
   const [modalTab, setModalTab] = useState<"remind" | "settle">("settle");
 
-  const handleOpenAction = (record: CustomerBalanceRecord, tab: "remind" | "settle" = "settle") => {
+  const handleOpenAction = (
+    record: CustomerBalanceRecord,
+    tab: "remind" | "settle" = "settle",
+    sourceEl?: HTMLElement | null
+  ) => {
+    if (sourceEl) captureSharedOrigin(sourceEl, "khata-modal");
     setSelectedRecord(record);
     setModalTab(tab);
     setIsModalOpen(true);
@@ -453,27 +459,27 @@ export default function CustomerBalancesTab({
 
                     <td className="py-2.5 px-4">
                       <div className="flex items-center justify-center gap-1.5">
-                        {/* 📄 Direct Download A4 Tax Invoice PDF */}
+                        {/* Direct Download A4 Tax Invoice PDF */}
                         <a
                           href={`/invoice/${r.invoice_id}?download=true`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2 py-1 rounded-md bg-[#161616] hover:bg-[#222222] text-zinc-300 border border-[#333333] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                          className="h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 border border-white/[0.09] text-[11px] font-medium inline-flex items-center gap-1 transition-all cursor-pointer active:scale-[0.97]"
                           title="Direct Download Official A4 Tax Invoice PDF"
                         >
-                          <span className="material-symbols-outlined text-xs">picture_as_pdf</span>
+                          <span className="material-symbols-outlined text-[13px]">picture_as_pdf</span>
                           <span>PDF</span>
                         </a>
 
                         {/* 1. Quick Remind / Cashfree Link */}
                         <button
                           type="button"
-                          onClick={() => handleOpenAction(r, "remind")}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                          onClick={(e) => handleOpenAction(r, "remind", e.currentTarget)}
+                          className="h-7 px-2.5 rounded-lg bg-cyan-500/12 hover:bg-cyan-500/22 text-cyan-300 border border-cyan-500/35 text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer active:scale-[0.97]"
                           title="Send WhatsApp Cashfree Payment Link"
                         >
-                          <span className="material-symbols-outlined text-xs">link</span>
-                          Remind / Link
+                          <span className="material-symbols-outlined text-[13px]">link</span>
+                          <span>Remind / Link</span>
                         </button>
 
                         {/* 2. Check Cashfree Status Directly */}
@@ -482,13 +488,13 @@ export default function CustomerBalancesTab({
                             type="button"
                             onClick={() => handleCheckLinkStatus(r)}
                             disabled={checkingLinkId === r.id}
-                            className="px-2 py-1 rounded-md bg-[#161616] hover:bg-[#222222] text-zinc-200 border border-[#333333] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            className="h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-zinc-200 border border-white/[0.09] text-[11px] font-medium inline-flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50 active:scale-[0.97]"
                             title="Poll Cashfree status for this payment link"
                           >
-                            <span className={`material-symbols-outlined text-xs ${checkingLinkId === r.id ? "animate-spin" : ""}`}>
+                            <span className={`material-symbols-outlined text-[13px] ${checkingLinkId === r.id ? "animate-spin" : ""}`}>
                               sync
                             </span>
-                            {checkingLinkId === r.id ? "..." : "Check"}
+                            <span>{checkingLinkId === r.id ? "..." : "Check"}</span>
                           </button>
                         )}
 
@@ -496,23 +502,23 @@ export default function CustomerBalancesTab({
                         {isPending && (
                           <button
                             type="button"
-                            onClick={() => handleOpenAction(r, "settle")}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-sm active:scale-95"
+                            onClick={(e) => handleOpenAction(r, "settle", e.currentTarget)}
+                            className="h-7 px-2.5 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 text-emerald-300 border border-emerald-500/40 text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer active:scale-[0.97]"
                             title="1-Click Settle Khata: Record Cash / Online payment"
                           >
-                            <span className="material-symbols-outlined text-xs">check_circle</span>
-                            Settle Khata
+                            <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                            <span>Settle Khata</span>
                           </button>
                         )}
 
-                        {/* 3. Delete */}
+                        {/* 4. Delete */}
                         <button
                           type="button"
                           onClick={() => handleDeleteRecord(r)}
-                          className="p-1 rounded-md hover:bg-[#161616] text-zinc-500 hover:text-rose-400 transition-colors text-xs"
+                          className="h-7 w-7 rounded-lg hover:bg-rose-500/10 text-zinc-500 hover:text-rose-400 border border-transparent hover:border-rose-500/25 inline-flex items-center justify-center transition-all cursor-pointer"
                           title="Delete record"
                         >
-                          <span className="material-symbols-outlined text-sm">delete</span>
+                          <span className="material-symbols-outlined text-[15px]">delete</span>
                         </button>
                       </div>
                     </td>
