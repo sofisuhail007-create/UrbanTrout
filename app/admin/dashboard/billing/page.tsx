@@ -905,6 +905,26 @@ export default function POSBillingPage() {
     ? 0
     : billItems.reduce((sum, item) => sum + item.weightKg, 0);
 
+  const getItemDiscountMeta = (item: { id?: string; name?: string; weightKg: number; pricePerKg: number; total: number }) => {
+    const matchedProd = products.find(
+      (p) => item.id === p.id || (item.id && item.id.startsWith(p.id))
+    );
+    const stdRate = matchedProd?.pricePerKg || item.pricePerKg;
+    const perKgOff = Math.max(0, stdRate - item.pricePerKg);
+    const stdTotal = Math.round(item.weightKg * stdRate);
+    const saved = Math.max(0, stdTotal - item.total);
+    return { stdRate, perKgOff, stdTotal, saved };
+  };
+
+  const standardBillTotal = isCustomAmountMode
+    ? customParsedAmount
+    : billItems.reduce((sum, item) => sum + getItemDiscountMeta(item).stdTotal, 0);
+  const totalDiscountSaved = isCustomAmountMode ? 0 : Math.max(0, standardBillTotal - grandTotal);
+  const discountPctSaved =
+    standardBillTotal > 0 && totalDiscountSaved > 0
+      ? Number(((totalDiscountSaved / standardBillTotal) * 100).toFixed(1))
+      : 0;
+
   // Derive terminal ID from UPI merchant ID (e.g. JKBMERC00828895@jkb -> TERM00828895)
   const terminalId = upiId.includes("@")
     ? `TERM${upiId.split("@")[0].replace(/^JKBMERC/, "")}`
@@ -3332,27 +3352,50 @@ Helpline: +91 84910 06127`;
                     )}
 
                     {/* Live Standard vs Discounted Comparison */}
-                    <div className="p-3 rounded-xl bg-[#000000] border border-[#222222] font-mono text-xs flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[10px] text-zinc-400">
-                          Std: ₹{stdTotal.toLocaleString("en-IN")} ({activeWt.toFixed(2)} Kg × ₹{stdRate}/Kg)
+                    <div className="p-3 rounded-xl bg-[#000000] border border-[#222222] font-mono text-xs space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] text-zinc-400">
+                            Original Bill: <span className={savedAmt > 0 ? "line-through text-zinc-500" : "text-zinc-200 font-bold"}>₹{stdTotal.toLocaleString("en-IN")}</span> ({activeWt.toFixed(2)} Kg × ₹{stdRate}/Kg)
+                          </div>
+                          <div className="text-sm font-black text-emerald-400 mt-0.5">
+                            Payable: ₹{discTotal.toLocaleString("en-IN")} (@ ₹{appliedRate}/Kg)
+                          </div>
                         </div>
-                        <div className="text-sm font-black text-emerald-400 mt-0.5">
-                          Payable: ₹{discTotal.toLocaleString("en-IN")} (@ ₹{appliedRate}/Kg)
+                        <div className="text-right">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border inline-block ${
+                              savedAmt > 0
+                                ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                                : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                            }`}
+                          >
+                            {savedAmt > 0
+                              ? `You Save ₹${savedAmt.toLocaleString("en-IN")} (-₹${perKgDrop}/Kg)`
+                              : "Standard Rate ✓"}
+                          </span>
+                          <div className="text-[9.5px] text-zinc-500 mt-1">Right-side QR updated live</div>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
-                            savedAmt > 0
-                              ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                          }`}
-                        >
-                          {savedAmt > 0 ? `-₹${savedAmt} Saved (-₹${perKgDrop}/Kg)` : "Standard Rate ✓"}
-                        </span>
-                        <div className="text-[9.5px] text-zinc-500 mt-1">Right-side QR updated live</div>
-                      </div>
+
+                      {savedAmt > 0 && stdTotal > 0 && (
+                        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#1e1e1e] text-center">
+                          <div className="px-2 py-1 rounded-lg bg-[#0c0d10] border border-white/[0.06]">
+                            <span className="text-[9px] text-zinc-500 block uppercase">Discount Given</span>
+                            <span className="text-xs font-bold text-amber-300">₹{perKgDrop}/Kg Off</span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-[#0c0d10] border border-emerald-500/20">
+                            <span className="text-[9px] text-zinc-500 block uppercase">Customer Saved</span>
+                            <span className="text-xs font-bold text-emerald-300">₹{savedAmt.toLocaleString("en-IN")}</span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-[#0c0d10] border border-amber-500/20">
+                            <span className="text-[9px] text-zinc-500 block uppercase">Discount %</span>
+                            <span className="text-xs font-bold text-amber-200">
+                              {((savedAmt / stdTotal) * 100).toFixed(1)}% Off
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -3480,9 +3523,21 @@ Helpline: +91 84910 06127`;
             <div className="flex items-center justify-between pb-2 border-b border-[#222222]/80">
               <div>
                 <span className="text-[9px] uppercase font-mono tracking-wider text-zinc-500">Live Total</span>
-                <h3 className="text-xl sm:text-2xl font-semibold text-white leading-tight font-['Space_Grotesk']">
-                  Payable: <RollingNumber value={grandTotal} prefix="₹" flashOnChange className="font-mono text-white" />
-                </h3>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <h3 className="text-xl sm:text-2xl font-semibold text-white leading-tight font-['Space_Grotesk']">
+                    Payable: <RollingNumber value={grandTotal} prefix="₹" flashOnChange className="font-mono text-white" />
+                  </h3>
+                  {totalDiscountSaved > 0 && (
+                    <div className="flex items-center gap-1.5 font-mono">
+                      <span className="text-xs text-zinc-500 line-through">
+                        ₹{standardBillTotal.toLocaleString("en-IN")}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
+                        Saved ₹{totalDiscountSaved.toLocaleString("en-IN")} ({discountPctSaved}%)
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -3551,6 +3606,7 @@ Helpline: +91 84910 06127`;
                 <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
                   {billItems.map((item) => {
                     const isFocused = selectedProductId === item.id;
+                    const { stdRate, perKgOff, stdTotal, saved } = getItemDiscountMeta(item);
                     return (
                       <div
                         key={item.id}
@@ -3573,15 +3629,29 @@ Helpline: +91 84910 06127`;
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums mt-0.5">
-                            <strong className="text-zinc-200 font-medium">{item.weightKg.toFixed(2)} Kg</strong> × ₹{item.pricePerKg}/Kg
+                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              <strong className="text-zinc-200 font-medium">{item.weightKg.toFixed(2)} Kg</strong> × ₹{item.pricePerKg}/Kg
+                            </span>
+                            {perKgOff > 0 && (
+                              <span className="text-[10px] text-amber-300 font-bold">
+                                (Std ₹{stdRate} · Save ₹{saved.toLocaleString("en-IN")})
+                              </span>
+                            )}
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="font-mono tabular-nums font-semibold text-zinc-100 text-xs sm:text-sm">
-                            ₹{item.total.toLocaleString("en-IN")}
-                          </span>
+                          <div className="text-right">
+                            {saved > 0 && (
+                              <span className="text-[10px] font-mono text-zinc-500 line-through block leading-none">
+                                ₹{stdTotal.toLocaleString("en-IN")}
+                              </span>
+                            )}
+                            <span className="font-mono tabular-nums font-semibold text-zinc-100 text-xs sm:text-sm">
+                              ₹{item.total.toLocaleString("en-IN")}
+                            </span>
+                          </div>
                           <button
                             type="button"
                             onClick={(e) => {
@@ -5698,6 +5768,12 @@ Helpline: +91 84910 06127`;
                           <span className="font-bold text-emerald-400">₹{billItems[0].pricePerKg} / Kg</span>
                         </div>
                       )}
+                      {totalDiscountSaved > 0 && (
+                        <div className="flex justify-between text-amber-300 font-bold">
+                          <span>Customer Saved:</span>
+                          <span>₹{totalDiscountSaved.toLocaleString("en-IN")} ({discountPctSaved}% Off)</span>
+                        </div>
+                      )}
                     </>
                   )}
                   {customerName && (
@@ -5724,13 +5800,25 @@ Helpline: +91 84910 06127`;
                 {/* ─── LEFT COLUMN: TOTAL AMOUNT & FISH DETAILS (Order 2 on mobile, Order 1 on Desktop) ─── */}
                 <div className="space-y-3 order-2 md:order-1">
                   {/* Hero Amount Banner */}
-                  <div className="rounded-2xl bg-gradient-to-b from-slate-950 to-slate-900 border border-emerald-500/40 p-4 text-center space-y-1 shadow-lg shadow-emerald-950/40">
+                  <div className="rounded-2xl bg-gradient-to-b from-slate-950 to-slate-900 border border-emerald-500/40 p-4 text-center space-y-1.5 shadow-lg shadow-emerald-950/40">
                     <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-slate-400 block">
                       Total Payable Amount
                     </span>
-                    <div className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono tracking-tight">
-                      ₹{grandTotal.toLocaleString("en-IN")}.00
+                    <div className="flex items-baseline justify-center gap-2.5 flex-wrap">
+                      {totalDiscountSaved > 0 && (
+                        <span className="text-lg sm:text-xl font-bold text-slate-500 line-through font-mono">
+                          ₹{standardBillTotal.toLocaleString("en-IN")}
+                        </span>
+                      )}
+                      <div className="text-3xl sm:text-4xl font-black text-emerald-400 font-mono tracking-tight">
+                        ₹{grandTotal.toLocaleString("en-IN")}.00
+                      </div>
                     </div>
+                    {totalDiscountSaved > 0 && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-[11px] text-amber-200 font-mono font-bold">
+                        <span>You Saved ₹{totalDiscountSaved.toLocaleString("en-IN")} ({discountPctSaved}% Discount)</span>
+                      </div>
+                    )}
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-300 font-mono">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       <span>Locked directly to counter scale</span>
@@ -5751,6 +5839,7 @@ Helpline: +91 84910 06127`;
                           : isWhole
                           ? "Whole Rainbow Trout"
                           : singleItem.name;
+                        const { stdRate, perKgOff, stdTotal, saved } = getItemDiscountMeta(singleItem);
 
                         return (
                           <div className="rounded-2xl bg-black/80 border border-emerald-500/30 p-3.5 space-y-3">
@@ -5802,22 +5891,44 @@ Helpline: +91 84910 06127`;
                                 <span className="text-[8px] text-slate-400 font-mono block mt-0.5">Scale Net</span>
                               </div>
 
-                              <div className="p-2 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
-                                <span className="text-[8.5px] uppercase font-mono text-emerald-300 block">Rate Given</span>
+                              <div className={`p-2 rounded-xl border ${perKgOff > 0 ? "bg-amber-950/30 border-amber-500/40" : "bg-emerald-950/30 border-emerald-500/30"}`}>
+                                <span className={`text-[8.5px] uppercase font-mono block ${perKgOff > 0 ? "text-amber-300" : "text-emerald-300"}`}>
+                                  {perKgOff > 0 ? "Discounted Rate" : "Rate Given"}
+                                </span>
                                 <span className="text-xs sm:text-sm font-black text-emerald-400 font-mono block mt-0.5">
+                                  {perKgOff > 0 && (
+                                    <span className="text-[10px] font-normal text-slate-500 line-through mr-1">
+                                      ₹{stdRate}
+                                    </span>
+                                  )}
                                   ₹{singleItem.pricePerKg} <span className="text-[9px] font-normal text-slate-400">/Kg</span>
                                 </span>
-                                <span className="text-[8px] text-emerald-300/80 font-mono block mt-0.5">Rate / Kg</span>
+                                <span className={`text-[8px] font-mono block mt-0.5 ${perKgOff > 0 ? "text-amber-300 font-bold" : "text-emerald-300/80"}`}>
+                                  {perKgOff > 0 ? `-₹${perKgOff}/Kg Off` : "Rate / Kg"}
+                                </span>
                               </div>
                             </div>
 
                             {/* Equation calculation */}
-                            <div className="px-3 py-2 rounded-xl bg-[#0a0a0a]/60 border border-[#222222]/80 flex items-center justify-between text-xs font-mono">
-                              <span className="text-slate-400 text-[11px]">Breakdown:</span>
-                              <span className="text-slate-200">
-                                {singleItem.weightKg.toFixed(2)} Kg × ₹{singleItem.pricePerKg}/Kg ={" "}
-                                <strong className="text-emerald-400 font-black">₹{singleItem.total.toLocaleString("en-IN")}</strong>
-                              </span>
+                            <div className="px-3 py-2 rounded-xl bg-[#0a0a0a]/60 border border-[#222222]/80 space-y-1 text-xs font-mono">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-slate-400 text-[11px]">Breakdown:</span>
+                                <span className="text-slate-200">
+                                  {singleItem.weightKg.toFixed(2)} Kg × ₹{singleItem.pricePerKg}/Kg ={" "}
+                                  {saved > 0 && (
+                                    <span className="text-slate-500 line-through mr-1.5 font-normal">
+                                      ₹{stdTotal.toLocaleString("en-IN")}
+                                    </span>
+                                  )}
+                                  <strong className="text-emerald-400 font-black">₹{singleItem.total.toLocaleString("en-IN")}</strong>
+                                </span>
+                              </div>
+                              {saved > 0 && (
+                                <div className="flex items-center justify-between text-[10.5px] pt-1 border-t border-[#222222]/60 text-amber-300 font-bold">
+                                  <span>Special Counter Discount (-₹{perKgOff}/Kg):</span>
+                                  <span>Saved ₹{saved.toLocaleString("en-IN")}</span>
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
