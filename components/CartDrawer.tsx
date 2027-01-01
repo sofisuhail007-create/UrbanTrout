@@ -12,6 +12,7 @@ import {
   RollingNumber,
   captureSharedOrigin,
 } from "@/components/ui/MotionPrimitives";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 const C = {
   bg: "#031018", bgHigh: "#10212c", bgHighest: "#152834",
@@ -94,12 +95,10 @@ export default function CartDrawer() {
 
       {/* Drawer */}
       <aside
-        className={`fixed right-0 top-0 h-full z-[60] flex flex-col transition-transform duration-500 ease-in-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+        className={`ut-liquid-glass fixed right-0 top-0 h-full z-[60] flex flex-col transition-transform duration-500 ease-in-out !border-y-0 !border-r-0 !rounded-none ${isOpen ? "translate-x-0" : "translate-x-full"}`}
         style={{
           width: "100%",
           maxWidth: "420px",
-          background: "#06151e",
-          borderLeft: `1px solid rgba(61,74,83,0.5)`,
           boxShadow: "-12px 0 48px rgba(0,0,0,0.6)",
         }}
       >
@@ -297,7 +296,8 @@ export default function CartDrawer() {
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-cyan-300 font-['Space_Grotesk'] uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🧬</span> {totalTroutKg} Kg Catch Nutritional Yield
+                  <SiteIcon name="dna" className="w-3.5 h-3.5" />
+                  <span>{totalTroutKg} Kg Catch Nutritional Yield</span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] font-mono text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/30">
@@ -353,8 +353,9 @@ export default function CartDrawer() {
                 className="mt-2 p-2 rounded-xl bg-cyan-950/40 hover:bg-cyan-950/70 border border-cyan-500/25 hover:border-cyan-500/40 transition-all cursor-pointer group flex items-center justify-between gap-2"
                 title="Click to explore the complete Nutrition Game flash card"
               >
-                <p className="text-[11px] text-slate-300 leading-snug">
-                  ⚡ <strong>Fact Check:</strong> {cartNutrition.headlineFact}
+                <p className="text-[11px] text-slate-300 leading-snug flex items-start gap-1.5">
+                  <SiteIcon name="zap" className="w-3.5 h-3.5 text-cyan-300 mt-0.5" />
+                  <span><strong>Fact Check:</strong> {cartNutrition.headlineFact}</span>
                 </p>
                 <span className="flex-shrink-0 flex items-center gap-1 text-[10px] font-mono font-bold text-cyan-300 group-hover:text-cyan-200 underline">
                   <span>Explore</span>
@@ -385,7 +386,8 @@ export default function CartDrawer() {
                 }}
               >
                 <span className="flex items-center gap-1.5">
-                  <span>🎉</span> You Save on This Order:
+                  <SiteIcon name="sparkles" className="w-3.5 h-3.5" />
+                  <span>You Save on This Order:</span>
                 </span>
                 <RollingNumber value={totalSavings} prefix="₹" className="text-sm font-bold" />
               </div>
@@ -403,7 +405,8 @@ export default function CartDrawer() {
                 }}
               >
                 <span className="flex items-center gap-1.5">
-                  <span>{pauseMode === "snow_halt" ? "❄️" : "⏸️"}</span> All Express Deliveries Paused
+                  <SiteIcon name={pauseMode === "snow_halt" ? "snowflake" : "pause"} className="w-3.5 h-3.5" />
+                  <span>All Express Deliveries Paused</span>
                 </span>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                   Pickup Open
@@ -420,7 +423,8 @@ export default function CartDrawer() {
                 }}
               >
                 <span className="flex items-center gap-1.5">
-                  <span>🛵</span> Delivery (16km Srinagar Zone):
+                  <SiteIcon name="truck" className="w-3.5 h-3.5" />
+                  <span>Delivery (16km Srinagar Zone):</span>
                 </span>
                 <span className="text-[11px] font-black uppercase tracking-wider bg-emerald-500/25 px-2 py-0.5 rounded-full text-emerald-300">
                   FREE TIERS AVAILABLE
@@ -457,7 +461,7 @@ export default function CartDrawer() {
                   fontFamily: '"Manrope", sans-serif',
                 }}
               >
-                <span className="text-base flex-shrink-0">{pauseMode === "snow_halt" ? "❄️" : "⏸️"}</span>
+                <SiteIcon name={pauseMode === "snow_halt" ? "snowflake" : "pause"} className="w-4 h-4 shrink-0" />
                 <span className="leading-tight font-medium text-[11px]">
                   Online delivery checkout is paused right now. Visit our{" "}
                   <strong className="text-emerald-300">Malabagh Live Counter (9 AM – 8 PM)</strong> for walk-in pickup!
@@ -473,7 +477,7 @@ export default function CartDrawer() {
                   fontFamily: '"Manrope", sans-serif',
                 }}
               >
-                <span className="text-base flex-shrink-0">🌧️</span>
+                <SiteIcon name="rain" className="w-4 h-4 shrink-0" />
                 <span className="leading-tight font-medium text-[11px]">
                   Advance scheduling is paused during inclement weather. Please check back during open hours (9 AM – 8 PM)!
                 </span>
@@ -488,7 +492,7 @@ export default function CartDrawer() {
                   fontFamily: '"Manrope", sans-serif',
                 }}
               >
-                <span className="text-base flex-shrink-0">📅</span>
+                <SiteIcon name="calendar" className="w-4 h-4 shrink-0" />
                 <span className="leading-tight font-medium text-[11px]">
                   Farm operations paused · <strong>Pre-order for {storeStatus.nextOpenLabel || "tomorrow"} delivery</strong> &amp; select your time slot at checkout!
                 </span>
@@ -511,13 +515,16 @@ export default function CartDrawer() {
                     border: "1px solid rgba(148,163,184,0.3)",
                   }}
                 >
-                  {deliveriesPaused
-                    ? pauseMode === "snow_halt"
-                      ? "❄️ Online Checkout Paused (Snowfall)"
-                      : "⏸️ Online Checkout Paused"
-                    : aquariumStockKg === 0
-                    ? "⛔ Sold Out for Today"
-                    : "⛔ Advance Scheduling Paused"}
+                  {deliveriesPaused ? (
+                    <span className="inline-flex items-center gap-2">
+                      <SiteIcon name={pauseMode === "snow_halt" ? "snowflake" : "pause"} className="w-4 h-4" />
+                      <span>{pauseMode === "snow_halt" ? "Online Checkout Paused (Snowfall)" : "Online Checkout Paused"}</span>
+                    </span>
+                  ) : aquariumStockKg === 0 ? (
+                    <span>Sold Out for Today</span>
+                  ) : (
+                    <span>Advance Scheduling Paused</span>
+                  )}
                 </button>
                 <a
                   href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
@@ -533,7 +540,8 @@ export default function CartDrawer() {
                     textDecoration: "none",
                   }}
                 >
-                  <span>📍</span> Visit Malabagh Live Counter
+                  <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+                  <span>Visit Malabagh Live Counter</span>
                 </a>
               </div>
             ) : (
@@ -552,7 +560,14 @@ export default function CartDrawer() {
                   boxShadow: !storeStatus.isOpen ? "0 0 24px rgba(16,185,129,0.4)" : "0 0 24px rgba(58,173,204,0.35)",
                 }}
               >
-                {!storeStatus.isOpen ? "📅 Schedule Delivery Slot" : "Proceed to Checkout"}
+                {!storeStatus.isOpen ? (
+                  <span className="inline-flex items-center gap-2">
+                    <SiteIcon name="calendar" className="w-4 h-4" />
+                    <span>Schedule Delivery Slot</span>
+                  </span>
+                ) : (
+                  "Proceed to Checkout"
+                )}
                 <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                   <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
                 </svg>

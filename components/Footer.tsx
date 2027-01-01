@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 const C = {
   primary: "#72ddfd",
@@ -263,8 +264,9 @@ export default function Footer() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs text-cyan-400 font-bold hover:underline"
               >
-                <span>📍 Urban Trout Aquaculture on Google Maps ({Number(reviewsData.rating).toFixed(1)} ★)</span>
-                <span>↗</span>
+                <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+                <span>Urban Trout Aquaculture on Google Maps ({Number(reviewsData.rating).toFixed(1)} ★)</span>
+                <SiteIcon name="arrowUpRight" className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>

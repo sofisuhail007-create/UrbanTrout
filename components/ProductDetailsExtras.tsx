@@ -1,29 +1,35 @@
 "use client";
 
 import { useState } from "react";
+import { SiteIcon, type SiteIconName } from "@/components/ui/SiteIcon";
 
-const FARM_STEPS = [
+const FARM_STEPS: Array<{
+  step: string;
+  icon: SiteIconName;
+  title: string;
+  desc: string;
+}> = [
   {
     step: "01",
-    icon: "🐟",
+    icon: "fish",
     title: "Harvested Live to Order",
     desc: "Never frozen or pre-slaughtered. Caught fresh from chilled oxygenated Malabagh RAS tanks after you order.",
   },
   {
     step: "02",
-    icon: "⚙️",
+    icon: "sliders",
     title: "Machine Descaled & Gutted",
     desc: "Precision descaling and complete viscera removal by our farm butchers for clean, zero-odor flesh.",
   },
   {
     step: "03",
-    icon: "🔪",
+    icon: "knife",
     title: "Pan-Ready Chef Steaks",
     desc: "Sliced cleanly into uniform pan-ready steaks (including tail and head cut) ready for tawa, curry, or grill.",
   },
   {
     step: "04",
-    icon: "🌿",
+    icon: "leaf",
     title: "0% Ice Sealed Pack",
     desc: "Packed in food-grade biodegradable polythene inside insulated dry boxes — zero melted ice waterlogging.",
   },
@@ -91,15 +97,17 @@ export default function ProductDetailsExtras() {
           {FARM_STEPS.map((item) => (
             <div
               key={item.step}
-              className="p-5 rounded-2xl relative overflow-hidden transition-all hover:-translate-y-0.5"
+              className="p-6 rounded-2xl relative overflow-hidden"
               style={{
-                background: "rgba(16,33,44,0.72)",
+                background: "#071620",
                 border: "1px solid rgba(114,221,253,0.14)",
               }}
             >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-2xl">{item.icon}</span>
-                <span className="text-[11px] font-mono font-bold text-cyan-400/70 bg-cyan-950/60 border border-cyan-500/20 px-2 py-0.5 rounded-md">
+              <div className="flex items-center justify-between mb-4">
+                <div className="w-10 h-10 rounded-xl bg-cyan-950/80 border border-cyan-500/25 flex items-center justify-center text-cyan-300">
+                  <SiteIcon name={item.icon} className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-mono font-bold text-cyan-400/80 bg-cyan-950/60 border border-cyan-500/20 px-2.5 py-0.5 rounded-md">
                   STEP {item.step}
                 </span>
               </div>

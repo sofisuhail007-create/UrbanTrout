@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from "react";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 const navLinks = [
   { href: "/", label: "Home" },
@@ -65,13 +66,7 @@ export default function Navbar() {
   return (
     <>
       <header
-        className="fixed top-4 left-1/2 -translate-x-1/2 w-[94%] max-w-7xl z-50"
-        style={{
-          borderRadius: "16px",
-          border: "1px solid rgba(114,221,253,0.12)",
-          background: "#04121b",
-          boxShadow: "0 8px 28px rgba(0,0,0,0.45)",
-        }}
+        className="ut-liquid-glass fixed top-4 left-1/2 -translate-x-1/2 w-[94%] max-w-7xl z-50 rounded-2xl"
       >
         <div className="flex items-center justify-between px-6 py-3">
           {/* Logo */}
@@ -271,10 +266,10 @@ export default function Navbar() {
               }}
             >
               <div className="flex items-center gap-2.5">
-                <span>👤</span>
+                <SiteIcon name="user" className="w-4 h-4 text-cyan-300" />
                 <span>{user ? "My Orders & Profile" : "Sign In / Track Order"}</span>
               </div>
-              <span className="text-xs text-cyan-400 font-mono">→</span>
+              <SiteIcon name="arrowRight" className="w-3.5 h-3.5 text-cyan-400" />
             </Link>
           </nav>
         )}

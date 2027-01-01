@@ -18,6 +18,7 @@ import {
   WeatherDeliveryPolicy,
 } from "@/lib/weatherPolicy";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 export default function DeliveryZoneChecker() {
   const router = useRouter();
@@ -191,48 +192,49 @@ export default function DeliveryZoneChecker() {
         )}
         condition={weatherPolicy.condition}
       />
-      {/* ── Outer Cyber-Aquatic Card ── */}
-      <div className="p-5 sm:p-7 rounded-3xl bg-gradient-to-b from-[#061824] to-[#031018] border border-cyan-500/30 backdrop-blur-xl shadow-2xl shadow-cyan-950/40 relative overflow-hidden">
-        {/* Glow corner accent */}
-        <div className="absolute -top-24 -right-24 w-52 h-52 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-52 h-52 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      {/* ── Outer Liquid Glass Card ── */}
+      <div className="ut-liquid-glass p-6 sm:p-8 rounded-3xl relative overflow-hidden">
 
         {/* ── Header Area ── */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-5 border-b border-cyan-500/15 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0 shadow-inner shadow-cyan-500/30">
-              <span className="text-2xl">🐟</span>
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 border-b border-cyan-500/15 pb-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-cyan-500/12 border border-cyan-400/30 flex items-center justify-center shrink-0 text-cyan-300">
+              <SiteIcon name="fish" className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded-full border border-cyan-500/30">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-mono uppercase tracking-widest font-bold text-cyan-300 bg-cyan-950/80 px-2.5 py-0.5 rounded-full border border-cyan-500/30">
                   Live Harvest Cold-Chain
                 </span>
                 {perimeter.deliveriesPaused ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
-                    {perimeter.reason === "snow_halt"
-                      ? "❄️ Heavy Snowfall: All Express Deliveries Paused (Pickup Open)"
-                      : `⏸️ Express Paused Today (${weatherPolicy.pauseReason || "Riders Unavailable"}) · Pickup Open`}
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-300">
+                    <SiteIcon name={perimeter.reason === "snow_halt" ? "snowflake" : "pause"} className="w-3.5 h-3.5" />
+                    <span>
+                      {perimeter.reason === "snow_halt"
+                        ? "Heavy Snowfall: All Express Deliveries Paused (Pickup Open)"
+                        : `Express Paused Today (${weatherPolicy.pauseReason || "Riders Unavailable"}) · Pickup Open`}
+                    </span>
                   </span>
                 ) : weatherPolicy.isBadWeather ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-                    {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{perimeter.maxRadiusKm} km Express (+15–20m)
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <SiteIcon name={weatherPolicy.condition === "snow" ? "snowflake" : "rain"} className="w-3.5 h-3.5" />
+                    <span>
+                      {weatherPolicy.condition === "snow" ? "Snowfall" : "Rain"} Mode: 0–{perimeter.maxRadiusKm} km Express (+15–20m)
+                    </span>
                   </span>
                 ) : perimeter.eveningCutoffActive ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-                    5 PM Evening Cutoff: 0–7 km Same-Day Express
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <SiteIcon name="clock" className="w-3.5 h-3.5" />
+                    <span>5 PM Evening Cutoff: 0–7 km Same-Day Express</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                    Active Delivery Radius: Up to 16 km
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span>Active Delivery Radius: Up to 16 km</span>
                   </span>
                 )}
               </div>
-              <h3 className="text-base sm:text-lg font-extrabold text-white mt-1 tracking-tight" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
+              <h3 className="text-base sm:text-lg font-extrabold text-white mt-1.5 tracking-tight" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                 Check Express Cold-Chain Delivery for Your Srinagar Area
               </h3>
             </div>
@@ -240,15 +242,15 @@ export default function DeliveryZoneChecker() {
 
           <div className="shrink-0 flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-full p-1">
-              <span className="text-[10px] font-mono text-slate-400 px-2">Order Qty:</span>
+              <span className="text-[11px] font-mono text-slate-400 px-2">Order Qty:</span>
               {[2, 3, 4, 5, 6].map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => handleWeightChange(w)}
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold transition-colors cursor-pointer ${
                     checkWeightKg === w
-                      ? "bg-cyan-400 text-slate-950 shadow-sm"
+                      ? "bg-cyan-400 text-slate-950"
                       : "text-slate-300 hover:text-cyan-300"
                   }`}
                 >
@@ -257,15 +259,18 @@ export default function DeliveryZoneChecker() {
               ))}
             </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              <span>🏪</span>
+              <SiteIcon name="store" className="w-3.5 h-3.5" />
               <span>Counter Pickup: All Srinagar</span>
             </span>
           </div>
         </div>
 
         {gpsErrorMsg && (
-          <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center justify-between gap-2">
-            <span>⚠️ {gpsErrorMsg}</span>
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <SiteIcon name="alert" className="w-4 h-4 text-amber-300" />
+              <span>{gpsErrorMsg}</span>
+            </span>
             <button type="button" onClick={() => setGpsErrorMsg(null)} className="text-amber-400 hover:text-white text-xs cursor-pointer">✕</button>
           </div>
         )}
@@ -322,7 +327,7 @@ export default function DeliveryZoneChecker() {
                   </>
                 ) : (
                   <>
-                    <span>📍</span>
+                    <SiteIcon name="mapPin" className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Use GPS</span>
                   </>
                 )}
@@ -355,7 +360,7 @@ export default function DeliveryZoneChecker() {
                     className="w-full px-3.5 py-2 text-left hover:bg-cyan-950/50 flex items-center justify-between text-xs transition-colors cursor-pointer group"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-cyan-400">📍</span>
+                      <SiteIcon name="mapPin" className="w-3.5 h-3.5 text-cyan-400" />
                       <span className="font-semibold text-white group-hover:text-cyan-300">
                         {loc.name}
                       </span>
@@ -404,8 +409,9 @@ export default function DeliveryZoneChecker() {
                   >
                     {checkResult.zoneConfig.title}
                   </span>
-                  <span className="text-xs font-mono text-cyan-300 font-bold">
-                    📍 {checkResult.localityDisplayName} (~{checkResult.distanceKm.toFixed(1)} km from Malabagh Farm)
+                  <span className="text-xs font-mono text-cyan-300 font-bold inline-flex items-center gap-1">
+                    <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+                    <span>{checkResult.localityDisplayName} (~{checkResult.distanceKm.toFixed(1)} km from Malabagh Farm)</span>
                   </span>
                 </div>
 
@@ -419,7 +425,7 @@ export default function DeliveryZoneChecker() {
 
                 {weatherPolicy.isBadWeather && checkResult.isDeliverable && (
                   <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200 font-semibold">
-                    <span>{weatherPolicy.condition === "snow" ? "❄️" : "🌧️"}</span>
+                    <SiteIcon name={weatherPolicy.condition === "snow" ? "snowflake" : "rain"} className="w-3.5 h-3.5" />
                     <span>
                       Active {weatherPolicy.condition === "snow" ? "snowfall" : "rain"} in Srinagar — expect +15–20 min extra transit delay within 0–{weatherPolicy.maxRadiusKm} km.
                     </span>
@@ -428,7 +434,7 @@ export default function DeliveryZoneChecker() {
 
                 {checkResult.upgradeAdvice && (
                   <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-semibold">
-                    <span>💡</span>
+                    <SiteIcon name="info" className="w-3.5 h-3.5" />
                     <span>{checkResult.upgradeAdvice}</span>
                   </div>
                 )}
@@ -517,7 +523,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase">Zone 1 (0–4 km)</span>
-                <span className="text-xs">🟢</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">FREE from 2 kg</div>
               <div className="text-[10px] text-slate-400 mt-0.5">2 kg min express</div>
@@ -535,7 +541,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-sky-400 uppercase">Zone 2 (4–6 km)</span>
-                <span className="text-xs">🔵</span>
+                <span className="w-2 h-2 rounded-full bg-sky-400" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">FREE from 3 kg</div>
               <div className="text-[10px] text-slate-400 mt-0.5">₹79 fee on 2 kg</div>
@@ -553,7 +559,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-indigo-400 uppercase">Zone 3 (6–11.5)</span>
-                <span className="text-xs">🟣</span>
+                <span className="w-2 h-2 rounded-full bg-indigo-400" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">FREE from 4 kg</div>
               <div className="text-[10px] text-slate-400 mt-0.5">₹89 (3kg) · ₹119 (2kg)</div>
@@ -571,7 +577,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-amber-400 uppercase">Zone 4A (11.5–13.5)</span>
-                <span className="text-xs">🟡</span>
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">FREE from 5 kg</div>
               <div className="text-[10px] text-slate-400 mt-0.5">₹119–₹159 (2–4 kg)</div>
@@ -589,7 +595,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-orange-400 uppercase">Zone 4B (13.5–16)</span>
-                <span className="text-xs">🟠</span>
+                <span className="w-2 h-2 rounded-full bg-orange-400" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">FREE 6kg · ₹69 5kg</div>
               <div className="text-[10px] text-slate-400 mt-0.5">₹139–₹189 (2–4 kg)</div>
@@ -607,7 +613,7 @@ export default function DeliveryZoneChecker() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-rose-400 uppercase">Beyond 16 km</span>
-                <span className="text-xs">🏪</span>
+                <SiteIcon name="store" className="w-3.5 h-3.5 text-rose-300" />
               </div>
               <div className="font-extrabold text-white text-xs mt-1">Counter Pickup</div>
               <div className="text-[10px] text-slate-400 mt-0.5">Malabagh Live Tank (₹0)</div>
@@ -676,9 +682,9 @@ export default function DeliveryZoneChecker() {
         {/* ── Footer Vending Center & Hours Callout ── */}
         <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400 text-center sm:text-left">
           <div className="flex items-center gap-1.5">
-            <span className="text-cyan-400">📍</span>
+            <SiteIcon name="mapPin" className="w-3.5 h-3.5 text-cyan-400" />
             <span>
-              <strong>Live Vending Center:</strong> Malabagh (Near R.P. School Girls Wing) • Open Daily <strong>9:00 AM – 8:00 PM</strong> (All 7 Days incl. Fridays).
+              <strong>Live Vending Center:</strong> Malabagh (Near R.P. School Girls Wing) · Open Daily <strong>9:00 AM – 8:00 PM</strong> (All 7 Days incl. Fridays).
             </span>
           </div>
           <a

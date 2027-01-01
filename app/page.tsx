@@ -5,6 +5,7 @@ import { products } from "@/lib/data";
 import ProductCard from "@/components/ProductCard";
 import DeliveryZoneChecker from "@/components/DeliveryZoneChecker";
 import HomeHeroScene from "@/components/HomeHeroScene";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 import HomeFaqAccordion from "@/components/HomeFaqAccordion";
 import WeatherEffectOverlay from "@/components/WeatherEffectOverlay";
 import { getGoogleReviewsData } from "@/lib/reviews";
@@ -292,10 +293,10 @@ export default async function HomePage() {
       <HomeHeroScene>
         {/* Hero Content */}
         <div style={{ position: "relative", zIndex: 10, textAlign: "center", padding: "0 1.5rem", maxWidth: "940px", margin: "0 auto" }}>
-          {/* Dynamic Weather / Open Hours Status Eyebrow */}
-          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-[#061f2b] border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-4">
+          {/* Dynamic Weather / Open Hours Status Eyebrow (Liquid Glass Pill) */}
+          <div className="ut-liquid-pill inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full text-cyan-200 text-xs font-semibold mb-6">
             <span
-              className={`w-2 h-2 rounded-full animate-pulse ${
+              className={`w-2 h-2 rounded-full ${
                 weatherPolicy.deliveriesPaused
                   ? "bg-rose-400"
                   : weatherPolicy.isBadWeather
@@ -305,11 +306,18 @@ export default async function HomePage() {
                   : "bg-sky-400"
               }`}
             />
-            <span style={{ fontFamily: '"Space Grotesk", sans-serif', letterSpacing: "0.06em" }} className="uppercase text-[11px] font-bold">
+            {weatherPolicy.deliveriesPaused ? (
+              <SiteIcon name={weatherPolicy.mode === "snow_halt" ? "snowflake" : "pause"} className="w-3.5 h-3.5 text-rose-300" />
+            ) : weatherPolicy.isBadWeather ? (
+              <SiteIcon name={weatherPolicy.condition === "snow" ? "snowflake" : "rain"} className="w-3.5 h-3.5 text-amber-300" />
+            ) : (
+              <SiteIcon name="clock" className="w-3.5 h-3.5 text-cyan-300" />
+            )}
+            <span style={{ fontFamily: '"Space Grotesk", sans-serif', letterSpacing: "0.08em" }} className="uppercase text-[11px] font-bold">
               {weatherPolicy.deliveriesPaused
-                ? `${weatherPolicy.mode === "snow_halt" ? "❄️" : "⏸️"} Express Deliveries Paused · Malabagh Counter Open 9 AM–8 PM`
+                ? "Express Deliveries Paused · Malabagh Counter Open 9 AM–8 PM"
                 : weatherPolicy.isBadWeather
-                ? `${weatherPolicy.condition === "snow" ? "❄️" : "🌧️"} ${weatherPolicy.maxRadiusKm} km Express Zone Active · Malabagh Counter Open`
+                ? `${weatherPolicy.maxRadiusKm} km Express Zone Active · Malabagh Counter Open`
                 : hoursInfo.isOpen
                 ? "Malabagh Farm & Live Counter Open · 9 AM – 8 PM Daily"
                 : `Farm Closed Now · Opens ${hoursInfo.nextOpenLabel || "at 9:00 AM"}`}
@@ -321,35 +329,39 @@ export default async function HomePage() {
             className="font-headline"
             style={{
               fontFamily: 'var(--font-space-grotesk), "Space Grotesk", sans-serif',
-              fontSize: "clamp(2.3rem, 6vw, 4.75rem)",
+              fontSize: "clamp(2.4rem, 5.8vw, 4.5rem)",
               fontWeight: 800,
-              letterSpacing: "-0.04em",
-              lineHeight: 1.04,
-              color: "#dfedf9",
-              marginBottom: "1rem",
+              letterSpacing: "-0.035em",
+              lineHeight: 1.05,
+              color: "#e6f2fa",
+              marginBottom: "1.25rem",
               textRendering: "optimizeSpeed",
             }}
           >
             Fresh Trout Fish in Srinagar,{" "}<br />
-            <span style={{ color: "#72ddfd", textShadow: "0 0 35px rgba(114,221,253,0.4)" }}>
+            <span style={{ color: "#72ddfd" }}>
               Netted Live When You Order
             </span>
           </h1>
 
-          {/* High-Conversion Trust & Pricing Strip Above CTAs */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-xs font-mono font-bold text-emerald-300">
-              ₹{mainTroutPrice}/kg Cleaned <span className="line-through text-slate-400 font-normal">₹{mainTroutOrigPrice}</span>
+          {/* High-Conversion Trust & Pricing Strip Above CTAs (Liquid Glass Pills) */}
+          <div className="flex flex-wrap items-center justify-center gap-3 mb-6">
+            <span className="ut-liquid-pill inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-mono font-bold text-emerald-300">
+              <SiteIcon name="check" className="w-3.5 h-3.5" />
+              <span>₹{mainTroutPrice}/kg Cleaned</span>
+              <span className="line-through text-slate-400 font-normal">₹{mainTroutOrigPrice}</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/12 border border-cyan-500/30 text-xs font-mono font-semibold text-cyan-200">
-              🛵 {weatherPolicy.deliveriesPaused ? "Walk-In Pickup ₹0 Fee" : "Free Delivery ≤4 km (2+ kg)"}
+            <span className="ut-liquid-pill inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-mono font-semibold text-cyan-200">
+              <SiteIcon name={weatherPolicy.deliveriesPaused ? "store" : "truck"} className="w-3.5 h-3.5 text-cyan-300" />
+              <span>{weatherPolicy.deliveriesPaused ? "Walk-In Pickup ₹0 Fee" : "Free Delivery ≤4 km (2+ kg)"}</span>
             </span>
             <a
               href="#reviews"
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/12 border border-amber-400/35 text-xs font-mono font-bold text-amber-300 hover:bg-amber-400/20 transition-colors"
+              className="ut-liquid-pill inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-mono font-bold text-amber-300 transition-colors hover:border-amber-400/40"
               style={{ textDecoration: "none" }}
             >
-              ★ {Number(reviewsData.rating).toFixed(1)} ({reviewsData.reviewCount}+ Google Reviews)
+              <SiteIcon name="star" className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+              <span>{Number(reviewsData.rating).toFixed(1)} ({reviewsData.reviewCount}+ Google Reviews)</span>
             </a>
           </div>
 
@@ -357,41 +369,47 @@ export default async function HomePage() {
           <p
             style={{
               fontFamily: '"Manrope", sans-serif',
-              fontSize: "clamp(0.95rem, 1.9vw, 1.1rem)",
-              color: C.onSurfaceVariant,
-              maxWidth: "680px",
-              margin: "0 auto 1.75rem",
-              lineHeight: 1.7,
+              fontSize: "clamp(1rem, 1.8vw, 1.125rem)",
+              color: "#b4c3cf",
+              maxWidth: "660px",
+              margin: "0 auto 2rem",
+              lineHeight: 1.65,
             }}
           >
             Farmed in pure 10°C Himalayan groundwater at Malabagh and harvested only after you order. Descaled, gutted &amp; pan-ready with <strong style={{ color: "#72ddfd" }}>0% ice weight</strong>{weatherPolicy.deliveriesPaused ? " — walk-in pickup open daily 9 AM–8 PM." : " — delivered within 2 hours across Srinagar (2 kg min)."}
           </p>
 
-          {/* Snow / Ops Pause Alert Banner */}
+          {/* Snow / Ops Pause Alert Banner (Liquid Glass Alert) */}
           {weatherPolicy.deliveriesPaused && (
-            <div className="max-w-2xl mx-auto mb-6 p-4 rounded-2xl bg-[#1f0b12] border border-rose-400/45 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="ut-liquid-glass max-w-2xl mx-auto mb-8 p-4 sm:p-5 rounded-2xl !border-rose-400/40 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                <strong className="text-rose-300 block font-['Space_Grotesk'] text-sm mb-0.5">
-                  {weatherPolicy.mode === "snow_halt"
-                    ? "❄️ Heavy Snowfall — Express Deliveries & Advance Bookings Paused"
-                    : "⏸️ Express Deliveries & Advance Bookings Paused"}
+                <strong className="text-rose-300 flex items-center gap-2 font-['Space_Grotesk'] text-sm mb-1">
+                  <SiteIcon name={weatherPolicy.mode === "snow_halt" ? "snowflake" : "pause"} className="w-4 h-4" />
+                  <span>
+                    {weatherPolicy.mode === "snow_halt"
+                      ? "Heavy Snowfall — Express Deliveries & Advance Bookings Paused"
+                      : "Express Deliveries & Advance Bookings Paused"}
+                  </span>
                 </strong>
-                {weatherPolicy.pauseReason || "Express dispatch is paused right now."} Visit our <strong>Malabagh Live Counter (9 AM – 8 PM Daily)</strong> for fresh walk-in catch.
+                <span>
+                  {weatherPolicy.pauseReason || "Express dispatch is paused right now."} Visit our <strong>Malabagh Live Counter (9 AM – 8 PM Daily)</strong> for fresh walk-in catch.
+                </span>
               </div>
               <a
                 href="https://maps.app.goo.gl/6FT5iLk5n8mbKSRU9"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold whitespace-nowrap text-center hover:bg-emerald-500/30 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold whitespace-nowrap hover:bg-emerald-500/30 transition-colors"
                 style={{ textDecoration: "none" }}
               >
-                📍 Malabagh Directions
+                <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+                <span>Malabagh Directions</span>
               </a>
             </div>
           )}
 
-          {/* CTAs */}
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "1rem" }}>
+          {/* CTAs (Clear Primary-Secondary-Tertiary Hierarchy, 16px Gap) */}
+          <div className="flex flex-wrap items-center justify-center gap-4">
             <Link
               href={weatherPolicy.deliveriesPaused ? "/shop" : "/shop/gutted-trout"}
               className="transition-colors duration-200 cursor-pointer select-none"
@@ -423,43 +441,21 @@ export default async function HomePage() {
               href={whatsappOrderUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="transition-colors duration-200 cursor-pointer select-none"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "15px 30px",
-                borderRadius: "12px",
-                background: "#09261b",
-                border: "1px solid rgba(37, 211, 102, 0.4)",
-                color: "#4ade80",
-                fontFamily: '"Space Grotesk", sans-serif',
-                fontWeight: 700,
-                fontSize: "0.95rem",
-                textDecoration: "none",
-              }}
+              className="ut-liquid-pill transition-colors duration-200 cursor-pointer select-none inline-flex items-center gap-2 px-7 py-4 rounded-xl text-emerald-300 hover:text-emerald-200 !border-emerald-500/35 font-['Space_Grotesk'] font-bold text-sm"
+              style={{ textDecoration: "none" }}
             >
-              <span>Order on WhatsApp ⚡</span>
+              <SiteIcon name="message" className="w-4 h-4" />
+              <span>Order on WhatsApp</span>
+              <SiteIcon name="zap" className="w-3.5 h-3.5 text-emerald-400" />
             </a>
 
             <Link
               href="/our-farm"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                padding: "15px 28px",
-                borderRadius: "12px",
-                border: "1px solid rgba(114,221,253,0.25)",
-                color: C.onSurface,
-                fontFamily: '"Space Grotesk", sans-serif',
-                fontWeight: 600,
-                fontSize: "0.95rem",
-                textDecoration: "none",
-                background: "#071824",
-                transition: "border-color 0.2s, background-color 0.2s",
-              }}
+              className="ut-liquid-pill transition-colors duration-200 inline-flex items-center gap-2 px-7 py-4 rounded-xl text-slate-200 hover:text-cyan-200 font-['Space_Grotesk'] font-semibold text-sm"
+              style={{ textDecoration: "none" }}
             >
-              About Our Farm
+              <span>About Our Farm</span>
+              <SiteIcon name="arrowRight" className="w-4 h-4 opacity-70" />
             </Link>
           </div>
         </div>
@@ -471,18 +467,18 @@ export default async function HomePage() {
         </div>
       </HomeHeroScene>
 
-      {/* ── Direct Fresh Catch Product Section (Promoted Above the Fold for Immediate Conversion) ── */}
-      <section style={{ padding: "5rem 1.5rem", background: C.bg }} aria-label="Fresh Rainbow Trout Products and Live Pricing">
+      {/* ── Direct Fresh Catch Product Section (Promoted Above the Fold, 8pt Grid) ── */}
+      <section className="py-16 md:py-24 px-4 sm:px-6" style={{ background: C.bg }} aria-label="Fresh Rainbow Trout Products and Live Pricing">
         <div className="max-w-7xl mx-auto">
-          <div style={{ textAlign: "center", marginBottom: "2.5rem" }}>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold mb-3 shadow-md">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Live Producer Rates • Verified Today for Srinagar</span>
+          <div className="text-center mb-10 md:mb-12">
+            <div className="ut-liquid-pill inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-emerald-300 text-xs font-mono font-bold mb-4">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Live Producer Rates · Verified Today for Srinagar</span>
             </div>
-            <h2 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "clamp(2.2rem, 5vw, 3.5rem)", fontWeight: 800, letterSpacing: "-0.03em", color: C.onSurface, margin: 0 }}>
+            <h2 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "clamp(2rem, 4.5vw, 3.25rem)", fontWeight: 800, letterSpacing: "-0.03em", color: C.onSurface, margin: 0, lineHeight: 1.1 }}>
               Today&apos;s Fresh Rainbow Trout Rates
             </h2>
-            <p style={{ fontFamily: '"Manrope", sans-serif', color: C.onSurfaceVariant, fontSize: "0.95rem", marginTop: "0.5rem", maxWidth: "680px", margin: "0.5rem auto 0" }}>
+            <p className="mt-3 mx-auto max-w-2xl text-sm sm:text-base text-[#9fadb8] leading-relaxed font-['Manrope']">
               Harvested live from cold 10°C borewell water in Malabagh. Fresh express delivery in food-grade biodegradable polythene (0% ice) across Srinagar up to 16 km based on order tier, or direct farm counter pickup.
             </p>
           </div>
@@ -504,15 +500,17 @@ export default async function HomePage() {
           </div>
 
           {/* Payment Terms & Commercial Desk Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 mt-8 p-4 rounded-xl bg-slate-900/70 border border-slate-800 max-w-4xl mx-auto text-xs text-slate-300 font-sans">
-            <div className="flex items-center gap-2">
-              <span className="text-cyan-400 font-bold">💳 Payment Terms:</span>
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-8 p-4 sm:p-6 rounded-2xl bg-[#071620] border border-[#193344] max-w-4xl mx-auto text-xs sm:text-sm text-slate-300 font-sans">
+            <div className="flex items-center gap-2.5">
+              <SiteIcon name="creditCard" className="w-4 h-4 text-cyan-400" />
+              <span className="text-cyan-400 font-bold">Payment Terms:</span>
               <span className="text-slate-300">Prepaid online (100% UPI — GPay, PhonePe, Paytm, mPay) for express delivery. Cash &amp; UPI accepted for direct farm pickup.</span>
             </div>
-            <div>
-              <span>Need bulk catering / dawats? </span>
-              <a href="tel:+918491006127" className="text-cyan-400 font-bold hover:underline font-mono">
-                +91 84910 06127
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400">Bulk catering / dawats:</span>
+              <a href="tel:+918491006127" className="text-cyan-400 font-bold hover:underline font-mono inline-flex items-center gap-1">
+                <SiteIcon name="phone" className="w-3.5 h-3.5" />
+                <span>+91 84910 06127</span>
               </a>
             </div>
           </div>
@@ -554,8 +552,8 @@ export default async function HomePage() {
             </p>
           </div>
 
-          {/* Responsive Comparison Table */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#051018] shadow-2xl">
+          {/* Responsive Comparison Table (Liquid Glass Frame) */}
+          <div className="ut-liquid-glass overflow-x-auto rounded-2xl">
             <table className="w-full text-left text-xs md:text-sm border-collapse min-w-[700px]">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-900/80">
@@ -711,38 +709,38 @@ export default async function HomePage() {
                 Our 4-Stage Fresh Harvest Timeline
               </h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/30">00:00 MIN</span>
-                  <span className="text-base">🐟</span>
+                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2.5 py-1 rounded border border-cyan-500/30">00:00 MIN</span>
+                  <SiteIcon name="fish" className="w-5 h-5 text-cyan-300" />
                 </div>
-                <h4 className="font-bold text-sm text-white">Live Netting</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">Fish is netted live from cold 10°C borewell water solely after order verification.</p>
+                <h4 className="font-bold text-base text-white font-['Space_Grotesk']">Live Netting</h4>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">Fish is netted live from cold 10°C borewell water solely after order verification.</p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-2">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/30">00:15 MIN</span>
-                  <span className="text-base">🔪</span>
+                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2.5 py-1 rounded border border-cyan-500/30">00:15 MIN</span>
+                  <SiteIcon name="knife" className="w-5 h-5 text-cyan-300" />
                 </div>
-                <h4 className="font-bold text-sm text-white">Expert Descaling &amp; Gutting</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">Cleaned, gill-bled, descaled, and washed with cold groundwater. 100% pan-ready.</p>
+                <h4 className="font-bold text-base text-white font-['Space_Grotesk']">Expert Descaling &amp; Gutting</h4>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">Cleaned, gill-bled, descaled, and washed with cold groundwater. 100% pan-ready.</p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-2">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/30">00:25 MIN</span>
-                  <span className="text-base">🌿</span>
+                  <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/80 px-2.5 py-1 rounded border border-cyan-500/30">00:25 MIN</span>
+                  <SiteIcon name="leaf" className="w-5 h-5 text-emerald-400" />
                 </div>
-                <h4 className="font-bold text-sm text-white">Biodegradable Double Polythene (0% Ice)</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">Packed fresh in 100% food-grade biodegradable double polythene (two polythenes) with 0% ice and zero melting water.</p>
+                <h4 className="font-bold text-base text-white font-['Space_Grotesk']">Biodegradable Double Pack (0% Ice)</h4>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">Packed fresh in 100% food-grade biodegradable double polythene with 0% ice and zero melting water.</p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-2">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/30">&lt; 120 MIN</span>
-                  <span className="text-base">🚀</span>
+                  <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded border border-emerald-500/30">&lt; 120 MIN</span>
+                  <SiteIcon name="truck" className="w-5 h-5 text-emerald-400" />
                 </div>
-                <h4 className="font-bold text-sm text-white">Pin-Point Location Handover</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">Dispatched via our Express Dispatch Partner strictly to your shared GPS pin across Srinagar (in-person receipt; if a delivery attempt fails, customer must collect manually from our Live Vending Center in Malabagh).</p>
+                <h4 className="font-bold text-base text-white font-['Space_Grotesk']">Pin-Point Location Handover</h4>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">Dispatched via Express Partner strictly to your shared GPS pin across Srinagar (in-person receipt; fallback pickup at Malabagh counter).</p>
               </div>
             </div>
           </div>
@@ -775,9 +773,10 @@ export default async function HomePage() {
           {/* Section header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
             <div>
-              <Link href="/refund-policy" className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 uppercase tracking-widest hover:underline mb-2">
-                <span>🛡️ 100% Freshness Guaranteed</span>
-                <span>→</span>
+              <Link href="/refund-policy" className="inline-flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-widest hover:underline mb-3">
+                <SiteIcon name="shield" className="w-4 h-4" />
+                <span>100% Freshness Guaranteed</span>
+                <SiteIcon name="arrowRight" className="w-3.5 h-3.5" />
               </Link>
               <h2 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "clamp(2.25rem, 5vw, 3.5rem)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, color: C.onSurface, margin: 0 }}>
                 Why Srinagar Chooses<br />
@@ -889,10 +888,10 @@ export default async function HomePage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             {/* Card 1: Freshness Verification */}
-            <div className="p-7 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 flex flex-col justify-between">
+            <div className="p-6 sm:p-8 rounded-2xl bg-[#071620] border border-[#193344] space-y-4 flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 text-xl font-bold mb-3">
-                  🔍
+                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 mb-4">
+                  <SiteIcon name="search" className="w-5 h-5" />
                 </div>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.3rem", fontWeight: 700, color: C.onSurface, marginBottom: "0.75rem" }}>
                   How to Spot 100% Fresh Trout
@@ -923,10 +922,10 @@ export default async function HomePage() {
             </div>
 
             {/* Card 2: Single Backbone & Child-Safe Nutrition */}
-            <div className="p-7 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 flex flex-col justify-between">
+            <div className="p-6 sm:p-8 rounded-2xl bg-[#071620] border border-[#193344] space-y-4 flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 text-xl font-bold mb-3">
-                  🦴
+                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 mb-4">
+                  <SiteIcon name="bone" className="w-5 h-5" />
                 </div>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.3rem", fontWeight: 700, color: C.onSurface, marginBottom: "0.75rem" }}>
                   Single Central Backbone (Easy to Debone) &amp; Family Dining
@@ -953,10 +952,10 @@ export default async function HomePage() {
             </div>
 
             {/* Card 3: Species Science & Cold-Water Aquaculture */}
-            <div className="p-7 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 flex flex-col justify-between">
+            <div className="p-6 sm:p-8 rounded-2xl bg-[#071620] border border-[#193344] space-y-4 flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 text-xl font-bold mb-3">
-                  🧬
+                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 mb-4">
+                  <SiteIcon name="dna" className="w-5 h-5" />
                 </div>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.3rem", fontWeight: 700, color: C.onSurface, marginBottom: "0.75rem" }}>
                   Rainbow vs. Brown Trout in Kashmir Aquaculture
@@ -983,10 +982,10 @@ export default async function HomePage() {
             </div>
 
             {/* Card 4: Authentic Kashmiri Culinary Traditions & Marinade */}
-            <div className="p-7 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 flex flex-col justify-between">
+            <div className="p-6 sm:p-8 rounded-2xl bg-[#071620] border border-[#193344] space-y-4 flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 text-xl font-bold mb-3">
-                  🍳
+                <div className="w-12 h-12 rounded-xl bg-cyan-950/70 border border-cyan-500/30 flex items-center justify-center text-cyan-300 mb-4">
+                  <SiteIcon name="utensils" className="w-5 h-5" />
                 </div>
                 <h3 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: "1.3rem", fontWeight: 700, color: C.onSurface, marginBottom: "0.75rem" }}>
                   Authentic Kashmiri Marinade &amp; Recipes
@@ -1036,17 +1035,17 @@ export default async function HomePage() {
 
             {/* Cultural Festival Demand Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-              <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-4">
                     <span className="text-xs font-mono font-bold text-amber-400 bg-amber-950/70 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
                       Festive Heritage
                     </span>
-                    <span className="text-lg">🪔</span>
+                    <SiteIcon name="flame" className="w-4 h-4 text-amber-400" />
                   </div>
-                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-1.5">Herath (Maha Shivratri)</h4>
+                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-2">Herath (Maha Shivratri)</h4>
                   <p className="text-xs text-slate-300 leading-relaxed font-sans">
-                    For Kashmiri Pandit households, freshly harvested whole trout (*Watur Gaad*) is an integral offering and celebratory feast. We provide whole round and unblemished cleaned fish with advance pre-booking to guarantee morning delivery across Srinagar.
+                    For Kashmiri Pandit households, freshly harvested whole trout (<em>Watur Gaad</em>) is an integral offering and celebratory feast. We provide whole round and unblemished cleaned fish with advance pre-booking to guarantee morning delivery across Srinagar.
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-amber-300 font-mono">
@@ -1054,15 +1053,15 @@ export default async function HomePage() {
                 </div>
               </div>
 
-              <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-4">
                     <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                       Holy Month
                     </span>
-                    <span className="text-lg">🌙</span>
+                    <SiteIcon name="moon" className="w-4 h-4 text-emerald-400" />
                   </div>
-                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-1.5">Ramadan &amp; Eid Gatherings</h4>
+                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-2">Ramadan &amp; Eid Gatherings</h4>
                   <p className="text-xs text-slate-300 leading-relaxed font-sans">
                     Trout provides lean, easily digestible protein for Iftar and Sehri without heaviness. Delivered fresh within 2 hours, descaled and ready for a gentle steam, mild tawa fry, or nourishing garlic fish soup.
                   </p>
@@ -1072,17 +1071,17 @@ export default async function HomePage() {
                 </div>
               </div>
 
-              <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+              <div className="p-6 rounded-2xl bg-[#071620] border border-[#193344] flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-4">
                     <span className="text-xs font-mono font-bold text-cyan-400 bg-cyan-950/70 border border-cyan-500/30 px-2.5 py-0.5 rounded-full">
                       Family Feast
                     </span>
-                    <span className="text-lg">🍲</span>
+                    <SiteIcon name="utensils" className="w-4 h-4 text-cyan-400" />
                   </div>
-                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-1.5">Winter Mujh Gaad &amp; Dawats</h4>
+                  <h4 className="font-bold text-base text-white font-['Space_Grotesk'] mb-2">Winter Mujh Gaad &amp; Dawats</h4>
                   <p className="text-xs text-slate-300 leading-relaxed font-sans">
-                    Slow-cooked with crisp winter radishes (*mujh*) and Kashmiri ver masala, or pan-seared steaks (*darne*). Pure borewell rearing ensures zero earthy mud flavor penetrates your delicate aromatic gravies.
+                    Slow-cooked with crisp winter radishes (<em>mujh</em>) and Kashmiri ver masala, or pan-seared steaks (<em>darne</em>). Pure borewell rearing ensures zero earthy mud flavor penetrates your delicate aromatic gravies.
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-cyan-300 font-mono">
@@ -1255,18 +1254,18 @@ export default async function HomePage() {
           </div>
         </div>
 
-        {/* E-E-A-T Compliance, FSSAI Registration & Freshness Guarantee */}
-        <div className="max-w-7xl mx-auto mt-12 pt-8 border-t border-slate-800/80 flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-lg">
-              🛡️
+        {/* E-E-A-T Compliance, FSSAI Registration & Freshness Guarantee (Liquid Glass Strip) */}
+        <div className="ut-liquid-glass max-w-7xl mx-auto mt-12 p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
+          <div className="flex items-center gap-4">
+            <div className="w-11 h-11 rounded-xl bg-emerald-950/60 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
+              <SiteIcon name="shield" className="w-5 h-5" />
             </div>
             <div>
               <span className="block text-xs font-bold text-white font-['Space_Grotesk'] uppercase tracking-wider">
-                FSSAI Reg. No: <span className="text-emerald-400">21026414000392</span> • J&amp;K Fisheries Compliant
+                FSSAI Reg. No: <span className="text-emerald-400">21026414000392</span> · J&amp;K Fisheries Compliant
               </span>
-              <span className="text-[11px] text-slate-400 font-sans">
-                Dept. of Health &amp; Medical Education, J&amp;K • Clean food-grade double packaging & live harvest.
+              <span className="text-xs text-slate-400 font-sans">
+                Dept. of Health &amp; Medical Education, J&amp;K · Clean food-grade double packaging &amp; live harvest.
               </span>
             </div>
           </div>
@@ -1276,10 +1275,11 @@ export default async function HomePage() {
               href={reviewsData.mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-cyan-400 hover:text-cyan-300 font-bold transition-colors"
+              className="ut-liquid-pill inline-flex items-center gap-2 px-4 py-2 rounded-xl text-cyan-300 hover:text-cyan-200 font-bold transition-colors"
             >
-              <span>📍 Google Maps ({Number(reviewsData.rating).toFixed(1)} ★ {reviewsData.reviewCount} Reviews)</span>
-              <span>↗</span>
+              <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+              <span>Google Maps ({Number(reviewsData.rating).toFixed(1)} ★ {reviewsData.reviewCount} Reviews)</span>
+              <SiteIcon name="arrowUpRight" className="w-3.5 h-3.5" />
             </a>
             <div className="text-slate-400 max-w-sm text-left hidden sm:block">
               <strong className="text-emerald-400">100% Freshness Guarantee:</strong> Harvested live to order with instant free replacement or refund.

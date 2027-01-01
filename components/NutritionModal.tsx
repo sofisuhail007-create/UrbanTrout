@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { calculateTroutNutrition } from "@/lib/nutrition";
 import { GlidingTabBar, RollingNumber, SharedModalSurface } from "@/components/ui/MotionPrimitives";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 interface NutritionModalProps {
   isOpen: boolean;
@@ -100,7 +101,8 @@ export default function NutritionModal({
         {/* Live Catch Metric Hero Strip */}
         <div className="px-5 sm:px-7 py-3 bg-cyan-950/40 border-b border-cyan-800/25 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-mono text-cyan-200 font-bold flex items-center gap-1.5">
-            <span>📦</span> Your {validKg} Kg Catch Delivers:
+            <SiteIcon name="fish" className="w-3.5 h-3.5 text-cyan-300" />
+            <span>Your {validKg} Kg Catch Delivers:</span>
           </span>
           <div className="flex items-center gap-3 font-mono text-[11px]">
             <span className="text-cyan-300 font-bold bg-cyan-950/90 px-2 py-0.5 rounded border border-cyan-500/30">
@@ -127,11 +129,11 @@ export default function NutritionModal({
             value={activeTab}
             onChange={(next) => setActiveTab(next)}
             options={[
-              { id: "protein", icon: <span>🥩</span>, label: "Protein" },
-              { id: "omega3", icon: <span>🧠</span>, label: "Omega-3" },
-              { id: "vitd", icon: <span>☀️</span>, label: "Vitamin D3" },
-              { id: "comparison", icon: <span>⚖️</span>, label: "Vs Others" },
-              { id: "purity", icon: <span>🏔️</span>, label: "Purity" },
+              { id: "protein", icon: <SiteIcon name="flame" className="w-3.5 h-3.5" />, label: "Protein" },
+              { id: "omega3", icon: <SiteIcon name="dna" className="w-3.5 h-3.5" />, label: "Omega-3" },
+              { id: "vitd", icon: <SiteIcon name="sun" className="w-3.5 h-3.5" />, label: "Vitamin D3" },
+              { id: "comparison", icon: <SiteIcon name="sliders" className="w-3.5 h-3.5" />, label: "Vs Others" },
+              { id: "purity", icon: <SiteIcon name="shield" className="w-3.5 h-3.5" />, label: "Purity" },
             ]}
           />
         </div>

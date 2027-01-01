@@ -11,6 +11,7 @@ import {
   RollingNumber,
   captureSharedOrigin,
 } from "@/components/ui/MotionPrimitives";
+import { SiteIcon } from "@/components/ui/SiteIcon";
 
 type Props = {
   productId: string;
@@ -121,8 +122,8 @@ export default function AddToCartButton({
             }}
           >
             <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-cyan-950/90 border border-cyan-500/40 flex items-center justify-center text-2xl flex-shrink-0">
-                🐟
+              <div className="w-11 h-11 rounded-xl bg-cyan-950/90 border border-cyan-500/40 flex items-center justify-center text-cyan-300 flex-shrink-0">
+                <SiteIcon name="fish" className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2 mb-0.5">
@@ -133,8 +134,9 @@ export default function AddToCartButton({
                     0g Carbs
                   </span>
                 </div>
-                <p className="text-sm font-extrabold text-white font-['Space_Grotesk']">
-                  ⚡ ~{nutrition.proteinGrams}g Pure Protein &amp; ~{(nutrition.omega3Mg / 1000).toFixed(1)}g Omega-3
+                <p className="text-sm font-extrabold text-white font-['Space_Grotesk'] inline-flex items-center gap-1.5">
+                  <SiteIcon name="zap" className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>~{nutrition.proteinGrams}g Pure Protein &amp; ~{(nutrition.omega3Mg / 1000).toFixed(1)}g Omega-3</span>
                 </p>
                 <p className="text-[11px] text-slate-300 mt-1 leading-snug">
                   {nutrition.headlineFact}
@@ -243,7 +245,7 @@ export default function AddToCartButton({
           }}
         >
           <div className="flex items-start gap-3">
-            <span className="text-xl leading-none">{pauseState.mode === "snow_halt" ? "❄️" : "⏸️"}</span>
+            <SiteIcon name={pauseState.mode === "snow_halt" ? "snowflake" : "pause"} className="w-5 h-5 text-rose-300 mt-0.5" />
             <div>
               <p
                 style={{
@@ -277,7 +279,8 @@ export default function AddToCartButton({
               textDecoration: "none",
             }}
           >
-            <span>📍</span> Get Directions to Malabagh Live Counter
+            <SiteIcon name="mapPin" className="w-3.5 h-3.5" />
+            <span>Get Directions to Malabagh Live Counter</span>
           </a>
         </div>
       ) : (
@@ -357,7 +360,8 @@ export default function AddToCartButton({
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold text-cyan-300 font-['Space_Grotesk'] uppercase tracking-wider flex items-center gap-1.5">
-              <span>🧬</span> {currentQuantity} Kg Catch Nutritional Yield
+              <SiteIcon name="dna" className="w-3.5 h-3.5" />
+              <span>{currentQuantity} Kg Catch Nutritional Yield</span>
             </span>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-950/70 border border-emerald-500/30 px-2 py-0.5 rounded-full">
@@ -413,8 +417,9 @@ export default function AddToCartButton({
             className="mt-2 p-2 rounded-xl bg-cyan-950/30 hover:bg-cyan-950/60 border border-cyan-500/20 hover:border-cyan-500/40 transition-all cursor-pointer group flex items-center justify-between gap-2"
             title="Click to explore the complete Nutrition Game flash card"
           >
-            <p className="text-[11px] text-slate-300 leading-snug">
-              ⚡ {nutrition.headlineFact}
+            <p className="text-[11px] text-slate-300 leading-snug inline-flex items-start gap-1.5">
+              <SiteIcon name="zap" className="w-3.5 h-3.5 text-cyan-300 mt-0.5" />
+              <span>{nutrition.headlineFact}</span>
             </p>
             <span className="flex-shrink-0 flex items-center gap-1 text-[10px] font-mono font-bold text-cyan-300 group-hover:text-cyan-200 underline">
               <span>Explore</span>
@@ -438,7 +443,10 @@ export default function AddToCartButton({
             border: "1px solid rgba(148,163,184,0.3)",
           }}
         >
-          {pauseState.mode === "snow_halt" ? "❄️ Online Ordering Paused (Snowfall)" : "⏸️ Online Ordering Paused"}
+          <span className="inline-flex items-center gap-2">
+            <SiteIcon name={pauseState.mode === "snow_halt" ? "snowflake" : "pause"} className="w-4 h-4" />
+            <span>{pauseState.mode === "snow_halt" ? "Online Ordering Paused (Snowfall)" : "Online Ordering Paused"}</span>
+          </span>
         </button>
       ) : variant === "primary" ? (
         <ProgressActionButton
