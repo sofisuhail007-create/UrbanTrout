@@ -76,8 +76,12 @@ function GlobalClickFeedbackInner() {
       const rawTarget = e.target as HTMLElement | null;
       if (!rawTarget || typeof rawTarget.closest !== "function") return;
 
-      // 1. Trigger Liquid Glass refraction lens ONLY on compact controls / menu buttons (never giant background containers)
-      if (!prefersReducedMotion) {
+      // 1. Trigger Liquid Glass refraction lens ONLY on storefront compact controls (skip Admin/Invoice where own motion primitives handle feedback)
+      const isStorefrontRoute =
+        !window.location.pathname.startsWith("/admin") &&
+        !window.location.pathname.startsWith("/invoice");
+
+      if (!prefersReducedMotion && isStorefrontRoute) {
         const control = rawTarget.closest(COMPACT_CLICK_SELECTOR) as HTMLElement | null;
         if (control) {
           const rect = control.getBoundingClientRect();
@@ -191,8 +195,9 @@ function GlobalClickFeedbackInner() {
         <div
           key={lens.id}
           aria-hidden="true"
-          className="ut-liquid-tap-lens fixed pointer-events-none z-[99998] print:hidden"
+          className="ut-liquid-tap-lens pointer-events-none z-[99998] print:hidden"
           style={{
+            position: "fixed",
             top: `${lens.top}px`,
             left: `${lens.left}px`,
             width: `${lens.width}px`,
