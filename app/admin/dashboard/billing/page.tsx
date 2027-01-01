@@ -1036,36 +1036,46 @@ export default function POSBillingPage() {
       }
     };
 
-    // Card backdrop
-    ctx.fillStyle = "#0b1120";
+    // Card backdrop — Urban Trout Deep Glacial Abyss palette
+    ctx.fillStyle = "#020b11";
     ctx.fillRect(0, 0, W, H);
-    fillRR(12, 12, W - 24, H - 24, 24, "#0f172a", "#334155", 1.5);
+    fillRR(12, 12, W - 24, H - 24, 24, "#04121c", "rgba(34,211,238,0.28)", 1.5);
 
     // Header band
     ctx.save();
-    rr(12, 12, W - 24, 84, 24);
+    rr(12, 12, W - 24, 88, 24);
     ctx.clip();
-    ctx.fillStyle = "#020617";
-    ctx.fillRect(12, 12, W - 24, 84);
+    ctx.fillStyle = "#020d15";
+    ctx.fillRect(12, 12, W - 24, 88);
     ctx.restore();
-    ctx.strokeStyle = "#1e293b";
+    ctx.strokeStyle = "rgba(34,211,238,0.18)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(12, 96);
-    ctx.lineTo(W - 12, 96);
+    ctx.moveTo(12, 100);
+    ctx.lineTo(W - 12, 100);
     ctx.stroke();
 
-    // Header badge + brand
-    fillRR(36, 28, 48, 48, 14, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.45)", 1.5);
-    ctx.fillStyle = "#34d399";
-    ctx.font = "900 19px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("QR", 60, 59);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText("URBAN TROUT", 100, 52);
+    // Load & draw official Urban Trout horizontal logo (/headerfooterlogo.png)
+    await new Promise<void>((resolve) => {
+      const logoImg = new Image();
+      const timeout = window.setTimeout(() => resolve(), 900);
+      logoImg.onload = () => {
+        window.clearTimeout(timeout);
+        const lh = 46;
+        const lw = logoImg.naturalHeight > 0 ? Math.round((logoImg.naturalWidth / logoImg.naturalHeight) * lh) : 184;
+        ctx.drawImage(logoImg, 36, 33, lw, lh);
+        resolve();
+      };
+      logoImg.onerror = () => {
+        window.clearTimeout(timeout);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "900 22px system-ui, -apple-system, sans-serif";
+        ctx.fillText("URBAN TROUT AQUACULTURE", 36, 62);
+        resolve();
+      };
+      logoImg.src = "/headerfooterlogo.png";
+    });
 
     const modeBadge =
       paymentMethod === "HdfcUpi"
@@ -1074,34 +1084,37 @@ export default function POSBillingPage() {
         ? `INSTANT UPI QR • ${terminalId}`
         : "CASHFREE INSTANT UPI";
     ctx.font = "700 11px monospace";
-    const badgeW = ctx.measureText(modeBadge).width + 22;
-    fillRR(266, 33, badgeW, 24, 12, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.4)");
+    const badgeW = ctx.measureText(modeBadge).width + 24;
+    fillRR(W - 36 - badgeW, 30, badgeW, 24, 12, "rgba(16,185,129,0.14)", "rgba(52,211,153,0.45)");
     ctx.fillStyle = "#6ee7b7";
-    ctx.fillText(modeBadge, 277, 49);
+    ctx.textAlign = "center";
+    ctx.fillText(modeBadge, W - 36 - badgeW / 2, 46);
 
+    ctx.textAlign = "right";
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "500 13px monospace";
-    ctx.fillText(`Fresh Himalayan Rainbow Trout • ${qrIstStamp} IST`, 100, 74);
+    ctx.font = "600 12px monospace";
+    ctx.fillText(`Malabagh, Srinagar • ${qrIstStamp} IST`, W - 36, 78);
+    ctx.textAlign = "left";
 
     // LEFT COLUMN: Total Payable Hero Box (x=36..640)
     const LX = 36;
     const LW = 604;
-    fillRR(LX, 118, LW, 122, 20, "#020617", "rgba(16,185,129,0.38)", 1.5);
+    fillRR(LX, 120, LW, 122, 20, "#020e17", "rgba(52,211,153,0.35)", 1.5);
 
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "700 12px monospace";
-    ctx.fillText("TOTAL PAYABLE AMOUNT", LX + 24, 146);
+    ctx.fillStyle = "#7dd3fc";
+    ctx.font = "700 11.5px monospace";
+    ctx.fillText("TOTAL PAYABLE AMOUNT", LX + 24, 148);
 
     ctx.textAlign = "right";
-    ctx.fillStyle = "#6ee7b7";
+    ctx.fillStyle = "#34d399";
     ctx.font = "600 12px monospace";
-    ctx.fillText("● Locked to counter scale", LX + LW - 24, 146);
+    ctx.fillText("● Locked to counter scale", LX + LW - 24, 148);
 
     ctx.textAlign = "left";
     const payableText = `₹${grandTotal.toLocaleString("en-IN")}.00`;
     ctx.fillStyle = "#34d399";
     ctx.font = "900 44px monospace";
-    ctx.fillText(payableText, LX + 24, 208);
+    ctx.fillText(payableText, LX + 24, 210);
 
     if (totalDiscountSaved > 0) {
       const pWidth = ctx.measureText(payableText).width;
@@ -1109,27 +1122,27 @@ export default function POSBillingPage() {
       ctx.fillStyle = "#64748b";
       ctx.font = "700 22px monospace";
       const ox = LX + 24 + pWidth + 14;
-      ctx.fillText(origText, ox, 206);
+      ctx.fillText(origText, ox, 208);
       const ow = ctx.measureText(origText).width;
       ctx.strokeStyle = "#64748b";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(ox - 2, 198);
-      ctx.lineTo(ox + ow + 2, 198);
+      ctx.moveTo(ox - 2, 200);
+      ctx.lineTo(ox + ow + 2, 200);
       ctx.stroke();
 
       const savText = `You Saved ₹${totalDiscountSaved.toLocaleString("en-IN")} (${discountPctSaved}% Off)`;
       ctx.font = "700 13px monospace";
       const sw = ctx.measureText(savText).width + 24;
-      fillRR(LX + LW - 22 - sw, 178, sw, 32, 16, "rgba(245,158,11,0.2)", "rgba(251,191,36,0.55)", 1.2);
+      fillRR(LX + LW - 22 - sw, 180, sw, 32, 16, "rgba(245,158,11,0.2)", "rgba(251,191,36,0.55)", 1.2);
       ctx.fillStyle = "#fde68a";
       ctx.textAlign = "center";
-      ctx.fillText(savText, LX + LW - 22 - sw / 2, 199);
+      ctx.fillText(savText, LX + LW - 22 - sw / 2, 201);
       ctx.textAlign = "left";
     }
 
-    // LEFT COLUMN: Catch / Item Card (y=258..540)
-    fillRR(LX, 258, LW, 282, 20, "#050b16", "#1e293b", 1.5);
+    // LEFT COLUMN: Catch / Item Card (y=260..542)
+    fillRR(LX, 260, LW, 282, 20, "#030f18", "rgba(34,211,238,0.18)", 1.5);
 
     if (!isCustomAmountMode && billItems.length === 1) {
       const single = billItems[0];
@@ -1142,28 +1155,28 @@ export default function POSBillingPage() {
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "800 20px system-ui, -apple-system, sans-serif";
-      ctx.fillText(title, LX + 22, 292);
+      ctx.fillText(title, LX + 22, 294);
       ctx.fillStyle = "#94a3b8";
       ctx.font = "500 13px monospace";
-      ctx.fillText(sub, LX + 22, 314);
+      ctx.fillText(sub, LX + 22, 316);
 
       const tagLabel = isGutted ? "GUTTED" : isWhole ? "WHOLE" : "FRESH";
-      fillRR(LX + LW - 102, 274, 80, 28, 8, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.4)");
+      fillRR(LX + LW - 102, 276, 80, 28, 8, "rgba(16,185,129,0.16)", "rgba(16,185,129,0.4)");
       ctx.fillStyle = "#6ee7b7";
       ctx.font = "700 12px monospace";
       ctx.textAlign = "center";
-      ctx.fillText(tagLabel, LX + LW - 62, 292);
+      ctx.fillText(tagLabel, LX + LW - 62, 294);
       ctx.textAlign = "left";
 
-      ctx.strokeStyle = "#1e293b";
+      ctx.strokeStyle = "rgba(34,211,238,0.14)";
       ctx.beginPath();
-      ctx.moveTo(LX + 22, 330);
-      ctx.lineTo(LX + LW - 22, 330);
+      ctx.moveTo(LX + 22, 332);
+      ctx.lineTo(LX + LW - 22, 332);
       ctx.stroke();
 
       // 3 Metric Tiles
       const tileW = (LW - 44 - 24) / 3;
-      const tileY = 344;
+      const tileY = 346;
       const tileH = 96;
       const tiles = [
         { k: "TYPE", v: isGutted ? "Gutted" : isWhole ? "Whole" : "Trout", s: isGutted ? "100% Meat" : "Harvested", hi: false },
@@ -1171,7 +1184,7 @@ export default function POSBillingPage() {
         {
           k: perKgOff > 0 ? "DEAL RATE" : "RATE GIVEN",
           v: `₹${single.pricePerKg}/Kg`,
-          s: perKgOff > 0 ? `Std ₹${stdRate} • -₹${perKgOff}/Kg Off` : "Standard",
+          s: perKgOff > 0 ? `Std ₹${stdRate} • -₹${perKgOff}/Kg Off` : "Standard Rate",
           hi: perKgOff > 0,
         },
       ];
@@ -1183,8 +1196,8 @@ export default function POSBillingPage() {
           tileW,
           tileH,
           14,
-          t.hi ? "rgba(120,53,15,0.22)" : "#0f172a",
-          t.hi ? "rgba(245,158,11,0.45)" : "#1e293b",
+          t.hi ? "rgba(120,53,15,0.24)" : "#061724",
+          t.hi ? "rgba(245,158,11,0.45)" : "rgba(56,189,248,0.18)",
           1.2
         );
         ctx.textAlign = "center";
@@ -1200,11 +1213,11 @@ export default function POSBillingPage() {
       });
 
       // Calculation footer box
-      fillRR(LX + 22, 454, LW - 44, saved > 0 ? 70 : 48, 12, "#0f172a", "#1e293b");
+      fillRR(LX + 22, 456, LW - 44, saved > 0 ? 70 : 48, 12, "#061724", "rgba(56,189,248,0.16)");
       ctx.textAlign = "left";
       ctx.fillStyle = "#94a3b8";
       ctx.font = "500 13px monospace";
-      ctx.fillText("Calculation:", LX + 38, 483);
+      ctx.fillText("Calculation:", LX + 38, 485);
 
       ctx.textAlign = "right";
       ctx.fillStyle = "#e2e8f0";
@@ -1213,16 +1226,16 @@ export default function POSBillingPage() {
         saved > 0
           ? `${single.weightKg.toFixed(2)} Kg × ₹${single.pricePerKg}/Kg = ₹${single.total.toLocaleString("en-IN")} (Std ₹${stdTotal.toLocaleString("en-IN")})`
           : `${single.weightKg.toFixed(2)} Kg × ₹${single.pricePerKg}/Kg = ₹${single.total.toLocaleString("en-IN")}`;
-      ctx.fillText(calcText, LX + LW - 38, 483);
+      ctx.fillText(calcText, LX + LW - 38, 485);
 
       if (saved > 0) {
         ctx.textAlign = "left";
         ctx.fillStyle = "#fcd34d";
         ctx.font = "700 13px monospace";
-        ctx.fillText(`Special Counter Discount (-₹${perKgOff}/Kg)`, LX + 38, 510);
+        ctx.fillText(`Special Counter Discount (-₹${perKgOff}/Kg)`, LX + 38, 512);
         ctx.textAlign = "right";
         ctx.fillStyle = "#6ee7b7";
-        ctx.fillText(`Saved ₹${saved.toLocaleString("en-IN")}`, LX + LW - 38, 510);
+        ctx.fillText(`Saved ₹${saved.toLocaleString("en-IN")}`, LX + LW - 38, 512);
       }
       ctx.textAlign = "left";
     } else if (!isCustomAmountMode && billItems.length > 1) {
@@ -1231,7 +1244,7 @@ export default function POSBillingPage() {
       ctx.fillText(`CATCH ITEMS BREAKDOWN (${billItems.length}) • ${totalWeight.toFixed(2)} Kg`, LX + 22, 294);
       billItems.slice(0, 4).forEach((item, idx) => {
         const iy = 314 + idx * 50;
-        fillRR(LX + 22, iy, LW - 44, 42, 10, "#0f172a", "#1e293b");
+        fillRR(LX + 22, iy, LW - 44, 42, 10, "#061724", "rgba(56,189,248,0.16)");
         ctx.fillStyle = "#e2e8f0";
         ctx.font = "700 13px monospace";
         ctx.fillText(`${item.name.slice(0, 26)} (${item.weightKg.toFixed(2)} Kg @ ₹${item.pricePerKg})`, LX + 34, iy + 26);
@@ -1241,7 +1254,7 @@ export default function POSBillingPage() {
         ctx.textAlign = "left";
       });
     } else {
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#7dd3fc";
       ctx.font = "700 12px monospace";
       ctx.fillText("DIRECT PAYMENT BILL", LX + 24, 304);
       ctx.fillStyle = "#ffffff";
@@ -1262,13 +1275,20 @@ export default function POSBillingPage() {
       );
     }
 
-    // RIGHT COLUMN: White QR Card & Instructions (x=676..1084)
+    // RIGHT COLUMN: Branded White QR Plate (x=676..1084)
     const RX = 676;
     const RW = 408;
-    const qrBoxSize = 310;
-    const qrX = RX + (RW - qrBoxSize) / 2;
-    const qrY = 124;
-    fillRR(qrX, qrY, qrBoxSize, qrBoxSize, 26, "#ffffff", "#34d399", 3);
+    const qrBoxW = 316;
+    const qrBoxH = 344;
+    const qrX = RX + (RW - qrBoxW) / 2;
+    const qrY = 114;
+    fillRR(qrX, qrY, qrBoxW, qrBoxH, 26, "#ffffff", "#22d3ee", 2.5);
+
+    // Mini verified header bar above QR (clean clear space above QR matrix)
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0369a1";
+    ctx.font = "800 11.5px monospace";
+    ctx.fillText("URBAN TROUT • VERIFIED UPI", qrX + qrBoxW / 2, qrY + 26);
 
     const qrSrc =
       paymentMethod === "HdfcUpi"
@@ -1282,7 +1302,7 @@ export default function POSBillingPage() {
       const timeout = window.setTimeout(() => resolve(), 2500);
       qrImg.onload = () => {
         window.clearTimeout(timeout);
-        ctx.drawImage(qrImg, qrX + 14, qrY + 14, qrBoxSize - 28, qrBoxSize - 28);
+        ctx.drawImage(qrImg, qrX + 18, qrY + 34, qrBoxW - 36, qrBoxW - 36);
         resolve();
       };
       qrImg.onerror = () => {
@@ -1295,7 +1315,7 @@ export default function POSBillingPage() {
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
     ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Scan with Google Pay, PhonePe, Paytm or Any UPI App", RX + RW / 2, 466);
+    ctx.fillText("Scan with Google Pay, PhonePe, Paytm or Any UPI App", RX + RW / 2, 486);
 
     const vpaLabel =
       paymentMethod === "HdfcUpi"
@@ -1303,24 +1323,24 @@ export default function POSBillingPage() {
         : paymentMethod === "CashfreeQR"
         ? cfPosShortUrl || "Cashfree 1-Tap Link"
         : upiId;
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#7dd3fc";
     ctx.font = "600 13px monospace";
-    ctx.fillText(vpaLabel, RX + RW / 2, 494);
+    ctx.fillText(vpaLabel, RX + RW / 2, 512);
 
     if (paymentMethod !== "CashfreeQR") {
       const noteLine = `Note: ${posUpiNote}`;
       ctx.font = "600 11.5px monospace";
       const nw = Math.min(RW - 16, ctx.measureText(noteLine).width + 24);
-      fillRR(RX + (RW - nw) / 2, 510, nw, 28, 8, "#020617", "#1e293b");
-      ctx.fillStyle = "#67e8f9";
-      ctx.fillText(noteLine, RX + RW / 2, 529);
+      fillRR(RX + (RW - nw) / 2, 526, nw, 28, 8, "#020d15", "rgba(34,211,238,0.22)");
+      ctx.fillStyle = "#a5f3fc";
+      ctx.fillText(noteLine, RX + RW / 2, 545);
     }
 
     // Footer strip inside exported card
     ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
     ctx.font = "600 12px monospace";
-    ctx.fillText("Urban Trout Aquaculture · Malabagh, Srinagar · +91 84910 06127", 36, H - 30);
+    ctx.fillText("Urban Trout Aquaculture · Malabagh, Srinagar · +91 84910 06127 · urbantrout.in", 36, H - 30);
 
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
@@ -6124,26 +6144,27 @@ Helpline: +91 84910 06127`;
           <SharedModalSurface
             originKey="billing-qr-modal"
             onClick={(e) => e.stopPropagation()}
-            className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden text-left shadow-2xl shadow-black/80 cursor-default"
+            className="bg-[#04121c] border border-cyan-400/25 rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden text-left shadow-[0_24px_80px_rgba(0,0,0,0.85),0_0_50px_rgba(34,211,238,0.08)] cursor-default"
           >
             {/* Shareable Capture Card Region (Header + Details + QR) */}
-            <div ref={qrCardCaptureRef} className="flex-1 min-h-0 flex flex-col overflow-y-auto bg-slate-900">
-            {/* Sticky Modal Header */}
-            <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 text-left min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-xl">qr_code_2</span>
-                </div>
+            <div ref={qrCardCaptureRef} className="flex-1 min-h-0 flex flex-col overflow-y-auto bg-gradient-to-b from-[#04121c] via-[#030f18] to-[#020c13]">
+            {/* Sticky Branded Header */}
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#020d15] border-b border-cyan-400/15 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 text-left min-w-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/headerfooterlogo.png"
+                  alt="Urban Trout Aquaculture"
+                  className="h-9 sm:h-10 w-auto object-contain shrink-0"
+                />
+                <div className="hidden sm:block h-7 w-px bg-cyan-400/15 shrink-0" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm sm:text-base font-black text-white tracking-wide" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
-                      URBAN TROUT
-                    </span>
-                    <span className="text-[9.5px] uppercase font-mono font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span className="text-[9.5px] uppercase font-mono font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
                       {paymentMethod === "HdfcUpi" ? "HDFC SmartHub Vyapar • Soundbox" : paymentMethod === "JkBankSoundbox" ? `Instant UPI QR • ${terminalId}` : "Cashfree Instant UPI"}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 font-mono truncate">
+                  <p className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
                     Fresh Himalayan Rainbow Trout • {qrIstStamp} IST
                   </p>
                 </div>
@@ -6153,7 +6174,7 @@ Helpline: +91 84910 06127`;
                 type="button"
                 onClick={() => setEnlargeQrModal(false)}
                 title="Close (Esc)"
-                className="pdf-exclude w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center cursor-pointer shrink-0"
+                className="pdf-exclude w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-300 hover:text-white transition-colors flex items-center justify-center cursor-pointer shrink-0"
               >
                 <span className="material-symbols-outlined text-lg">close</span>
               </button>
@@ -6240,9 +6261,9 @@ Helpline: +91 84910 06127`;
                 {/* ─── LEFT COLUMN (7 Cols): TOTAL PAYABLE & CLEAR DISCOUNT BREAKDOWN ─── */}
                 <div className="md:col-span-7 space-y-3.5 order-2 md:order-1">
                   {/* Hero Amount Banner */}
-                  <div className="rounded-2xl bg-slate-950/90 border border-emerald-500/35 p-4 sm:p-5 space-y-2.5 shadow-lg shadow-emerald-950/30">
+                  <div className="rounded-2xl bg-gradient-to-br from-[#020e17] via-[#04141f] to-[#041c1a] border border-emerald-400/35 p-4 sm:p-5 space-y-2.5 shadow-lg shadow-black/40">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-slate-400">
+                      <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-sky-300/80">
                         Total Payable Amount
                       </span>
                       <div className="inline-flex items-center gap-1.5 text-[10px] text-emerald-300 font-mono">
@@ -6289,8 +6310,8 @@ Helpline: +91 84910 06127`;
                         const { stdRate, perKgOff, stdTotal, saved } = getItemDiscountMeta(singleItem);
 
                         return (
-                          <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-3">
-                            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                          <div className="rounded-2xl bg-[#030f18]/90 border border-cyan-400/20 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-cyan-400/15">
                               <div className="min-w-0">
                                 <h4 className="text-sm sm:text-base font-bold text-white leading-tight truncate" style={{ fontFamily: '"Space Grotesk", sans-serif' }}>
                                   {fishTypeName}
@@ -6320,7 +6341,7 @@ Helpline: +91 84910 06127`;
 
                             {/* 3 Clean Spacious Metric Tiles */}
                             <div className="grid grid-cols-3 gap-2.5 text-center">
-                              <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="p-2.5 rounded-xl bg-[#061724] border border-cyan-400/15">
                                 <span className="text-[9.5px] uppercase font-mono text-slate-400 block">Type</span>
                                 <span className="text-sm font-black text-slate-100 block mt-0.5">
                                   {isGutted ? "Gutted" : isWhole ? "Whole" : "Trout"}
@@ -6330,7 +6351,7 @@ Helpline: +91 84910 06127`;
                                 </span>
                               </div>
 
-                              <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="p-2.5 rounded-xl bg-[#061724] border border-cyan-400/15">
                                 <span className="text-[9.5px] uppercase font-mono text-slate-400 block">Weight</span>
                                 <span className="text-sm font-black text-white font-mono tabular-nums block mt-0.5">
                                   {singleItem.weightKg.toFixed(2)} Kg
@@ -6359,7 +6380,7 @@ Helpline: +91 84910 06127`;
                             </div>
 
                             {/* Clean Single-Line Breakdown Rows */}
-                            <div className="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs font-mono">
+                            <div className="px-3.5 py-2.5 rounded-xl bg-[#061724] border border-cyan-400/15 space-y-1.5 text-xs font-mono">
                               <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                                 <span className="text-slate-400">Calculation:</span>
                                 <span className="text-slate-200 tabular-nums">
@@ -6442,10 +6463,14 @@ Helpline: +91 84910 06127`;
                   )}
                 </div>
 
-                {/* ─── RIGHT COLUMN (5 Cols): CRISP SMART UPI QR CODE & APPS (Order 1 on mobile, Order 2 on Desktop) ─── */}
-                <div className="md:col-span-5 flex flex-col items-center space-y-3 order-1 md:order-2">
-                  {/* Giant QR Box (Direct Counter VPA) or 1-Tap Cashfree Link */}
-                  <div className="w-56 h-56 sm:w-64 sm:h-64 bg-white border-2 border-emerald-400 rounded-3xl shadow-2xl overflow-hidden relative flex items-center justify-center p-3">
+                {/* ─── RIGHT COLUMN (5 Cols): BRANDED SMART UPI QR CODE PLATE (Order 1 on mobile, Order 2 on Desktop) ─── */}
+                <div className="md:col-span-5 flex flex-col items-center space-y-2.5 order-1 md:order-2">
+                  {/* Giant Branded QR Plate */}
+                  <div className="w-60 sm:w-64 bg-white border-2 border-cyan-400/70 rounded-3xl shadow-[0_0_45px_rgba(34,211,238,0.18)] overflow-hidden relative flex flex-col items-center pt-2.5 pb-3 px-3">
+                    <div className="text-[9.5px] font-mono font-extrabold tracking-widest uppercase text-sky-800 pb-1">
+                      Urban Trout • Verified UPI
+                    </div>
+                    <div className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center">
                     {paymentMethod === "CashfreeQR" && cfPosShortUrl ? (
                       <div className="flex flex-col items-center justify-center text-center p-3 space-y-2">
                         <span className="text-3xl">🔗</span>
@@ -6473,6 +6498,7 @@ Helpline: +91 84910 06127`;
                         className="w-full h-full object-contain select-none pointer-events-none rounded-2xl"
                       />
                     )}
+                    </div>
                   </div>
 
                   <div className="space-y-1.5 w-full text-center">
@@ -6513,7 +6539,7 @@ Helpline: +91 84910 06127`;
                       </button>
                     </div>
                     {paymentMethod !== "CashfreeQR" && (
-                      <div className="text-[9.5px] text-cyan-300/80 font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1 inline-block">
+                      <div className="text-[9.5px] text-cyan-300/90 font-mono bg-[#020d15] border border-cyan-400/20 rounded-lg px-2.5 py-1 inline-block">
                         Bank Note: <strong className="text-slate-200">{posUpiNote}</strong>
                       </div>
                     )}
@@ -6525,7 +6551,7 @@ Helpline: +91 84910 06127`;
             </div>
 
             {/* Sticky Full-Width Footer with Copy QR Image + Save PNG + Back */}
-            <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-2.5 flex-wrap">
+            <div className="shrink-0 px-5 sm:px-6 py-3 bg-[#020d15] border-t border-cyan-400/15 flex items-center justify-between gap-2.5 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
