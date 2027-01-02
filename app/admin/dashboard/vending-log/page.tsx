@@ -13585,7 +13585,8 @@ export default function VendingCenterLoggerPage() {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleAddStockEntry} className="p-4 sm:p-5 space-y-3.5 overflow-y-auto overscroll-contain flex-1">
+            <form onSubmit={handleAddStockEntry} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto overscroll-contain flex-1 min-h-0">
               {/* Date & Time */}
               <div className="grid grid-cols-2 gap-3">
                 {/* Date Card */}
@@ -13819,9 +13820,10 @@ export default function VendingCenterLoggerPage() {
                   placeholder="e.g. Fresh batch, morning delivery..."
                 />
               </div>
+              </div>
 
-              {/* Submit (Sticky pinned for iPhone 14 / mobile touch) */}
-              <div className="flex gap-2 pt-2.5 pb-1 border-t border-blue-500/20 bg-[#0a1628] flex-shrink-0 sticky bottom-0">
+              {/* Sticky Pinned Footer (Never overlaps Batch Notes) */}
+              <div className="shrink-0 flex gap-2 px-4 sm:px-5 py-3 border-t border-blue-500/20 bg-[#0a1628]">
                 <button
                   type="button"
                   onClick={() => setStockModalOpen(false)}

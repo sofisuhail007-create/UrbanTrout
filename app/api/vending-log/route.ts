@@ -359,22 +359,30 @@ export async function GET(request: Request) {
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
 
-    let query = supabase
-      .from("vending_sales_log")
-      .select("*")
-      .order("entry_date", { ascending: false })
-      .order("created_at", { ascending: false });
-
-    if (startDate) query = query.gte("entry_date", startDate);
-    if (endDate) query = query.lte("entry_date", endDate);
-
-    // Parallelize primary table query, fallback entries, and custom columns for ultra-fast response
+    // Parallelize paginated primary table query, fallback entries, and custom columns
     const [tableRes, fallbackEntries, customColumns] = await Promise.all([
       (async () => {
         try {
-          const { data, error } = await query;
-          if (error) throw error;
-          return { data: (data as VendingSalesEntry[]) || [], error: null };
+          const allRows: VendingSalesEntry[] = [];
+          const PAGE_SIZE = 1000;
+          for (let from = 0; ; from += PAGE_SIZE) {
+            let pageQuery = supabase
+              .from("vending_sales_log")
+              .select("*")
+              .order("entry_date", { ascending: false })
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: true })
+              .range(from, from + PAGE_SIZE - 1);
+            if (startDate) pageQuery = pageQuery.gte("entry_date", startDate);
+            if (endDate) pageQuery = pageQuery.lte("entry_date", endDate);
+            const { data, error } = await pageQuery;
+            if (error) throw error;
+            if (Array.isArray(data) && data.length > 0) {
+              allRows.push(...(data as VendingSalesEntry[]));
+            }
+            if (!data || data.length < PAGE_SIZE) break;
+          }
+          return { data: allRows, error: null };
         } catch (err: any) {
           return { data: null, error: err };
         }

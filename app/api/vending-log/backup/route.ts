@@ -112,15 +112,30 @@ async function executeBackup(req: NextRequest) {
   try {
     const chatId = await getTelegramChatId();
 
-    // Query real Supabase tables & settings
+    // Query real Supabase tables & settings (paginated past 1,000-row cap for vending_sales_log)
     const [
-      { data: vendingEntries },
+      vendingEntries,
       { data: customerBalances },
       { data: inventoryEntries },
       { data: settingsRows },
       { data: fallbackRow },
     ] = await Promise.all([
-      supabase.from("vending_sales_log").select("*").order("entry_date", { ascending: false }),
+      (async () => {
+        const rows: any[] = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase
+            .from("vending_sales_log")
+            .select("*")
+            .order("entry_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, from + 999);
+          if (error) break;
+          if (Array.isArray(data) && data.length > 0) rows.push(...data);
+          if (!data || data.length < 1000) break;
+        }
+        return rows;
+      })(),
       supabase.from("customer_balances").select("*").order("created_at", { ascending: false }),
       supabase.from("inventory").select("*"),
       supabase.from("app_settings").select("*"),

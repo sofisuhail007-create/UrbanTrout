@@ -87,6 +87,29 @@ export function invalidateLiveStockCache() {
 }
 
 /**
+ * Fetches ALL rows from a Supabase query by paging past PostgREST's 1,000-row cap.
+ */
+async function fetchAllVendingSalesRows(db: any, selectCols: string): Promise<any[]> {
+  const rows: any[] = [];
+  const PAGE_SIZE = 1000;
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db
+      .from("vending_sales_log")
+      .select(selectCols)
+      .order("entry_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    if (Array.isArray(data) && data.length > 0) {
+      rows.push(...data);
+    }
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+/**
  * Calculates real-time live trout biomass remaining in the aquarium.
  * Tracks true chronological inventory flow: procurement batches, verified intake baselines,
  * mortality losses, and vending sales without penalizing new batches for past surplus bonus fish.
@@ -99,11 +122,11 @@ export async function getLiveAquariumStock(customClient?: any): Promise<Aquarium
   try {
     const db = getAquariumDbClient(customClient);
 
-    // 1. Fetch procurement batches, metadata, sales and mortality
-    const [stockRes, metaRes, tableRes, fallbackRes, mortRow] = await Promise.all([
-      db.from("aquarium_stock_log").select("id, stock_date, stock_time, weight_kg"),
+    // 1. Fetch procurement batches, metadata, sales (all pages) and mortality
+    const [stockRes, metaRes, tableRows, fallbackRes, mortRow] = await Promise.all([
+      db.from("aquarium_stock_log").select("id, stock_date, stock_time, weight_kg").range(0, 4999),
       db.from("app_settings").select("value").eq("key", "aquarium_stock_metadata").maybeSingle(),
-      db.from("vending_sales_log").select("id, weight_kg, entry_date, entry_time, custom_fields"),
+      fetchAllVendingSalesRows(db, "id, weight_kg, entry_date, entry_time, custom_fields").catch(() => []),
       db.from("app_settings").select("value").eq("key", "vending_log_data").maybeSingle(),
       db.from("app_settings").select("value").eq("key", "aquarium_mortality_ledger").maybeSingle(),
     ]);
@@ -133,7 +156,7 @@ export async function getLiveAquariumStock(customClient?: any): Promise<Aquarium
     for (const e of fallbackEntries) {
       if (e?.id) salesMap.set(e.id, e);
     }
-    for (const e of tableRes.data || []) {
+    for (const e of tableRows || []) {
       if (e?.id) salesMap.set(e.id, e);
     }
 
@@ -305,10 +328,10 @@ export async function getAquariumStockAtTimestamp(
   try {
     const db = getAquariumDbClient(customClient);
 
-    const [stockRes, metaRes, tableRes, fallbackRes, mortRow] = await Promise.all([
-      db.from("aquarium_stock_log").select("id, stock_date, stock_time, weight_kg, batch_notes"),
+    const [stockRes, metaRes, tableRows, fallbackRes, mortRow] = await Promise.all([
+      db.from("aquarium_stock_log").select("id, stock_date, stock_time, weight_kg, batch_notes").range(0, 4999),
       db.from("app_settings").select("value").eq("key", "aquarium_stock_metadata").maybeSingle(),
-      db.from("vending_sales_log").select("id, weight_kg, entry_date, entry_time, custom_fields, notes"),
+      fetchAllVendingSalesRows(db, "id, weight_kg, entry_date, entry_time, custom_fields, notes").catch(() => []),
       db.from("app_settings").select("value").eq("key", "vending_log_data").maybeSingle(),
       db.from("app_settings").select("value").eq("key", "aquarium_mortality_ledger").maybeSingle(),
     ]);
@@ -327,7 +350,7 @@ export async function getAquariumStockAtTimestamp(
         if (Array.isArray(parsed)) parsed.forEach((e) => { if (e?.id) salesMap.set(e.id, e); });
       } catch (_) {}
     }
-    for (const e of tableRes.data || []) {
+    for (const e of tableRows || []) {
       if (e?.id) salesMap.set(e.id, e);
     }
 
